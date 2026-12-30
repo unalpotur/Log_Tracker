@@ -145,7 +145,7 @@ func closeAlarm(tx *sql.Tx, id int64, event string) error {
 	var src int64
 	var count int
 	var fp []byte
-	err := tx.QueryRow("UPDATE alarms SET resolved=? WHERE id=? AND resolved IS NULL RETURNING source_id,occurrences,fingerprint", now(), id).Scan(&src, &count, &fp)
+	err := tx.QueryRow("UPDATE alarms SET resolved=?,resolution=? WHERE id=? AND source_id IS NOT NULL AND resolved IS NULL RETURNING source_id,occurrences,fingerprint", now(), event, id).Scan(&src, &count, &fp)
 	if err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func recoverAlarms(tx *sql.Tx, src, since, to int64, p policy) error {
 	if p.Quiet == 0 || to < now()-minute {
 		return nil
 	}
-	rows, err := tx.Query("SELECT id FROM alarms WHERE source_id=? AND resolved IS NULL AND last_seen>=? AND last_seen<=?", src, since, to-int64(p.Quiet)*minute)
+	rows, err := tx.Query("SELECT id FROM alarms WHERE source_id=? AND category='log' AND resolved IS NULL AND last_seen>=? AND last_seen<=?", src, since, to-int64(p.Quiet)*minute)
 	if err != nil {
 		return err
 	}

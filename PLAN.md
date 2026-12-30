@@ -16,7 +16,7 @@
 | 5. Pilot | Yerel kontroller geçti, saha testi bekliyor | Ayrı makinelerde kabul ve kapasite ölçümü |
 | 6. Genişletme | Planlandı | Pilot ölçümlerine göre önceliklendirme |
 | 7. Akıllı alarm ve bildirim | Uygulandı | Kurumun seçtiği gerçek alıcılarla teslim kontrolü |
-| 8. Ajan ve servis sağlığı | Başlatılmadı | Ajan çevrimdışı, servis ve konteyner durumu |
+| 8. Ajan ve servis sağlığı | Uygulandı | Gerçek ağda kesinti ve iyileşme bildirimleri |
 | 9. Gelişmiş kurallar | Başlatılmadı | Düzenli ifadeler ve koşul grupları |
 | 10. Canlı log ekranı | Başlatılmadı | Anlık akış ve duraklatma |
 | 11. Sistem ölçümleri | Başlatılmadı | CPU, RAM, disk ve GPU |
@@ -95,5 +95,14 @@
 - Kanal bilgilerini şifreleme, loglarla aynı işlemde kalıcı bildirim kuyruğu, sınırlı yeniden deneme ve yeniden başlatma sonrası devam.
 
 **Kabul ölçütü** — Parçalı ve yinelenen veriler eşik sayımını bozmaz. Kapanış açılıştan önce gönderilmez. Kuyruk merkez yeniden başladığında korunur. Demo dışarıya gönderemez. Gerçek alıcılar kullanıcı tarafından bağlanır.
+
+## Faz 8 — Ajan ve servis sağlığı
+
+- Merkez, daha önce bağlanmış her ajanı panelden bağımsız denetler. 60 saniye veri gelmezse tek bağlantı alarmı açar. Geçerli bir envanter veya log paketi bağlantıyı doğrular.
+- Takipteki systemd servisleri ve Docker konteynerleri için iki ardışık olumsuz envanterden sonra kaynak başına bir alarm açılır. Aynı kaynağın çalıştığı doğrulandığında alarm otomatik kapanır.
+- Operatör sistem sağlığı alarmlarını süzer, süreyi ve kapanış nedenini görür. Kaynak özelinde sağlık denetimini kapatabilir veya dış bildirimleri sessize alabilir.
+- Kesinti ve iyileşme bildirimleri Faz 7 kuyruğunu kullanır. Bir ajan kesintisi o makinedeki tüm servislerin durduğu anlamına gelmez. Sağlık olayları arşive yapay log eklemez.
+
+**Kabul ölçütü** — İlk bağlantıyı bekleyen ajan, anlık duraklama ve eksik tarama yanlış alarm üretmez. Süregelen kesinti yeniden başlatma sonrasında ikinci bir alarm açmaz. Takipten çıkmak iyileşme bildirimi göndermez. Gerçek systemd ve Docker denemesinde iki kaynak için ayrı açılış ve iyileşme kaydedilir. Eski loglar, takipler, alarm kimlikleri ve gönderim sırası korunur.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

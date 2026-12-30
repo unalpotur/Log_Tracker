@@ -1,11 +1,15 @@
 import { useContext, useState, type FormEvent } from 'react'
 import { Bell, Check, CircleAlert, Clock3, Mail, Radio, Send, Webhook, X } from 'lucide-react'
-import { api, message, when, Clock, useQuery } from './api'
+import { api, message, when, Clock, useQuery, healthKinds, type Alarm } from './api'
 import { ErrorNote, Modal } from './ui'
 import './notifications.css'
 
 const kinds = {
-  telegram: { name: 'Telegram', icon: Send, detail: 'Bot üzerinden bir sohbete veya gruba gönderin.' },
+  telegram: {
+    name: 'Telegram',
+    icon: Send,
+    detail: 'Bot üzerinden bir sohbete veya gruba gönderin.',
+  },
   email: { name: 'E-posta', icon: Mail, detail: 'SMTP ile ekip adresine gönderin.' },
   webhook: { name: 'Webhook', icon: Webhook, detail: 'Bir HTTPS adresine JSON gönderin.' },
 }
@@ -42,6 +46,7 @@ type Delivery = {
   id: number
   kind: Kind
   alarmId: number
+  category: Alarm['category'] | ''
   event: keyof typeof events
   attempts: number
   state: keyof typeof states
@@ -273,7 +278,17 @@ function DeliveryRow({ row }: { row: Delivery }) {
       <div>
         <b>{events[row.event]}</b>
         {row.alarmId > 0 && <span className="muted"> #{row.alarmId}</span>}
-        <small>{row.alarmId ? row.agent + ' · ' + row.source : 'Kanal bağlantı testi'}</small>
+        <small>
+          {row.alarmId
+            ? [
+                row.agent,
+                row.source,
+                row.category && row.category !== 'log' && healthKinds[row.category],
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : 'Kanal bağlantı testi'}
+        </small>
       </div>
       <span>{kinds[row.kind].name}</span>
       <time dateTime={new Date(row.created).toISOString()}>{when(row.created)}</time>

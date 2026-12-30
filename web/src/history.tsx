@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react'
-import { ArrowRight, Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowRight, Check, ChevronLeft, ChevronRight, HeartPulse } from 'lucide-react'
 import {
   Clock,
   api,
@@ -9,6 +9,7 @@ import {
   message,
   useDebounce,
   num,
+  healthKinds,
   type Overview,
   type Alarm,
   type Log,
@@ -17,7 +18,100 @@ import {
 } from './api'
 import { Modal, Level, Filter, SearchBox, ErrorNote, CopyButton } from './ui'
 
-export function AlarmDetail({ alarm, close }: { alarm: Alarm; close: () => void }) {
+type AlarmProps = { alarm: Alarm; close: () => void; asOf: number }
+
+function duration(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  if (seconds < 60) return seconds + ' sn'
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return minutes + ' dk ' + (seconds % 60) + ' sn'
+  return num(Math.floor(minutes / 60)) + ' sa ' + (minutes % 60) + ' dk'
+}
+
+function healthState(alarm: Alarm) {
+  if (alarm.resolution === 'monitoring_stopped') return 'İzleme durduruldu'
+  return alarm.resolved ? 'Düzeldi' : 'Açık'
+}
+
+function HealthDetail({ alarm, close, asOf }: AlarmProps) {
+  // The incident can recover and disappear from the open list while it is being read.
+  const { data, error } = useQuery<Page<Alarm>>('alarms?state=all&id=' + alarm.id)
+  const current = data?.rows[0] ?? alarm
+  const agentOnly = current.category === 'agent_offline'
+  return (
+    <Modal title="Sağlık alarmı" close={close}>
+      <div className="inline">
+        <Level value={current.level} />
+        <b>{[current.agent, current.source].filter(Boolean).join(' · ')}</b>
+      </div>
+      <div className="health-summary">
+        <HeartPulse size={19} aria-hidden="true" />
+        <div>
+          <b>{current.message}</b>
+          <p>
+            {agentOnly
+              ? 'Merkez 60 saniye boyunca ajandan veri alamadı.'
+              : 'Ajan iki ardışık kontrolde kesinti bildirdi.'}
+          </p>
+        </div>
+      </div>
+      <dl>
+        <div>
+          <dt>Durum</dt>
+          <dd>
+            <span role="status" aria-atomic="true">
+              {healthState(current)}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt>İlk tespit</dt>
+          <dd>{when(current.first)}</dd>
+        </div>
+        {current.resolved && (
+          <div>
+            <dt>Kapanış</dt>
+            <dd>{when(current.resolved)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Alarm süresi</dt>
+          <dd>{duration((current.resolved ?? asOf) - current.first)}</dd>
+        </div>
+      </dl>
+      {!current.resolved && (
+        <p>
+          {agentOnly
+            ? 'Ajan yeniden bağlandığında alarm otomatik kapanır.'
+            : 'Ajan kaynağın yeniden çalıştığını doğruladığında alarm otomatik kapanır.'}
+        </p>
+      )}
+      <ErrorNote text={error} />
+      <div className="spread wrap">
+        <a className="link" href={'#agents/' + current.agentId}>
+          Ajanı gör <ArrowRight />
+        </a>
+        {!agentOnly && (
+          <a
+            className="link"
+            href={
+              '#logs?agent=' + current.agentId + '&source=' + current.sourceId + '&at=' + current.first
+            }
+          >
+            İlgili loglar <ArrowRight />
+          </a>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+export function AlarmDetail(props: AlarmProps) {
+  if (props.alarm.category !== 'log') return <HealthDetail {...props} />
+  return <LogAlarmDetail {...props} />
+}
+
+function LogAlarmDetail({ alarm, close }: AlarmProps) {
   const { reload } = useContext(Clock)
   const [error, setError] = useState('')
   const [busy, wait] = useState(false)
@@ -108,7 +202,8 @@ export function History({ data, query, alarms }: { data: Overview; query: string
   const params = new URLSearchParams(query)
   const [agent, selectAgent] = useState(params.get('agent') || '')
   const [source, selectSource] = useState(params.get('source') || '')
-  const [level, choose] = useState(alarms ? (params.get('state') === 'all' ? 'all' : 'open') : '')
+  const [level, choose] = useState(alarms ? params.get('state') || 'open' : '')
+  const [category, chooseCategory] = useState(params.get('category') || '')
   const at = Number(params.get('at'))
   const [range, period] = useState(at ? 'around' : params.get('hours') || '')
   const [from, start] = useState('')
@@ -121,7 +216,13 @@ export function History({ data, query, alarms }: { data: Overview; query: string
   const { data: sources, error: sourceErr } = useQuery<Source[]>(
     agent ? 'agents/' + agent + '/sources' : '',
   )
-  const filter = new URLSearchParams({ agent, source, q: term, [alarms ? 'state' : 'level']: level })
+  const filter = new URLSearchParams({
+    agent,
+    source,
+    q: term,
+    [alarms ? 'state' : 'level']: level,
+  })
+  if (alarms && category) filter.set('category', category)
   const isCustom = range === 'date'
   const invalid = isCustom && !!from && !!to && from > to
   if (!alarms) {
@@ -172,7 +273,7 @@ export function History({ data, query, alarms }: { data: Overview; query: string
               </option>
             ))}
           </Filter>
-          {agent && (
+          {agent && (!alarms || category !== 'agent_offline') && (
             <Filter
               name="Kaynak"
               value={source}
@@ -189,6 +290,26 @@ export function History({ data, query, alarms }: { data: Overview; query: string
               ))}
             </Filter>
           )}
+          {alarms && (
+            <Filter
+              name="Alarm türü"
+              value={category}
+              onChange={(s) => {
+                chooseCategory(s)
+                if (s === 'agent_offline') selectSource('')
+                reset()
+              }}
+            >
+              <option value="">Tüm türler</option>
+              <option value="health">Sistem sağlığı</option>
+              {Object.entries(healthKinds).map(([key, label]) => (
+                <option value={key} key={key}>
+                  {label}
+                </option>
+              ))}
+              <option value="log">Log alarmları</option>
+            </Filter>
+          )}
           {alarms ? (
             <Filter
               name="Alarm durumu"
@@ -199,7 +320,7 @@ export function History({ data, query, alarms }: { data: Overview; query: string
               }}
             >
               <option value="open">Açık alarmlar</option>
-              <option value="closed">Çözülenler</option>
+              <option value="closed">Kapananlar</option>
               <option value="all">Tüm alarmlar</option>
             </Filter>
           ) : (
@@ -270,14 +391,15 @@ export function History({ data, query, alarms }: { data: Overview; query: string
         {rows?.length ? (
           <>
             <div className={'history-row labels ' + (alarms ? 'alarm-grid' : '')} aria-hidden="true">
-              <span>{alarms ? 'Son kayıt' : 'Kayıt zamanı'}</span>
+              <span>{alarms ? 'Son tespit' : 'Kayıt zamanı'}</span>
               <span>Seviye</span>
               <span>Ajan / Kaynak</span>
               <span>Mesaj</span>
-              {alarms && <span>Tekrar</span>}
+              {alarms && <span>Durum</span>}
             </div>
             {rows.map((row) => {
               const alarm = 'last' in row
+              const health = alarm && row.category !== 'log'
               const timestamp = alarm ? row.last : row.time
               return (
                 <button
@@ -292,12 +414,34 @@ export function History({ data, query, alarms }: { data: Overview; query: string
                   <Level value={row.level} />
                   <span className="cut">
                     <b>{row.agent}</b>
-                    <small>{row.source}</small>
+                    <small>{row.source || 'Ajan bağlantısı'}</small>
                   </span>
-                  <span className="log-text">{row.message}</span>
+                  {health ? (
+                    <span className="health-message">
+                      <HeartPulse size={17} aria-hidden="true" />
+                      <span>
+                        <span className="sr-only">Sağlık alarmı · </span>
+                        {row.message}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="log-text">{row.message}</span>
+                  )}
                   {alarm && (
                     <span className="repeats">
-                      {num(row.count)}×{row.resolved && <small>Çözüldü</small>}
+                      {health ? (
+                        <>
+                          <span className={row.resolution === 'recovered' ? 'accent' : ''}>
+                            {row.resolution === 'monitoring_stopped' ? 'Kapandı' : healthState(row)}
+                          </span>
+                          <small>{duration((row.resolved ?? data.end) - row.first)}</small>
+                        </>
+                      ) : (
+                        <>
+                          {row.resolved ? 'Çözüldü' : 'Açık'}
+                          <small>{num(row.count)}×</small>
+                        </>
+                      )}
                     </span>
                   )}
                   <ChevronRight size={15} />
@@ -350,7 +494,7 @@ export function History({ data, query, alarms }: { data: Overview; query: string
       </section>
       {selected &&
         ('last' in selected ? (
-          <AlarmDetail alarm={selected} close={() => show(undefined)} />
+          <AlarmDetail alarm={selected} asOf={data.end} close={() => show(undefined)} />
         ) : (
           <LogDetail log={selected} close={() => show(undefined)} />
         ))}

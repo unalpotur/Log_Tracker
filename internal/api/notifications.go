@@ -176,9 +176,9 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 		result = append(result, object{"kind": kind, "configured": true, "config": c.Public(), "destination": c.Destination(kind)})
 	}
 	rows, err := tx.Query(`SELECT d.id,d.channel,d.event,d.state,d.attempts,d.created,d.next_at,d.error,
- COALESCE(d.alarm_id,0),coalesce(s.name,''),coalesce(a.name,'')
+ COALESCE(d.alarm_id,0),coalesce(s.name,''),coalesce(a.name,''),coalesce(x.category,'')
  FROM deliveries d LEFT JOIN alarms x ON d.alarm_id=x.id LEFT JOIN sources s ON x.source_id=s.id
- LEFT JOIN agents a ON a.id=s.agent_id ORDER BY d.id DESC LIMIT 50`)
+ LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id) ORDER BY d.id DESC LIMIT 50`)
 	if failed(w, err) {
 		return
 	}
@@ -187,11 +187,11 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, created, next, alarm int64
 		var attempts int
-		var kind, event, state, reason, source, agent string
-		if failed(w, rows.Scan(&id, &kind, &event, &state, &attempts, &created, &next, &reason, &alarm, &source, &agent)) {
+		var kind, event, state, reason, source, agent, category string
+		if failed(w, rows.Scan(&id, &kind, &event, &state, &attempts, &created, &next, &reason, &alarm, &source, &agent, &category)) {
 			return
 		}
-		history = append(history, object{"id": id, "kind": kind, "event": event, "state": state, "attempts": attempts, "created": created, "next": next, "error": reason, "alarmId": alarm, "source": source, "agent": agent})
+		history = append(history, object{"id": id, "kind": kind, "event": event, "state": state, "attempts": attempts, "created": created, "next": next, "error": reason, "alarmId": alarm, "source": source, "agent": agent, "category": category})
 	}
 	if failed(w, rows.Err()) || failed(w, tx.Commit()) {
 		return
@@ -243,13 +243,13 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 	var attempts int
 	var source, agent int64
 	err := s.db.QueryRowContext(ctx, `SELECT d.id,d.event,d.created,d.occurrences,d.attempts,c.config,coalesce(x.id,0),
- coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0)
+ coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0),coalesce(nullif(x.category,'log'),'')
  FROM deliveries d JOIN notification_channels c ON c.kind=d.channel AND c.revision=d.revision
- LEFT JOIN alarms x ON x.id=d.alarm_id LEFT JOIN sources s ON x.source_id=s.id LEFT JOIN agents a ON a.id=s.agent_id
+ LEFT JOIN alarms x ON x.id=d.alarm_id LEFT JOIN sources s ON x.source_id=s.id LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id)
  WHERE d.channel=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
  AND NOT EXISTS (SELECT 1 FROM deliveries prior WHERE prior.channel=d.channel AND prior.alarm_id=d.alarm_id
  AND prior.state='pending' AND prior.id<d.id)
- ORDER BY d.next_at,d.id LIMIT 1`, kind, now()).Scan(&e.ID, &e.Event, &e.Created, &e.Count, &attempts, &raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &source, &agent)
+ ORDER BY d.next_at,d.id LIMIT 1`, kind, now()).Scan(&e.ID, &e.Event, &e.Created, &e.Count, &attempts, &raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &source, &agent, &e.Category)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -257,7 +257,14 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 		return false, err
 	}
 	if e.Alarm > 0 && s.publicURL != "" {
-		e.Link = fmt.Sprintf("%s/#alarms?agent=%d&source=%d&state=all", s.publicURL, agent, source)
+		e.Link = fmt.Sprintf("%s/#alarms?agent=%d", s.publicURL, agent)
+		if source != 0 {
+			e.Link += fmt.Sprintf("&source=%d", source)
+		}
+		if e.Category != "" {
+			e.Link += "&category=" + e.Category
+		}
+		e.Link += "&state=all"
 	}
 	cfg, err := s.vault.Read(kind, raw)
 	if err != nil {

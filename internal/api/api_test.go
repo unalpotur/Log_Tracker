@@ -208,7 +208,7 @@ func TestDemoIsIsolated(t *testing.T) {
 	req := httptest.NewRequest("GET", "http://localhost/api/v1/overview", nil)
 	rec := httptest.NewRecorder()
 	s.Handler(nil).ServeHTTP(rec, req)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"open":4`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"open":5`) || !strings.Contains(rec.Body.String(), `"healthOpen":1`) {
 		t.Fatal(rec.Body.String())
 	}
 }

@@ -11,6 +11,7 @@ import {
   CircleAlert,
   Radio,
   Activity,
+  HeartPulse,
 } from 'lucide-react'
 import {
   api,
@@ -182,7 +183,12 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
           <strong>{num(total)}</strong>
         </a>
         <a href="#alarms">
-          <span>Açık alarm</span>
+          <span>
+            Açık alarm
+            {data.healthOpen > 0 && (
+              <span className="period"> · {num(data.healthOpen)} sağlık alarmı</span>
+            )}
+          </span>
           <strong>
             {data.open > 0 && <i className="dot bad" />}
             {num(data.open)}
@@ -216,11 +222,15 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
               {data.alarms.length === 0 && <p className="empty">Açık alarm bulunmuyor.</p>}
               {data.alarms.map((a) => (
                 <button key={a.id} className="alarm-row" onClick={() => choose(a)}>
-                  <FaultIcon level={a.level} />
+                  {a.category === 'log' ? (
+                    <FaultIcon level={a.level} />
+                  ) : (
+                    <HeartPulse size={18} className="danger" aria-label="Sağlık alarmı" />
+                  )}
                   <span className="cut">
                     <b>{a.message}</b>
                     <small>
-                      {a.agent} · {a.source}
+                      {a.agent} · {a.source || 'Ajan bağlantısı'}
                     </small>
                   </span>
                   <span className="ago" title={when(a.last)}>
@@ -231,7 +241,7 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
             </section>
           </div>
           <AgentList data={data} compact add={add} />
-          {selected && <AlarmDetail alarm={selected} close={() => choose(undefined)} />}
+          {selected && <AlarmDetail alarm={selected} asOf={data.end} close={() => choose(undefined)} />}
         </>
       )}
     </>
@@ -331,6 +341,9 @@ const states: Record<string, string> = {
   paused: 'Duraklatıldı',
   created: 'Oluşturuldu',
   restarting: 'Başlatılıyor',
+  'auto-restart': 'Başlatılıyor',
+  stopped: 'Durduruldu',
+  active: 'Etkin',
 }
 export function Sources({ agent }: { agent: Agent }) {
   const { reload } = useContext(Clock)
@@ -346,7 +359,10 @@ export function Sources({ agent }: { agent: Agent }) {
   const filtered = sources?.filter(
     (s) => group(s, type) && (s.name + ' ' + s.detail).toLowerCase().includes(term.toLowerCase()),
   )
-  async function save(id: number, change: { rule: string; policy: Policy } | { tracked: boolean }) {
+  async function save(
+    id: number,
+    change: { rule: string; policy: Policy; healthEnabled: boolean } | { tracked: boolean },
+  ) {
     wait(id)
     report('')
     try {
@@ -380,6 +396,11 @@ export function Sources({ agent }: { agent: Agent }) {
         <p className="notice">
           Son bilinen envanter gösteriliyor. Değişiklikler ajan bağlandığında uygulanacak.
         </p>
+      )}
+      {agent.healthOpen > 0 && (
+        <a className="link health-link" href={'#alarms?agent=' + agent.id + '&category=health'}>
+          <HeartPulse /> {num(agent.healthOpen)} açık sağlık alarmı <ArrowRight />
+        </a>
       )}
       <section className="panel list sources">
         <div className="panel-head spread">
@@ -427,7 +448,11 @@ export function Sources({ agent }: { agent: Agent }) {
                 </div>
                 <span className={'status ' + (s.present && s.state === 'running' ? 'online' : '')}>
                   <i />
-                  {s.present ? states[s.state] || s.state : 'Bulunamadı'}
+                  {s.present
+                    ? s.kind === 'service' && s.state === 'exited'
+                      ? 'Tamamlandı'
+                      : states[s.state] || s.state
+                    : 'Bulunamadı'}
                 </span>
                 <a
                   className={s.alarms ? 'count-danger' : ''}
@@ -454,6 +479,7 @@ export function Sources({ agent }: { agent: Agent }) {
                       s.policy.threshold > 1 ||
                       s.policy.quietMinutes ||
                       s.policy.repeatMinutes ||
+                      !s.healthEnabled ||
                       s.policy.muted
                         ? 'accent'
                         : '')
@@ -513,6 +539,7 @@ export function Sources({ agent }: { agent: Agent }) {
               const values = new FormData(e.currentTarget)
               void save(edit.id, {
                 rule,
+                healthEnabled: values.has('healthEnabled'),
                 policy: {
                   threshold: Number(values.get('threshold')),
                   windowMinutes: Number(values.get('window')),
@@ -590,6 +617,19 @@ export function Sources({ agent }: { agent: Agent }) {
             <p className="notify-hint">
               Süre dolduktan sonraki ilk tekrar hatırlatma gönderir. Belirlenen süre boyunca hata
               tekrarlanmazsa alarm kapanır. 0 ilgili özelliği kapatır.
+            </p>
+            <label className="notify-check">
+              <input
+                type="checkbox"
+                role="switch"
+                name="healthEnabled"
+                defaultChecked={edit.healthEnabled}
+              />
+              {edit.kind === 'docker' ? 'Konteyner durduğunda alarm aç' : 'Servis durduğunda alarm aç'}
+            </label>
+            <p className="notify-hint">
+              Takip sırasında iki ardışık kontrolde kesinti görülürse alarm açılır. Kaynak yeniden
+              çalıştığında alarm kapanır.
             </p>
             <label className="notify-check">
               <input type="checkbox" name="muted" defaultChecked={edit.policy.muted} />

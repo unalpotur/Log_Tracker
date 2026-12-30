@@ -36,7 +36,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) rotate(w http.ResponseWriter, r *http.Request) {
 	id := number(r.PathValue("id"))
 	key := secret()
-	err := s.db.QueryRowContext(r.Context(), "UPDATE agents SET token_hash=?,last_seen=0 WHERE id=? RETURNING id", digest(key), id).Scan(&id)
+	err := s.db.QueryRowContext(r.Context(), "UPDATE agents SET token_hash=? WHERE id=? RETURNING id", digest(key), id).Scan(&id)
 	if !failed(w, err) {
 		respond(w, object{"id": id, "token": key})
 	}
@@ -60,7 +60,8 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec("UPDATE agents SET host=?,ip=?,last_seen=?,issue=? WHERE id=?", req.Host, req.IP, now(), req.Issue, id)
+	at := now()
+	_, err = tx.Exec("UPDATE agents SET host=?,ip=?,issue=? WHERE id=?", req.Host, req.IP, req.Issue, id)
 	if failed(w, err) {
 		return
 	}
@@ -87,6 +88,9 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if failed(w, recordContact(tx, id, at)) || failed(w, checkSources(tx, id, at, req.Issue)) {
+		return
+	}
 	rows, err := tx.Query("SELECT id,kind,key,cursor FROM sources WHERE agent_id=? AND tracked=1 AND present=1 ORDER BY id", id)
 	if failed(w, err) {
 		return
@@ -108,14 +112,15 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Tracked *bool   `json:"tracked"`
-		Rule    *string `json:"rule"`
-		Policy  *policy `json:"policy"`
+		Tracked       *bool   `json:"tracked"`
+		Rule          *string `json:"rule"`
+		Policy        *policy `json:"policy"`
+		HealthEnabled *bool   `json:"healthEnabled"`
 	}
 	if !parse(w, r, &req) {
 		return
 	}
-	if (req.Tracked == nil) == (req.Rule == nil && req.Policy == nil) {
+	if (req.Tracked == nil) == (req.Rule == nil && req.Policy == nil && req.HealthEnabled == nil) {
 		fail(w, 400, "Tek bir ayar gönderin.")
 		return
 	}
@@ -147,6 +152,10 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		if req.Policy != nil {
 			err = savePolicy(tx, id, *req.Policy)
 		}
+		if err == nil && req.HealthEnabled != nil {
+			_, err = tx.Exec(`INSERT INTO source_health(source_id,enabled) VALUES(?,?)
+ ON CONFLICT(source_id) DO UPDATE SET enabled=excluded.enabled`, id, *req.HealthEnabled)
+		}
 	} else {
 		t := time.Now().UnixMilli()
 		err = tx.QueryRow(`UPDATE sources SET tracked=?,
@@ -154,6 +163,9 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
         cursor=CASE WHEN tracked=0 AND ? THEN ? ELSE cursor END,
         issue=CASE WHEN ? THEN issue ELSE '' END
         WHERE id=? AND (present=1 OR NOT ?) RETURNING id`, *req.Tracked, *req.Tracked, t, *req.Tracked, t, *req.Tracked, id, *req.Tracked).Scan(&id)
+	}
+	if err == nil && ((req.Tracked != nil && !*req.Tracked) || (req.HealthEnabled != nil && !*req.HealthEnabled)) {
+		err = stopSourceHealth(tx, id)
 	}
 	if !failed(w, err) && !failed(w, tx.Commit()) {
 		respond(w, object{"ok": true})
@@ -163,8 +175,9 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
  COALESCE(p.threshold,1),COALESCE(p.window_min,5),COALESCE(p.repeat_min,0),COALESCE(p.quiet_min,0),COALESCE(p.muted,0),
-        (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL)
-        FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, number(r.PathValue("id")))
+        (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL), COALESCE(h.enabled,1)
+        FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id LEFT JOIN source_health h ON h.source_id=s.id
+        WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, number(r.PathValue("id")))
 	if failed(w, err) {
 		return
 	}
@@ -173,12 +186,12 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, since, cursor, alarms int64
 		var kind, key, name, detail, state, issue, rule string
-		var present, tracked bool
+		var present, tracked, healthEnabled bool
 		var p policy
-		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms)) {
+		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled)) {
 			return
 		}
-		result = append(result, object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "policy": p, "alarms": alarms})
+		result = append(result, object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "policy": p, "alarms": alarms, "healthEnabled": healthEnabled})
 	}
 	if !failed(w, rows.Err()) {
 		respond(w, result)

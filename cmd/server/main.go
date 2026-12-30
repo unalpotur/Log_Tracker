@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -66,13 +67,11 @@ func main() {
 	server := &http.Server{Addr: *addr, Handler: s.Handler(ui), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	notificationsDone := make(chan struct{})
-	go func() {
-		defer close(notificationsDone)
-		s.RunNotifications(ctx)
-	}()
+	var workers sync.WaitGroup
+	workers.Go(func() { s.RunNotifications(ctx) })
+	workers.Go(func() { s.RunHealth(ctx) })
 	if *demo {
-		go func() {
+		workers.Go(func() {
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()
 			for {
@@ -85,7 +84,7 @@ func main() {
 					}
 				}
 			}
-		}()
+		})
 	}
 	done := make(chan struct{})
 	go func() {
@@ -118,5 +117,5 @@ func main() {
 		log.Fatal(err)
 	}
 	<-done
-	<-notificationsDone
+	workers.Wait()
 }

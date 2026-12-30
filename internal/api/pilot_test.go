@@ -37,9 +37,11 @@ func TestLocalPilot(t *testing.T) {
 	f := start(t, filepath.Join(t.TempDir(), "pilot.db"))
 	f.login()
 	key := f.register(name)
-	run("docker", "run", "--pull=never", "--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "-d", "--name", name, "--entrypoint", "/bin/sh", image, "-c", script)
+	run("docker", "run", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "-d", "--name", name, "--entrypoint", "/bin/sh", image, "-c", script)
 	defer exec.Command("docker", "rm", "-f", name).Run()
-	run("systemd-run", "--user", "--collect", "--unit="+name, "/bin/sh", "-c", script)
+	// An explicit description keeps systemd from echoing the probe's ERROR
+	// command into its own unit start/stop messages.
+	run("systemd-run", "--user", "--collect", "--description=Logscope sample", "--unit="+name, "/bin/sh", "-c", script)
 	defer exec.Command("systemctl", "--user", "stop", name+".service").Run()
 	c, err := collector.New(f.h.URL, key, collector.Local{User: true})
 	if err != nil {
@@ -90,4 +92,33 @@ func TestLocalPilot(t *testing.T) {
 		t.Fatalf("unexpected sample: %#v %#v", logs, alarms)
 	}
 	t.Log("journal + Docker: 6 new entries, 2 open alarms, 2 occurrences each")
+
+	// Only our disposable resources are stopped. Reuse the same Docker ID
+	// and systemd unit name so that the original watches can recover.
+	run("systemctl", "--user", "stop", name+".service")
+	run("docker", "stop", "--time", "1", name)
+	for range 3 {
+		if err = c.Once(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.n("SELECT count(*) FROM alarms WHERE category='service_down' AND resolved IS NULL") != 1 ||
+		f.n("SELECT count(*) FROM alarms WHERE category='container_down' AND resolved IS NULL") != 1 {
+		t.Fatal("expected a service and a container outage")
+	}
+	run("systemd-run", "--user", "--collect", "--unit="+name, "/bin/sleep", "45")
+	run("docker", "start", name)
+	if err = c.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovered := f.n("SELECT count(*) FROM alarms WHERE category!='log' AND resolution='recovered'")
+	probes := f.n("SELECT count(*) FROM alarms WHERE category='log' AND resolved IS NULL AND message='ERROR logscope-probe' AND occurrences=2")
+	if recovered != 2 || probes != 2 {
+		var states string
+		if err = f.s.db.QueryRow("SELECT group_concat(kind||':'||state||' present='||present) FROM sources WHERE tracked=1").Scan(&states); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("outages must recover separately from log alarms, recoveries=%d, probes=%d, %s", recovered, probes, states)
+	}
+	t.Log("systemd + Docker: two outages, two recoveries, existing log alarms preserved")
 }

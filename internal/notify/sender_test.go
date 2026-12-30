@@ -178,3 +178,45 @@ func TestMailTLSAndUpgrade(t *testing.T) {
 		})
 	}
 }
+
+func TestHealthNotifications(t *testing.T) {
+	for _, tc := range []struct{ category, source, opening, recovery string }{
+		{"agent_offline", "", "Ajan çevrimdışı", "Ajan yeniden çevrimiçi"},
+		{"service_down", "api.service", "Servis çalışmıyor", "Servis yeniden çalışıyor"},
+		{"container_down", "payments", "Docker konteyneri çalışmıyor", "Docker konteyneri yeniden çalışıyor"},
+	} {
+		for event, expected := range map[string]string{"opened": tc.opening, "recovered": tc.recovery} {
+			e := Event{Category: tc.category, Agent: "linux", Source: tc.source, Alarm: 7, Event: event, Link: "https://logs.example.org/#alarms"}
+			title, body := e.text()
+			if !strings.Contains(title, expected) || !strings.Contains(body, "linux") || !strings.Contains(body, tc.source) || !strings.Contains(body, e.Link) || strings.Contains(body, "kayıt") {
+				t.Fatal(title, body)
+			}
+			if tc.source == "" && strings.Contains(body, " / ") {
+				t.Fatal("fictional source in agent notification")
+			}
+		}
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/webhook" {
+			var event map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&event); err != nil || event["event"] != "recovered" || event["category"] != "agent_offline" || event["source"] != nil {
+				t.Error(event, err)
+			}
+			w.WriteHeader(204)
+			return
+		}
+		var msg struct{ Text string }
+		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || !strings.Contains(msg.Text, "Ajan yeniden çevrimiçi") {
+			t.Error(msg, err)
+		}
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer server.Close()
+	s := localSender(server)
+	e := Event{ID: 1, Alarm: 2, Agent: "linux", Category: "agent_offline", Event: "recovered"}
+	for kind, c := range map[string]Config{"telegram": {Token: "test", Chat: "1"}, "webhook": {URL: server.URL + "/webhook"}} {
+		if err := s.Send(t.Context(), kind, c, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

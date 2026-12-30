@@ -1,0 +1,55 @@
+package api
+
+import (
+	"database/sql"
+	"errors"
+)
+
+// Open uses one SQLite connection. Before any handlers start, make it possible
+// to attach an outage directly to an agent, including agents with no sources.
+func initializeSchema(db *sql.DB) error {
+	if _, err := db.Exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON"); err != nil {
+		return err
+	}
+	var legacy bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('alarms') WHERE name='source_id' AND "notnull"=1)`).Scan(&legacy); err != nil {
+		return err
+	}
+	if !legacy {
+		_, err := db.Exec(schema)
+		return err
+	}
+	// Deliveries reference alarm IDs. Rebuild the parent inside a single
+	// transaction and check all references before committing the replacement.
+	if _, err := db.Exec("PRAGMA foreign_keys=OFF"); err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`CREATE TEMP TABLE previous_alarms AS SELECT * FROM alarms; DROP TABLE alarms;`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(schema); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`INSERT INTO alarms(id,source_id,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved)
+ SELECT id,source_id,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved FROM previous_alarms;
+ DROP TABLE previous_alarms;`); err != nil {
+		return err
+	}
+	var invalid bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
+		return err
+	}
+	if invalid {
+		return errors.New("alarm geçişinde geçersiz kayıt bağlantısı bulundu")
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	_, err = db.Exec("PRAGMA foreign_keys=ON")
+	return err
+}

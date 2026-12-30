@@ -55,7 +55,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if _, err = db.Exec(schema); err != nil {
+	if err = initializeSchema(db); err != nil {
 		db.Close()
 		return nil, err
 	}

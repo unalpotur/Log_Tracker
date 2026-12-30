@@ -28,14 +28,14 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 
 | Yöntem ve yol | İşlev |
 |---|---|
-| `GET /overview?hours=24` | Ajanlar, açık alarm sayısı, en son güncellenen dört açık alarm ve 96 zaman dilimi. `hours` için 1, 6, 24 veya 168. |
+| `GET /overview?hours=24` | Ajanlar, açık alarm sayısı, en son güncellenen dört açık alarm ve 96 zaman dilimi. `hours` için 1, 6, 24 veya 168. Genel ve ajan bazlı `healthOpen` sayıları açık alarmlara dahildir. |
 | `POST /agents` | `{"name":"api-prod-01"}` ile bekleyen ajan oluşturur. Dönen `id` ve `token` alanlarından anahtar sadece bu yanıtta görülür. |
 | `POST /agents/{id}/rotate` | Yeni anahtar üretir ve eskisini geçersiz kılar. |
-| `GET /agents/{id}/sources` | Envanter, takip durumu, hata, okuma konumu ve ek kural. `present=false` son envanterde bulunmayan kaynaktır. |
-| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `{"rule":"timeout"}` ek kuralı ayarlar, boş metin kaldırır. Takip isteği tek başına gönderilir. `rule` ve `policy` birlikte kaydedilebilir. |
+| `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu ve ek kural. `present=false` son envanterde bulunmayan kaynaktır. |
+| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `{"rule":"timeout"}` ek kuralı ayarlar, boş metin kaldırır. Takip isteği tek başına gönderilir. `rule`, `policy` ve `healthEnabled` ayrı veya birlikte kaydedilebilir. |
 | `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before` filtreleri. Seviyeler `info`, `warning`, `error`, `critical`. |
-| `GET /alarms` | `agent`, `source`, `state`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
-| `POST /alarms/{id}/resolve` | Açık alarmı çözüldü olarak işaretler. Logları silmez. |
+| `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
+| `POST /alarms/{id}/resolve` | Açık log alarmını çözüldü olarak işaretler. Açık sağlık alarmının elle kapatılması `409` döndürür. |
 
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
 
@@ -59,6 +59,21 @@ Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır dön
 ```
 
 `policy` nesnesini tam gönderin. `threshold` 1–1000, `windowMinutes` 1–1440 ve diğer süreler 0–1440 arasında tam sayıdır. `repeatMinutes` ve `quietMinutes` için sıfır özelliği kapatır. `muted` yalnızca dış gönderimi durdurur. Eşik 1 ise önceki tekil hata davranışı geçerlidir. Daha yüksek eşikler aynı kaynağın `error` kayıtlarını olay zamanına göre birlikte sayar. Parçalı veride değerlendirme son paketle yapılır. `critical` kayıtlar eşiği beklemez. `rule` seviye dışı ek metin eşleşmesidir.
+
+## Sağlık alarmları
+
+`GET /alarms?category=health&state=all` güncel ve geçmiş kesintileri döndürür. `category=log` yalnızca log alarmlarını listeler. Tek alarmı durumdan bağımsız izlemek için `GET /alarms?id=7&state=all` kullanın. Satırdaki `category` şu değerlerden biridir.
+
+| Değer | Açılış ve kapanış |
+|---|---|
+| `agent_offline` | İlk bağlantıdan sonra 60 saniye boyunca geçerli paket alınmazsa açılır. Bir sonraki geçerli `sync` veya `batch` kapatır. Seviyesi `critical`, `kind` değeri `agent`, `sourceId` sıfır ve `source` boştur. |
+| `service_down` | İzlenen servisin durumu iki ardışık ölçümde `dead`, `failed`, `stopped`, `auto-restart` veya `inactive` ise açılır. `running`, `active` veya etkin birimin `exited` durumu kapatır. |
+| `container_down` | İzlenen konteyner iki ardışık ölçümde `exited`, `dead`, `stopped`, `restarting`, `paused`, `created` veya `removing` durumundaysa açılır. Aynı kimliğin `running` durumu kapatır. |
+| `log` | Log eşleşmesi, özel metin veya zaman penceresi kuralı. Önceki sürümdeki tüm alarmlar bu gruptadır. |
+
+Kaynağın iki geçerli envanterde bulunmaması da kesinti sayılır. İki ölçüm arasında 60 saniye veya daha uzun süre varsa doğrulama yeniden başlar. Bilinmeyen durum iyileşme sayılmaz. `first` ilk tespiti, `last` alarmı doğrulayan ölçümü gösterir. Aynı kesintide `count` 1 kalır. `resolved` kapanış zamanıdır. `resolution` açık ve eski sürümden gelen kayıtlarda boştur. Yeni kayıtlarda `recovered` otomatik kapanış, `resolved` elle çözüm ve `monitoring_stopped` izlemenin durdurulması anlamına gelir.
+
+`PATCH /sources/9` isteğinde `{"healthEnabled":false}` kaynak sağlığı denetimini durdurur. Varsayılan değer `true` olup yalnızca takipteki kaynaklara uygulanır. Takip veya sağlık denetimi bırakıldığında bekleyen kesinti gönderimleri iptal edilir. Log alarmları bu değişiklikten etkilenmez.
 
 ## Bildirimler
 
@@ -84,7 +99,7 @@ Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örne
 }
 ```
 
-`event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti) veya `test` değerini alır. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
+`event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti veya çalışma durumu doğrulandı) veya `test` değerini alır. Sağlık bildirimlerinde ayrıca `category` bulunur. Ajan bağlantı bildiriminde `source` gönderilmez. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
 
 ## Yönetici tarafından SSH kurulumu
 

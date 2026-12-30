@@ -125,7 +125,7 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !failed(w, tx.Commit()) {
+	if !failed(w, recordContact(tx, id, now())) && !failed(w, tx.Commit()) {
 		respond(w, object{"ok": true})
 	}
 }

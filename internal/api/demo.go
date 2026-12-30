@@ -94,6 +94,9 @@ func (s *Server) seed() error {
 			return err
 		}
 	}
+	if err = openOffline(tx, t); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

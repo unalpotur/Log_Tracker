@@ -2,6 +2,9 @@
 // All timestamps are Unix milliseconds. Intervals include From and exclude To.
 package model
 
+// Existing agents append Docker discovery failures after any systemd errors.
+const DockerInventoryIssue = "Docker envanteri alınamadı."
+
 type Source struct {
 	Kind   string `json:"kind"`
 	Key    string `json:"key"`

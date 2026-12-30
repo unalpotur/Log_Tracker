@@ -189,8 +189,8 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
         <ErrorNote text={error || logoutError} retry={reload} />
         {data ? (
           <>
-            <span className="sr-only" aria-live="polite">
-              {data.open} açık alarm
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+              {data.open} açık alarm, {data.healthOpen} sağlık alarmı
             </span>
             <div className="spread title-row">
               <div className="inline title">
@@ -269,14 +269,20 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           </p>
           <h3>Kaynağı seçin</h3>
           <p>
-            Ajan adına tıklayın. Servisin veya konteynerin yanındaki Takip et düğmesi yeni logları
-            merkeze aktarır. Takibi bırak yalnızca aktarımı keser.
+            Ajan adına tıklayın. Servisin veya konteynerin yanındaki Takip et düğmesiyle log aktarımını
+            ve sağlık takibini başlatın. Takibi bırak düğmesi kaynağı çalışır durumda bırakır.
           </p>
           <h3>Alarmı inceleyin</h3>
           <p>
             Kaynağın alarm kuralından hata eşiğini, tekrar ve otomatik kapanma sürelerini ayarlayın.
             Kritik kayıtlar hemen alarm açar. Bildirimler ekranında bir kanal bağlayıp deneme
             gönderebilirsiniz.
+          </p>
+          <h3>Sistem sağlığını izleyin</h3>
+          <p>
+            Alarmlar ekranında Sistem sağlığı filtresini seçin. Ajandan 60 saniye haber alınmazsa veya
+            takip edilen kaynak iki kontrolde çalışmıyorsa alarm açılır. Bağlantı ya da çalışma durumu
+            doğrulanınca alarm kendiliğinden kapanır.
           </p>
           <p>
             Otomatik güncellemeyi duraklatmanız yalnızca bu ekranı etkiler. Arşiv ve alarm motoru

@@ -1,6 +1,3 @@
-PRAGMA journal_mode=WAL;
-PRAGMA foreign_keys=ON;
-PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS agents (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, token_hash BLOB UNIQUE NOT NULL,
  host TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', last_seen INTEGER NOT NULL DEFAULT 0, issue TEXT NOT NULL DEFAULT ''
@@ -22,13 +19,22 @@ CREATE TABLE IF NOT EXISTS logs (
 CREATE INDEX IF NOT EXISTS logs_time ON logs(time,level);
 CREATE INDEX IF NOT EXISTS logs_source ON logs(source_id,id);
 CREATE TABLE IF NOT EXISTS alarms (
- id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL REFERENCES sources(id),
+ id INTEGER PRIMARY KEY, source_id INTEGER REFERENCES sources(id), agent_id INTEGER REFERENCES agents(id),
+ category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','service_down','container_down')),
  fingerprint BLOB NOT NULL, severity TEXT NOT NULL, message TEXT NOT NULL,
  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1,
- resolved INTEGER
+ resolved INTEGER, resolution TEXT NOT NULL DEFAULT '',
+ CHECK ((category='agent_offline' AND agent_id IS NOT NULL AND source_id IS NULL)
+     OR (category!='agent_offline' AND agent_id IS NULL AND source_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS open_alarms ON alarms(source_id,fingerprint) WHERE resolved IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS open_offline ON alarms(agent_id) WHERE resolved IS NULL AND agent_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS open_source_health ON alarms(source_id) WHERE resolved IS NULL AND category!='log';
 CREATE INDEX IF NOT EXISTS alarms_time ON alarms(last_seen);
+CREATE TABLE IF NOT EXISTS source_health (
+ source_id INTEGER PRIMARY KEY REFERENCES sources(id),
+ enabled INTEGER NOT NULL DEFAULT 1, down_since INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS errors_by_time ON logs(source_id,time,id) WHERE level='error';
 CREATE TABLE IF NOT EXISTS source_policies (
  source_id INTEGER PRIMARY KEY REFERENCES sources(id), threshold INTEGER NOT NULL,

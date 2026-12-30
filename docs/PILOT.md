@@ -50,6 +50,14 @@ Yalnızca ayrılmış test makineleri kullanın. Kritik servislerin durumunu de�
 - `npm --prefix web test` ile kural düzenleme, kanal yönetimi, gizli alanlar ve gönderim sonucunun görünürlüğünü sınayın.
 - Gerçek kanala geçerken kontrollü bir alıcı belirleyin. Otomatik gönderim kapalıyken tek test gönderin, hem alıcıyı hem panel geçmişini kontrol edin. Gerçek bot veya posta parolasını test dosyalarına yazmayın.
 
+## Faz 8 kabul kontrolleri
+
+1. Geçici bir ajana anahtar oluşturun ve ilk bağlantıyı yapmadan 70 saniye bekleyin. **Bekliyor** görünmeli, alarm açılmamalı.
+2. Ajanı bağlayın ve yalnızca test ajanını durdurun. Paneli kapalı tutun. 70 saniye sonra **Alarmlar → Sistem sağlığı** altında tek bağlantı alarmı bulunmalı. Yeniden bağlanınca **Kapananlar** bölümünde aynı kaydın süresini kontrol edin.
+3. Yukarıdaki `TestLocalPilot` geçici kullanıcı servisini ve konteynerini durdurur. İki sağlık alarmı oluşmalı. Aynı birim ve konteyner yeniden çalışmaya başlayınca iki sağlık alarmı otomatik kapanmalı, önceki log alarmları açık kalmalı.
+4. Test kaynağının sağlık denetimini kapatıp log göndermeyi sürdürün. Yeni log görünmeli. Açık kesinti varsa **İzleme durduruldu** olarak kapanmalı ve iyileşme bildirimi gönderilmemeli.
+5. `go test -race ./internal/api ./internal/notify` ile bekleyen eski bildirimlerin korunmasını, geçersiz envanteri, mükerrerliği ve kanal içeriklerini denetleyin. `npm --prefix web test -- health.spec.ts` ile sağlık filtrelerini, ayarları ve açık ayrıntı penceresindeki iyileşmeyi doğrulayın.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.

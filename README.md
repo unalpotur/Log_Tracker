@@ -1,6 +1,6 @@
 # Logscope
 
-Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Varsayılan olarak hata veya kritik kayıt geldiğinde panelde alarm açılır. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimleri isteğe bağlıdır.
+Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimleri isteğe bağlıdır.
 
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
 
@@ -160,7 +160,8 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
 | Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
 | Kural ekleme | Kaynağın alarm kuralı simgesinden örneğin `connection refused` yazın. Bu metin yeni bilgi ve uyarı kayıtlarında da alarm açar. |
-| Alarmı kapatma | **Alarmlar → alarm → İlgili loglar** ile son olayın önceki ve sonraki beş dakikasını inceleyin. Sorun giderildiğinde **Çözüldü olarak işaretle** seçin. |
+| Log alarmını kapatma | **Alarmlar → alarm → İlgili loglar** ile son olayın önceki ve sonraki beş dakikasını inceleyin. Sorun giderildiğinde **Çözüldü olarak işaretle** seçin. |
+| Kesintileri izleme | **Alarmlar → Alarm türü → Sistem sağlığı** ile kesintileri listeleyin. Ayrıntıda başlangıç, süre ve kapanış görünür. |
 | Güncellemeyi duraklatma | Üst çubuktaki duraklatma düğmesi ekranı dondurur. Sunucu ve ajan veri toplamaya devam eder. |
 
 İlk takip anından sonraki **tüm seviyeler** merkezi arşive kaydedilir. Önceden birikmiş günlükler taranmaz. İzlemeyi durdurup yeniden başlatınca yeni bir başlangıç zamanı kaydedilir. Panel açıkken beş saniyede bir yenilenir. Panel kapalıyken de loglar işlenir.
@@ -181,6 +182,26 @@ Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journ
 | Sessize al | Kapalı | Açıldığında kaynağın harici gönderimleri durur. Panel alarmı ve log kaydı sürer. |
 
 Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 dakika, hatırlatma ve otomatik kapanma 0 dakikadır. Eşik sayımında olay zamanı kullanılır. Tekrar gönderilen bir kayıt ikinci kez sayılmaz. Açık eşik alarmı kapandıktan sonra sayım yeniden başlar. Otomatik kapanma için ajanın güncel veriye yetişmiş olması gerekir. Ajanın bağlantısının kesilmesi bir iyileşme sayılmaz. Otomatik kapanma yalnızca hatanın tekrar görülmediğini bildirir.
+
+### Sistem sağlığı
+
+![Örnek servis ve konteyner kesintileri](docs/health.png)
+
+**Alarmlar** ekranında **Sistem sağlığı** filtresini seçin. **Ajan bağlantısı**, **Servis durumu** ve **Docker durumu** filtreleriyle listeyi daraltabilirsiniz. **Kapananlar** önceki kesintileri gösterir. Ajan ayrıntısındaki açık sağlık alarmı bağlantısı listeyi o makineye göre süzer.
+
+| Denetim | Alarm açılır | Alarm kapanır |
+|---|---|---|
+| Ajan bağlantısı | Daha önce bağlanan ajandan 60 saniye boyunca geçerli envanter veya log paketi alınmazsa | İlk geçerli envanter ya da log paketi geldiğinde |
+| systemd servisi | İzlenen servis iki ardışık kontrolde durmuş, başarısız veya envanterden kaybolmuşsa | Aynı birim yeniden etkin olduğunda |
+| Docker konteyneri | İzlenen konteyner iki ardışık kontrolde çalışmıyorsa veya envanterde yoksa | Aynı konteyner kimliği yeniden çalıştığında |
+
+Merkez ilk açılışta ajanlara 60 saniye tanır ve ardından bağlantıları beş saniyede bir denetler. İlk bağlantıyı bekleyen ajanlar için alarm açılmaz. Ajan çevrimdışı kaldığında altındaki kaynakların son durumu korunur. Erişilemeyen envanter tek başına kaynak kesintisi sayılmaz. Aralarında en az bir dakika olan iki ölçüm birleştirilmez. systemd'nin etkin kabul ettiği `exited` durumundaki tek seferlik servisler çalışmasını tamamlamış sayılır. Docker yeniden oluşturulup kimliği değişirse yeni konteyneri ayrıca takip edin.
+
+Kaynak sağlığı takiple birlikte varsayılan olarak açılır. Zamanlanmış işler gibi sürekli çalışması gerekmeyen kaynaklar için **Alarm kuralı** içindeki **Servis durduğunda alarm aç** veya **Konteyner durduğunda alarm aç** seçeneğini kapatın. Bu ayar log aktarımını etkilemez. Takibi veya sağlık denetimini kapatmak mevcut kesintiyi **İzleme durduruldu** olarak arşivler ve bekleyen kesinti bildirimlerini iptal eder.
+
+Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Log eşiği, hatırlatma veya sessizlik süresi bu alarmlara uygulanmaz. Etkin kanallar açılışı ve ardından doğrulanmış iyileşmeyi alır. Kaynağı sessize almak o kaynağın dış bildirimlerini de durdurur. Ajan bağlantı alarmı makinenin tamamına aittir.
+
+**Sürüm yükseltme** öncesinde [veritabanını ve bildirim anahtarını yedekleyin](#yedek-ve-anahtar-yenileme). Merkez ilk açılışta alarm tablosunu tek işlemde günceller. Eski ajanlar aynı protokolle devam eder.
 
 ### Bildirim kanalları
 

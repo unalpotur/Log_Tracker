@@ -97,7 +97,7 @@ func (l Local) Discover(ctx context.Context) model.Inventory {
 	if !l.NoDocker {
 		out, err := output(ctx, "docker", dockerSocket, "ps", "--all", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}")
 		if err != nil {
-			issues = append(issues, "Docker envanteri alınamadı. "+err.Error())
+			issues = append(issues, model.DockerInventoryIssue+" "+err.Error())
 		} else {
 			for line := range strings.Lines(out) {
 				f := strings.Split(strings.TrimSpace(line), "\t")

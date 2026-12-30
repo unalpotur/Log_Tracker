@@ -12,6 +12,7 @@ export type Agent = {
   tracked: number
   issues: number
   alarms: number
+  healthOpen: number
   online: boolean
 }
 export type Policy = {
@@ -34,6 +35,7 @@ export type Source = {
   since: number
   cursor: number
   rule: string
+  healthEnabled: boolean
   policy: Policy
   alarms: number
 }
@@ -47,12 +49,25 @@ export type Row = {
   agent: string
   agentId: number
 }
-export type Alarm = Row & { first: number; last: number; count: number; resolved: number | null }
+export const healthKinds = {
+  agent_offline: 'Ajan bağlantısı',
+  service_down: 'Servis durumu',
+  container_down: 'Docker durumu',
+}
+export type Alarm = Row & {
+  first: number
+  last: number
+  count: number
+  resolved: number | null
+  category: 'log' | keyof typeof healthKinds
+  resolution: '' | 'recovered' | 'resolved' | 'monitoring_stopped'
+}
 export type Log = Row & { time: number }
 export type Page<T> = { rows: T[]; more: boolean }
 export type Overview = {
   agents: Agent[]
   open: number
+  healthOpen: number
   alarms: Alarm[]
   buckets: { total: number; errors: number; warnings: number }[]
   start: number

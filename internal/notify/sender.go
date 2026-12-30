@@ -19,15 +19,16 @@ import (
 )
 
 type Event struct {
-	ID      int64  `json:"deliveryId"`
-	Event   string `json:"event"`
-	Created int64  `json:"created"`
-	Alarm   int64  `json:"alarmId,omitempty"`
-	Agent   string `json:"agent,omitempty"`
-	Source  string `json:"source,omitempty"`
-	Level   string `json:"level,omitempty"`
-	Count   int    `json:"count,omitempty"`
-	Link    string `json:"link,omitempty"`
+	ID       int64  `json:"deliveryId"`
+	Event    string `json:"event"`
+	Created  int64  `json:"created"`
+	Alarm    int64  `json:"alarmId,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	Source   string `json:"source,omitempty"`
+	Category string `json:"category,omitempty"`
+	Level    string `json:"level,omitempty"`
+	Count    int    `json:"count,omitempty"`
+	Link     string `json:"link,omitempty"`
 }
 
 func (e Event) text() (string, string) {
@@ -36,6 +37,21 @@ func (e Event) text() (string, string) {
 		return title, "Bu bir Logscope bağlantı testidir."
 	}
 	clean := func(v string) string { return strings.Join(strings.Fields(v), " ") }
+	if headings, ok := map[string][2]string{
+		"agent_offline":  {"Ajan çevrimdışı", "Ajan yeniden çevrimiçi"},
+		"service_down":   {"Servis çalışmıyor", "Servis yeniden çalışıyor"},
+		"container_down": {"Docker konteyneri çalışmıyor", "Docker konteyneri yeniden çalışıyor"},
+	}[e.Category]; ok {
+		title = "Logscope · " + headings[0]
+		if e.Event == "recovered" {
+			title = "Logscope · " + headings[1]
+		}
+		name := clean(e.Agent)
+		if e.Source != "" {
+			name += " / " + clean(e.Source)
+		}
+		return title, fmt.Sprintf("Alarm #%d · %s\n%s\n%s", e.Alarm, name, time.UnixMilli(e.Created).UTC().Format(time.RFC3339), e.Link)
+	}
 	level := map[string]string{"critical": "Kritik", "error": "Hata", "custom": "Kural"}[e.Level]
 	return title, fmt.Sprintf("Alarm #%d · %s\n%s / %s\n%d kayıt · %s\n%s", e.Alarm, level, clean(e.Agent), clean(e.Source), e.Count, time.UnixMilli(e.Created).UTC().Format(time.RFC3339), e.Link)
 }
