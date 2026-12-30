@@ -51,7 +51,7 @@ func classify(level, message string) string {
 }
 
 // store records every level. A repeated transmission must not increment alarms.
-func store(tx *sql.Tx, sourceID int64, rule string, e model.Event) error {
+func store(tx *sql.Tx, sourceID int64, rule string, p policy, e model.Event) error {
 	level := classify(e.Level, e.Message)
 	inserted, err := tx.Exec("INSERT INTO logs(source_id,uid,time,level,message) VALUES(?,?,?,?,?) ON CONFLICT(source_id,uid) DO NOTHING", sourceID, e.UID, e.At, level, e.Message)
 	if err != nil {
@@ -68,12 +68,11 @@ func store(tx *sql.Tx, sourceID int64, rule string, e model.Event) error {
 		}
 		severity = "custom"
 	}
+	if severity == "error" && p.Threshold > 1 {
+		return nil
+	}
 	fp := digest(severity + "\n" + strings.TrimSpace(e.Message))
-	_, err = tx.Exec(`INSERT INTO alarms(source_id,fingerprint,severity,message,first_seen,last_seen) VALUES(?,?,?,?,?,?)
-      ON CONFLICT(source_id,fingerprint) WHERE resolved IS NULL DO UPDATE SET
-      first_seen=min(first_seen,excluded.first_seen),last_seen=max(last_seen,excluded.last_seen),occurrences=occurrences+1`,
-		sourceID, fp, severity, e.Message, e.At, e.At)
-	return err
+	return raise(tx, sourceID, p, fp, severity, e.Message, e.At, e.At, 1)
 }
 
 func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
@@ -95,12 +94,16 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var rule string
-	var cursor int64
-	err = tx.QueryRow("SELECT rule,cursor FROM sources WHERE id=? AND agent_id=? AND tracked=1 AND present=1", b.SourceID, id).Scan(&rule, &cursor)
+	var cursor, since int64
+	err = tx.QueryRow("SELECT rule,cursor,since FROM sources WHERE id=? AND agent_id=? AND tracked=1 AND present=1", b.SourceID, id).Scan(&rule, &cursor, &since)
 	if err == sql.ErrNoRows || err == nil && cursor != b.From {
 		fail(w, 409, "Takip ayarlarını veya okuma konumunu yenileyin.")
 		return
 	}
+	if failed(w, err) {
+		return
+	}
+	p, err := loadPolicy(tx, b.SourceID)
 	if failed(w, err) {
 		return
 	}
@@ -109,11 +112,14 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Geçersiz log kaydı.")
 			return
 		}
-		if failed(w, store(tx, b.SourceID, rule, event)) {
+		if failed(w, store(tx, b.SourceID, rule, p, event)) {
 			return
 		}
 	}
 	if !b.Partial {
+		if failed(w, windowAlarm(tx, b.SourceID, b.From, b.To, since, p)) || failed(w, recoverAlarms(tx, b.SourceID, since, b.To, p)) {
+			return
+		}
 		_, err = tx.Exec("UPDATE sources SET cursor=?,issue='' WHERE id=?", b.To, b.SourceID)
 		if failed(w, err) {
 			return

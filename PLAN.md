@@ -15,6 +15,15 @@
 | 4. Alarm ve panel | Uygulandı, tarayıcı testleri geçti | Gerçek servis verisiyle yanlış alarm oranı |
 | 5. Pilot | Yerel kontroller geçti, saha testi bekliyor | Ayrı makinelerde kabul ve kapasite ölçümü |
 | 6. Genişletme | Planlandı | Pilot ölçümlerine göre önceliklendirme |
+| 7. Akıllı alarm ve bildirim | Uygulandı | Kurumun seçtiği gerçek alıcılarla teslim kontrolü |
+| 8. Ajan ve servis sağlığı | Başlatılmadı | Ajan çevrimdışı, servis ve konteyner durumu |
+| 9. Gelişmiş kurallar | Başlatılmadı | Düzenli ifadeler ve koşul grupları |
+| 10. Canlı log ekranı | Başlatılmadı | Anlık akış ve duraklatma |
+| 11. Sistem ölçümleri | Başlatılmadı | CPU, RAM, disk ve GPU |
+| 12. Veri koruma | Başlatılmadı | Saklama, temizleme ve maskeleme |
+| 13. Ajan yönetimi | Başlatılmadı | Güncelleme, onarım ve kaldırma |
+| 14. Hata analizi | Başlatılmadı | Yapay zekâ ile açıklama ve çözüm önerileri |
+| 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -72,8 +81,19 @@
 
 - Yerel kalıcı kuyruk, journald okuma imleçleri, hızlı log rotasyonuna dayanıklılık ve uzun kesinti testleri.
 - Dosyaya yazan uygulamalar, özel günlük dizinleri ve yeniden oluşturulan konteynerler için açık kimlik politikası.
-- Eşik ve zaman pencereli kurallar, çevrimdışı ajan alarmı, bakım zamanları, susturma, e-posta ve Telegram bildirimleri.
+- Bakım pencereleri ve yönlendirme politikaları. Eşikler, kaynak sessize alma ve bildirim kanalları Faz 7 kapsamındadır.
 - Rol tabanlı yetki, denetim izi ve imzalı ajan güncellemeleri.
 - Hacim gerektirirse PostgreSQL veya Loki için karşılaştırmalı yük testi, veri aktarımı ve geri dönüş provası.
 
 **Kabul ölçütü** — Her entegrasyon ayrı bir pilotta denenir. Depo değişirse geçmiş arama sonuçları ve alarm ilişkileri örnekleme ve sayımla doğrulanır. Diğer işletim sistemleri ayrı bir kapsam kararı gerektirir.
+
+## Faz 7 — Akıllı alarm ve bildirim
+
+- Yeni kayıtlar için kaynak bazlı kayan zaman penceresi ve hata eşiği. Kritik kayıtlar ile mevcut ek metin kuralları korunur.
+- Tekrarlar için bekleme süresi, sessize alma, yeni eşleşme yoksa güncel okuma konumuna dayalı kapanış.
+- Telegram, e-posta ve HTTPS webhook bağlantısı. Kanal bazında deneme, son gönderimler ve başarısız teslim takibi.
+- Kanal bilgilerini şifreleme, loglarla aynı işlemde kalıcı bildirim kuyruğu, sınırlı yeniden deneme ve yeniden başlatma sonrası devam.
+
+**Kabul ölçütü** — Parçalı ve yinelenen veriler eşik sayımını bozmaz. Kapanış açılıştan önce gönderilmez. Kuyruk merkez yeniden başladığında korunur. Demo dışarıya gönderemez. Gerçek alıcılar kullanıcı tarafından bağlanır.
+
+Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

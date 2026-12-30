@@ -14,6 +14,13 @@ export type Agent = {
   alarms: number
   online: boolean
 }
+export type Policy = {
+  threshold: number
+  windowMinutes: number
+  repeatMinutes: number
+  quietMinutes: number
+  muted: boolean
+}
 export type Source = {
   id: number
   kind: 'service' | 'docker'
@@ -27,6 +34,7 @@ export type Source = {
   since: number
   cursor: number
   rule: string
+  policy: Policy
   alarms: number
 }
 export type Row = {

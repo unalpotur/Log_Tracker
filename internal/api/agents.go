@@ -110,40 +110,61 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Tracked *bool   `json:"tracked"`
 		Rule    *string `json:"rule"`
+		Policy  *policy `json:"policy"`
 	}
 	if !parse(w, r, &req) {
 		return
 	}
-	if (req.Tracked == nil) == (req.Rule == nil) {
+	if (req.Tracked == nil) == (req.Rule == nil && req.Policy == nil) {
 		fail(w, 400, "Tek bir ayar gönderin.")
 		return
 	}
 	id := number(r.PathValue("id"))
-	var err error
-	if req.Rule != nil {
-		rule := strings.TrimSpace(*req.Rule)
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	if req.Tracked == nil {
+		var rule string
+		if req.Policy != nil && !req.Policy.valid() {
+			fail(w, 400, "Eşik 1–1000, pencere 1–1440, diğer süreler 0–1440 olmalı.")
+			return
+		}
+		if failed(w, tx.QueryRow("SELECT rule FROM sources WHERE id=?", id).Scan(&rule)) {
+			return
+		}
+		if req.Rule != nil {
+			rule = strings.TrimSpace(*req.Rule)
+		}
 		if len(rule) > 200 {
 			fail(w, 400, "Kural en fazla 200 bayt olabilir.")
 			return
 		}
-		err = s.db.QueryRowContext(r.Context(), "UPDATE sources SET rule=? WHERE id=? RETURNING id", rule, id).Scan(&id)
+		if failed(w, tx.QueryRow("UPDATE sources SET rule=? WHERE id=? RETURNING id", rule, id).Scan(&id)) {
+			return
+		}
+		if req.Policy != nil {
+			err = savePolicy(tx, id, *req.Policy)
+		}
 	} else {
 		t := time.Now().UnixMilli()
-		err = s.db.QueryRowContext(r.Context(), `UPDATE sources SET tracked=?,
+		err = tx.QueryRow(`UPDATE sources SET tracked=?,
         since=CASE WHEN tracked=0 AND ? THEN ? ELSE since END,
         cursor=CASE WHEN tracked=0 AND ? THEN ? ELSE cursor END,
         issue=CASE WHEN ? THEN issue ELSE '' END
         WHERE id=? AND (present=1 OR NOT ?) RETURNING id`, *req.Tracked, *req.Tracked, t, *req.Tracked, t, *req.Tracked, id, *req.Tracked).Scan(&id)
 	}
-	if !failed(w, err) {
+	if !failed(w, err) && !failed(w, tx.Commit()) {
 		respond(w, object{"ok": true})
 	}
 }
 
 func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
+ COALESCE(p.threshold,1),COALESCE(p.window_min,5),COALESCE(p.repeat_min,0),COALESCE(p.quiet_min,0),COALESCE(p.muted,0),
         (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL)
-        FROM sources s WHERE agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, number(r.PathValue("id")))
+        FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, number(r.PathValue("id")))
 	if failed(w, err) {
 		return
 	}
@@ -153,10 +174,11 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 		var id, since, cursor, alarms int64
 		var kind, key, name, detail, state, issue, rule string
 		var present, tracked bool
-		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &alarms)) {
+		var p policy
+		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms)) {
 			return
 		}
-		result = append(result, object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "alarms": alarms})
+		result = append(result, object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "policy": p, "alarms": alarms})
 	}
 	if !failed(w, rows.Err()) {
 		respond(w, result)

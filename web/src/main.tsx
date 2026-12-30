@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   KeyRound,
   ListFilter,
+  Send,
 } from 'lucide-react'
 import '@fontsource-variable/public-sans'
 import './styles.css'
@@ -23,12 +24,14 @@ import { Enrollment, ErrorNote, Modal, Status } from './ui'
 import { AgentList, Dashboard, Sources } from './machines'
 import { Install } from './Install'
 import { History } from './history'
+import { Notifications } from './notifications'
 
 const links = [
   { url: 'overview', title: 'Genel bakış', short: 'Özet', icon: PanelsTopLeft },
   { url: 'agents', title: 'Ajanlar', short: 'Ajanlar', icon: Server },
   { url: 'logs', title: 'Log arşivi', short: 'Loglar', icon: ScrollText },
   { url: 'alarms', title: 'Alarmlar', short: 'Alarmlar', icon: Bell },
+  { url: 'notifications', title: 'Bildirimler', short: 'Bildirim', icon: Send },
 ]
 
 function Login({ onSuccess }: { onSuccess: () => void }) {
@@ -209,11 +212,18 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                   <Plus />
                   Ajan kur
                 </button>
-              ) : screen === 'alarms' ? (
-                <a className="secondary" href="#agents">
-                  <ListFilter />
-                  Kaynaklar
-                </a>
+              ) : screen === 'alarms' || screen === 'notifications' ? (
+                <div className="inline">
+                  {screen === 'alarms' && (
+                    <a className="secondary" href="#notifications">
+                      <Send /> Bildirimler
+                    </a>
+                  )}
+                  <a className="secondary" href="#agents" aria-label="Kaynaklar">
+                    <ListFilter />
+                    <span className="wide-label">Kaynaklar</span>
+                  </a>
+                </div>
               ) : null}
             </div>
             {current.url === 'overview' && (
@@ -230,6 +240,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             {(screen === 'logs' || screen === 'alarms') && (
               <History key={route} data={data} query={query} alarms={screen === 'alarms'} />
             )}
+            {screen === 'notifications' && <Notifications demo={data.demo} url={data.installURL} />}
             {dialog === 'add' && (
               <Install
                 demo={data.demo}
@@ -263,8 +274,9 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           </p>
           <h3>Alarmı inceleyin</h3>
           <p>
-            Hata ve kritik kayıtlar otomatik alarm açar. İlave bir ifade için kaynağın kuralını
-            düzenleyin. Aynı hatanın tekrarları çözülene dek tek alarmda sayılır.
+            Kaynağın alarm kuralından hata eşiğini, tekrar ve otomatik kapanma sürelerini ayarlayın.
+            Kritik kayıtlar hemen alarm açar. Bildirimler ekranında bir kanal bağlayıp deneme
+            gönderebilirsiniz.
           </p>
           <p>
             Otomatik güncellemeyi duraklatmanız yalnızca bu ekranı etkiler. Arşiv ve alarm motoru

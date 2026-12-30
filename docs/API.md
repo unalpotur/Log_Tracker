@@ -32,7 +32,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `POST /agents` | `{"name":"api-prod-01"}` ile bekleyen ajan oluşturur. Dönen `id` ve `token` alanlarından anahtar sadece bu yanıtta görülür. |
 | `POST /agents/{id}/rotate` | Yeni anahtar üretir ve eskisini geçersiz kılar. |
 | `GET /agents/{id}/sources` | Envanter, takip durumu, hata, okuma konumu ve ek kural. `present=false` son envanterde bulunmayan kaynaktır. |
-| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `{"rule":"timeout"}` ek kuralı ayarlar, boş metin kaldırır. İstek başına tek ayar. |
+| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `{"rule":"timeout"}` ek kuralı ayarlar, boş metin kaldırır. Takip isteği tek başına gönderilir. `rule` ve `policy` birlikte kaydedilebilir. |
 | `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before` filtreleri. Seviyeler `info`, `warning`, `error`, `critical`. |
 | `GET /alarms` | `agent`, `source`, `state`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
 | `POST /alarms/{id}/resolve` | Açık alarmı çözüldü olarak işaretler. Logları silmez. |
@@ -40,6 +40,51 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
 
 Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır döndürür. `{"rows":[...],"more":true}` alırsanız son satırın `id` değerini `before` parametresine geçin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
+
+## Alarm ayarları
+
+`GET /agents/{id}/sources` her kaynakta `policy` nesnesini döndürür. `PATCH /sources/{id}` için aşağıdaki örnek beş dakikada on hata eşiği, otuz dakikalık hatırlatma ve on beş dakikalık sessizlikte otomatik kapanma tanımlar.
+
+```json
+{
+  "rule": "timeout",
+  "policy": {
+    "threshold": 10,
+    "windowMinutes": 5,
+    "repeatMinutes": 30,
+    "quietMinutes": 15,
+    "muted": false
+  }
+}
+```
+
+`policy` nesnesini tam gönderin. `threshold` 1–1000, `windowMinutes` 1–1440 ve diğer süreler 0–1440 arasında tam sayıdır. `repeatMinutes` ve `quietMinutes` için sıfır özelliği kapatır. `muted` yalnızca dış gönderimi durdurur. Eşik 1 ise önceki tekil hata davranışı geçerlidir. Daha yüksek eşikler aynı kaynağın `error` kayıtlarını olay zamanına göre birlikte sayar. Parçalı veride değerlendirme son paketle yapılır. `critical` kayıtlar eşiği beklemez. `rule` seviye dışı ek metin eşleşmesidir.
+
+## Bildirimler
+
+Yönetici oturumu gerekir. Parolasız demo `403` döndürür. `{kind}` yerine `telegram`, `email` veya `webhook` kullanın.
+
+| Uç | İşlem |
+|---|---|
+| `GET /notifications` | `channels` içinde kanal durumu ve gizli alanları çıkarılmış ayarlar, `history` içinde son 50 gönderim bulunur. |
+| `PUT /notifications/{kind}` | Kanalın ayarlarını kaydeder. `enabled` otomatik gönderimi yönetir. Değiştirilen kanalın sıradaki eski bildirimleri iptal edilir. |
+| `POST /notifications/{kind}/test` | Kayıtlı hedefe deneme gönderimini sıraya alır. `202` ve iş kimliği döner. Kanal başına 30 saniyede bir kullanılabilir. |
+| `DELETE /notifications/{kind}` | Bağlantı ayarını siler ve bekleyen işleri iptal eder. Geçmiş saklanır. |
+
+Telegram için `chat` ve `token`, webhook için `url`, e-posta için `host`, `port`, `mode` (`starttls` veya `tls`), `from`, `to` ve gerekirse `username` ile `password` gönderin. Anahtar, parola ve tam webhook adresi geri dönmez. Bu alanları boş göndermek kayıtlı değeri korur. SMTP hedefi, bağlantı türü veya kullanıcı değişirse parola yeniden girilir. Gönderim durumları `pending`, `sent`, `failed` ve `cancelled` değerleridir.
+
+Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örneğindeki başlıklarla gelir. Tekrar teslimleri aynı merkez için `deliveryId` ile ayırabilirsiniz.
+
+```json
+{
+  "deliveryId": 42, "event": "opened", "created": 1798700001000,
+  "alarmId": 7, "agent": "api-prod-01", "source": "nginx.service",
+  "level": "error", "count": 10,
+  "link": "https://logs.example.com:8443/#alarms?agent=1&source=9&state=all"
+}
+```
+
+`event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti) veya `test` değerini alır. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
 
 ## Yönetici tarafından SSH kurulumu
 

@@ -43,6 +43,13 @@ Yalnızca ayrılmış test makineleri kullanın. Kritik servislerin durumunu de�
 | Ajan anahtarını yenileyin. | Eski anahtarla `401` alınır. Yeni anahtarla aktarım sürer. |
 | Yedeği izole bir test dizininde açın. | Bütünlük kontrolü `ok` döner. Örnek log, tercih ve alarm sayıları eşleşir. |
 
+## Faz 7 kabul kontrolleri
+
+- `go test -race ./internal/api ./internal/notify` ile eşik sınırını, tekrar gönderimi, kapanışı, sessize almayı, şifreli ayarların geri yüklenmesini, yeniden denemeleri ve kanal erişimlerini doğrulayın.
+- Yerel TLS sunucuları Telegram ve webhook isteklerini, doğrudan TLS ve STARTTLS ile e-posta teslimini sınar. Bu kontroller dışarıya mesaj göndermez.
+- `npm --prefix web test` ile kural düzenleme, kanal yönetimi, gizli alanlar ve gönderim sonucunun görünürlüğünü sınayın.
+- Gerçek kanala geçerken kontrollü bir alıcı belirleyin. Otomatik gönderim kapalıyken tek test gönderin, hem alıcıyı hem panel geçmişini kontrol edin. Gerçek bot veya posta parolasını test dosyalarına yazmayın.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.

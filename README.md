@@ -1,6 +1,6 @@
 # Logscope
 
-Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Hata veya kritik kayıt geldiğinde panelde alarm açılır.
+Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Varsayılan olarak hata veya kritik kayıt geldiğinde panelde alarm açılır. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimleri isteğe bağlıdır.
 
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
 
@@ -165,7 +165,36 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 
 İlk takip anından sonraki **tüm seviyeler** merkezi arşive kaydedilir. Önceden birikmiş günlükler taranmaz. İzlemeyi durdurup yeniden başlatınca yeni bir başlangıç zamanı kaydedilir. Panel açıkken beş saniyede bir yenilenir. Panel kapalıyken de loglar işlenir.
 
-Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) ile birime ait kayıtları ve [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) ile konteynerin standart çıktı ve hata akışını okur. Önce journald önceliklerini, ardından JSON `level` veya `severity` bilgisini ve düz metin eşleşmelerini kullanır. Örnek tetikleyiciler `ERROR`, `FATAL`, `panic` ve `OutOfMemory`. Aynı kaynak, önem derecesi ve mesaj için tekrarlar tek açık alarmda sayılır. Çözülen hata yinelenirse yeni alarm açılır. Bu sürümde bildirimler panel içindedir.
+Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) ile birime ait kayıtları ve [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) ile konteynerin standart çıktı ve hata akışını okur. Önce journald önceliklerini, ardından JSON `level` veya `severity` bilgisini ve düz metin eşleşmelerini kullanır. Örnek tetikleyiciler `ERROR`, `FATAL`, `panic` ve `OutOfMemory`. Aynı kaynak, önem derecesi ve mesaj için tekrarlar tek açık alarmda sayılır. Çözülen hata yinelenirse yeni alarm açılır. Yeni sürümde aşağıdaki ayarlarla bu davranışı kaynak başına değiştirebilirsiniz.
+
+### Akıllı alarm kuralı
+
+**Ajanlar → makine → kaynak satırındaki alarm kuralı** yolunu izleyin. **Takip et** açık olmalıdır. Kurallar yalnızca seçilen kaynağın yeni kayıtlarını etkiler.
+
+| Ayar | Örnek değer | Etki |
+|---|---|---|
+| Hata eşiği | 10 | Aynı kaynaktaki farklı hata mesajları birlikte sayılır. 1 seçilirse her farklı hata hemen alarm açar. |
+| Süre | 5 dk | Son beş dakikadaki onuncu benzersiz hata tek alarm açar. Sonraki hatalar açık alarmın sayısını artırır. |
+| Mesajda geçen ifade | `connection refused` | Bilgi ve uyarı kayıtlarında da bu metin varsa anında ek alarm açar. Boş bırakılabilir. |
+| Hatırlatma | 30 dk | Süre geçtikten sonraki ilk tekrar için bildirim gönderilir. Her açık alarm ve kanal ayrı izlenir. 0 hatırlatmayı kapatır. |
+| Otomatik kapanma | 15 dk | Ajan bu süreyi yeni eşleşme olmadan başarıyla okuduğunda alarm kapanır. 0 ile yalnızca elle kapatılır. |
+| Sessize al | Kapalı | Açıldığında kaynağın harici gönderimleri durur. Panel alarmı ve log kaydı sürer. |
+
+Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 dakika, hatırlatma ve otomatik kapanma 0 dakikadır. Eşik sayımında olay zamanı kullanılır. Tekrar gönderilen bir kayıt ikinci kez sayılmaz. Açık eşik alarmı kapandıktan sonra sayım yeniden başlar. Otomatik kapanma için ajanın güncel veriye yetişmiş olması gerekir. Ajanın bağlantısının kesilmesi bir iyileşme sayılmaz. Otomatik kapanma yalnızca hatanın tekrar görülmediğini bildirir.
+
+### Bildirim kanalları
+
+![Bildirim kanalları ve gönderim geçmişi](docs/notifications.png)
+
+HTTPS yönetici panelinde **Bildirimler** bölümünü açın. İlk kurulumda tüm kanallar kapalıdır. Bağlantı bilgilerini girip **Kaydet** seçin. **Test gönder** kayıtlı hedefe tek bir deneme gönderir. Durumu gönderim geçmişinde kontrol edin. Ardından **Düzenle → Otomatik bildirimleri aç → Kaydet** ile yeni alarmları etkinleştirin. Demo üzerinden dışarıya mesaj gönderilemez.
+
+- **Telegram** için bot anahtarını ve sohbet kimliğini girin. Gruba botu ekleyin ya da birebir sohbeti başlatın. Gönderim [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage) üzerinden yapılır.
+- **E-posta** için SMTP adresini, portu, tek gönderen ve tek alıcı adresini girin. [STARTTLS](https://pkg.go.dev/net/smtp#Client.StartTLS) veya doğrudan TLS gerekir. Kimlik doğrulamalı sunucularda kullanıcı adı ve PLAIN uyumlu parola veya uygulama parolası kullanın.
+- **Webhook** bir HTTPS adresine JSON gönderir. Yönlendirme takip edilmez. Alıcının 2xx yanıtı başarılı sayılır. Yeniden denemelerde aynı `Idempotency-Key` değeri kullanılır. [Örnek istek](docs/API.md#bildirimler) API belgesindedir.
+
+Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderilir. Mesajda ajan ve kaynak adı, seviye, tekrar sayısı ve tanımlıysa merkez bağlantısı yer alır. Ham log metni gönderilmez. Son 50 gönderim panelde görünür. Hatalı alarm gönderimleri 15 saniye, 1 dakika ve 5 dakika sonra yeniden denenir. Test gönderimleri tekrarlanmaz. Merkez yeniden başlarsa sıradaki işler devam eder. Alıcı yanıt vermeden bağlantı koparsa tekrar teslim mümkündür. Kanal değişikliği veya kaldırma, eski hedef için sırada bekleyen gönderimleri iptal eder.
+
+Özel ağdaki SMTP veya webhook sunucusu için merkezde `LOGSCOPE_NOTIFY_PRIVATE_HOSTS` değişkenine izin verdiğiniz tam hedef adlarını veya özel IP adreslerini virgülle ayırarak yazın. Örneğin `LOGSCOPE_NOTIFY_PRIVATE_HOSTS=posta.example.internal,hooks.example.internal`. Servis kurulumunda `/etc/logscope/server.env` dosyasını kullanıp merkezi yeniden başlatın. Özel hedefler için de geçerli TLS sertifikası gerekir. Loopback ve bağlantı yereli adresleri kabul edilmez.
 
 ## 5. Verilerin saklanması ve sınırlar
 
@@ -187,7 +216,9 @@ sudo sqlite3 /var/lib/logscope/logscope.db ".backup '$backup'"
 sudo sqlite3 "$backup" 'PRAGMA integrity_check;'
 ```
 
-Anahtar kaybolursa ajan ayrıntısında **Anahtarı yenile** seçin. Eski anahtar geçersiz olur. İlgili makinede `sudoedit /etc/logscope/agent.env` ile `LOGSCOPE_TOKEN` değerini değiştirin ve `sudo systemctl restart logscope-agent` çalıştırın. Merkez parolası `/etc/logscope/server.env` içindedir. Bu iki dosya yalnızca root tarafından okunmalıdır.
+**Kanal yedeği** için veritabanı yanındaki `logscope.db.notifications.key` dosyasını da ayrı, korumalı bir konumda saklayın. Merkez, kanal bilgilerini bu anahtarla şifreler. Anahtarın izni `0600` olmalı, dosyayı merkez servis hesabı okuyabilmelidir. Yedekten dönüşte anahtarı geri yüklenen veritabanının tam adına `.notifications.key` eklenmiş konuma geri koyun. Anahtar okunamıyorsa loglar alınır, dış gönderimler durur. Merkez yeniden başlatıldıktan sonra bekleyen bildirimler devam eder. Deneme amaçlı geri yüklemede dış erişimi önce sınırlayın.
+
+Ajan anahtarı kaybolursa ajan ayrıntısında **Anahtarı yenile** seçin. Eski anahtar geçersiz olur. İlgili makinede `sudoedit /etc/logscope/agent.env` ile `LOGSCOPE_TOKEN` değerini değiştirin ve `sudo systemctl restart logscope-agent` çalıştırın. Merkez parolası `/etc/logscope/server.env` içindedir. Bu iki dosya yalnızca root tarafından okunmalıdır.
 
 Güncelleme öncesi yedek alın. Yeni paketten yalnızca o makinedeki bileşenin ikili dosyasını `sudo install -m 0755 ./logscope-agent /usr/local/bin/logscope-agent` veya `sudo install -m 0755 ./logscope-server /usr/local/bin/logscope-server` ile değiştirin. İlgili systemd birimini yeniden başlatın. Birim veya şema değişen sürümlerde ayrıca geçiş notlarını izleyin.
 

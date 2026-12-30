@@ -24,6 +24,7 @@ import {
   type Overview,
   type Agent,
   type Source,
+  type Policy,
   type Alarm,
 } from './api'
 import { ErrorNote, SearchBox, Status, Modal, Filter, FaultIcon } from './ui'
@@ -345,7 +346,7 @@ export function Sources({ agent }: { agent: Agent }) {
   const filtered = sources?.filter(
     (s) => group(s, type) && (s.name + ' ' + s.detail).toLowerCase().includes(term.toLowerCase()),
   )
-  async function save(id: number, change: { rule: string } | { tracked: boolean }) {
+  async function save(id: number, change: { rule: string; policy: Policy } | { tracked: boolean }) {
     wait(id)
     report('')
     try {
@@ -447,9 +448,23 @@ export function Sources({ agent }: { agent: Agent }) {
                     <ScrollText />
                   </a>
                   <button
-                    className={'icon ' + (s.rule ? 'accent' : '')}
+                    className={
+                      'icon ' +
+                      (s.rule ||
+                      s.policy.threshold > 1 ||
+                      s.policy.quietMinutes ||
+                      s.policy.repeatMinutes ||
+                      s.policy.muted
+                        ? 'accent'
+                        : '')
+                    }
                     aria-label={s.name + ' alarm kuralı'}
-                    title={s.rule || 'Alarm kuralı'}
+                    title={
+                      s.rule ||
+                      (s.policy.threshold > 1
+                        ? s.policy.windowMinutes + ' dk içinde ' + s.policy.threshold + ' hata'
+                        : 'Alarm kuralı')
+                    }
                     onClick={() => {
                       report('')
                       setRule(s.rule)
@@ -492,16 +507,50 @@ export function Sources({ agent }: { agent: Agent }) {
             <Activity />
             {edit.name}
           </h3>
-          <p>
-            Hata ve kritik kayıtlar her zaman alarm açar. Diğer seviyelerde de alarm üretmek için ek bir
-            ifade belirleyin. Eşleşmede büyük ve küçük harf ayrımı yapılmaz.
-          </p>
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              void save(edit.id, { rule })
+              const values = new FormData(e.currentTarget)
+              void save(edit.id, {
+                rule,
+                policy: {
+                  threshold: Number(values.get('threshold')),
+                  windowMinutes: Number(values.get('window')),
+                  repeatMinutes: Number(values.get('repeat')),
+                  quietMinutes: Number(values.get('quiet')),
+                  muted: values.has('muted'),
+                },
+              })
             }}
           >
+            <div className="notify-pair">
+              <label className="field">
+                Hata eşiği
+                <input
+                  name="threshold"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  defaultValue={edit.policy.threshold}
+                  required
+                />
+              </label>
+              <label className="field">
+                Süre (dk)
+                <input
+                  name="window"
+                  type="number"
+                  min={1}
+                  max={1440}
+                  defaultValue={edit.policy.windowMinutes}
+                  required
+                />
+              </label>
+            </div>
+            <p className="notify-hint">
+              Eşik 1 ise her farklı hata hemen alarm açar. Daha yüksek bir eşik, süre içinde aynı
+              kaynaktan gelen hataları birlikte sayar. Kritik kayıtlar her zaman anında alarm açar.
+            </p>
             <label className="field">
               Mesajda geçen ifade
               <input
@@ -511,9 +560,46 @@ export function Sources({ agent }: { agent: Agent }) {
                 onChange={(e) => setRule(e.target.value)}
               />
             </label>
-            <p>Ek kuralı kaldırmak için alanı boş kaydedin.</p>
+            <p className="notify-hint">
+              İsteğe bağlı ifade diğer seviyelerde de hemen alarm açar. Kaldırmak için boş bırakın.
+            </p>
+            <div className="notify-pair">
+              <label className="field">
+                Hatırlatma (dk)
+                <input
+                  name="repeat"
+                  type="number"
+                  min={0}
+                  max={1440}
+                  defaultValue={edit.policy.repeatMinutes}
+                  required
+                />
+              </label>
+              <label className="field">
+                Otomatik kapanma (dk)
+                <input
+                  name="quiet"
+                  type="number"
+                  min={0}
+                  max={1440}
+                  defaultValue={edit.policy.quietMinutes}
+                  required
+                />
+              </label>
+            </div>
+            <p className="notify-hint">
+              Süre dolduktan sonraki ilk tekrar hatırlatma gönderir. Belirlenen süre boyunca hata
+              tekrarlanmazsa alarm kapanır. 0 ilgili özelliği kapatır.
+            </p>
+            <label className="notify-check">
+              <input type="checkbox" name="muted" defaultChecked={edit.policy.muted} />
+              Bu kaynağın dış bildirimlerini sessize al
+            </label>
             <ErrorNote text={failure} />
-            <div className="end">
+            <div className="spread wrap">
+              <a className="link" href="#notifications">
+                Bildirim kanalları
+              </a>
               <button className="primary" disabled={busy !== undefined}>
                 Kaydet
               </button>

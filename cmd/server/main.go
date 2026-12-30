@@ -66,6 +66,11 @@ func main() {
 	server := &http.Server{Addr: *addr, Handler: s.Handler(ui), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	notificationsDone := make(chan struct{})
+	go func() {
+		defer close(notificationsDone)
+		s.RunNotifications(ctx)
+	}()
 	if *demo {
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
@@ -113,4 +118,5 @@ func main() {
 		log.Fatal(err)
 	}
 	<-done
+	<-notificationsDone
 }

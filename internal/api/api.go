@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"logscope/internal/notify"
 	_ "modernc.org/sqlite"
 )
 
@@ -27,16 +28,19 @@ import (
 var schema string
 
 type Server struct {
-	db              *sql.DB
-	password        [32]byte
-	demo            bool
-	mu              sync.Mutex
-	sessions        map[string]time.Time
-	loginAttempts   map[string][]time.Time
-	publicURL       string
-	agentCA         []byte
-	jobs            map[string]installation
-	installRequests []time.Time
+	db                  *sql.DB
+	password            [32]byte
+	demo                bool
+	mu                  sync.Mutex
+	sessions            map[string]time.Time
+	loginAttempts       map[string][]time.Time
+	publicURL           string
+	agentCA             []byte
+	jobs                map[string]installation
+	installRequests     []time.Time
+	vault               notify.Vault
+	sender              sender
+	notificationsLocked bool
 }
 
 func Open(path, password string, demo bool) (*Server, error) {
@@ -56,6 +60,13 @@ func Open(path, password string, demo bool) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]time.Time{}, loginAttempts: map[string][]time.Time{}}
+	if !demo {
+		if err = s.initNotifications(path); err != nil {
+			// A missing key must not prevent agents from uploading their logs.
+			s.notificationsLocked = true
+			log.Print("Bildirim gönderimi duraklatıldı. Veritabanının .notifications.key dosyasını ve izinlerini kontrol edin.")
+		}
+	}
 	if demo {
 		if err = s.seed(); err != nil {
 			db.Close()
@@ -126,17 +137,21 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		mux.HandleFunc("POST /api/v1/agent/batch", s.ingest)
 	}
 	for pattern, fn := range map[string]http.HandlerFunc{
-		"POST /api/v1/installs/host-key":   s.hostKey,
-		"POST /api/v1/installs":            s.install,
-		"GET /api/v1/installs/{id}":        s.installationStatus,
-		"GET /api/v1/overview":             s.overview,
-		"POST /api/v1/agents":              s.createAgent,
-		"POST /api/v1/agents/{id}/rotate":  s.rotate,
-		"GET /api/v1/agents/{id}/sources":  s.sources,
-		"PATCH /api/v1/sources/{id}":       s.changeWatch,
-		"GET /api/v1/logs":                 s.logs,
-		"GET /api/v1/alarms":               s.alarms,
-		"POST /api/v1/alarms/{id}/resolve": s.resolve,
+		"GET /api/v1/notifications":              s.notifications,
+		"PUT /api/v1/notifications/{kind}":       s.notifications,
+		"DELETE /api/v1/notifications/{kind}":    s.notifications,
+		"POST /api/v1/notifications/{kind}/test": s.notifications,
+		"POST /api/v1/installs/host-key":         s.hostKey,
+		"POST /api/v1/installs":                  s.install,
+		"GET /api/v1/installs/{id}":              s.installationStatus,
+		"GET /api/v1/overview":                   s.overview,
+		"POST /api/v1/agents":                    s.createAgent,
+		"POST /api/v1/agents/{id}/rotate":        s.rotate,
+		"GET /api/v1/agents/{id}/sources":        s.sources,
+		"PATCH /api/v1/sources/{id}":             s.changeWatch,
+		"GET /api/v1/logs":                       s.logs,
+		"GET /api/v1/alarms":                     s.alarms,
+		"POST /api/v1/alarms/{id}/resolve":       s.resolve,
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if !s.authorized(r) {

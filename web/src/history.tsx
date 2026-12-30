@@ -108,7 +108,7 @@ export function History({ data, query, alarms }: { data: Overview; query: string
   const params = new URLSearchParams(query)
   const [agent, selectAgent] = useState(params.get('agent') || '')
   const [source, selectSource] = useState(params.get('source') || '')
-  const [level, choose] = useState(alarms ? 'open' : '')
+  const [level, choose] = useState(alarms ? (params.get('state') === 'all' ? 'all' : 'open') : '')
   const at = Number(params.get('at'))
   const [range, period] = useState(at ? 'around' : params.get('hours') || '')
   const [from, start] = useState('')

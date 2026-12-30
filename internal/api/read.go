@@ -162,9 +162,13 @@ func (s *Server) alarms(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
-	var id int64
-	err := s.db.QueryRowContext(r.Context(), "UPDATE alarms SET resolved=? WHERE id=? AND resolved IS NULL RETURNING id", now(), number(r.PathValue("id"))).Scan(&id)
-	if !failed(w, err) {
-		respond(w, object{"ok": true})
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
 	}
+	defer tx.Rollback()
+	if failed(w, closeAlarm(tx, number(r.PathValue("id")), "resolved")) || failed(w, tx.Commit()) {
+		return
+	}
+	respond(w, object{"ok": true})
 }

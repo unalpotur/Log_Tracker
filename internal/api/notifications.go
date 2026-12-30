@@ -1,0 +1,300 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"logscope/internal/notify"
+)
+
+type sender interface {
+	Send(context.Context, string, notify.Config, notify.Event) error
+}
+
+var channels = []string{"telegram", "email", "webhook"}
+
+func (s *Server) initNotifications(path string) error {
+	var configured bool
+	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM notification_channels)").Scan(&configured); err != nil {
+		return err
+	}
+	vault, err := notify.OpenVault(path, configured)
+	if err != nil {
+		return err
+	}
+	s.vault = vault
+	if configured {
+		rows, err := s.db.Query("SELECT kind, config FROM notification_channels")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var kind string
+			var encrypted []byte
+			if err := rows.Scan(&kind, &encrypted); err != nil {
+				return err
+			}
+			if _, err := vault.Read(kind, encrypted); err != nil {
+				return err
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	s.sender = notify.NewSender(os.Getenv("LOGSCOPE_NOTIFY_PRIVATE_HOSTS"))
+	return nil
+}
+
+func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
+	if s.demo {
+		fail(w, 403, "Gerçek bildirimler demo modunda kapalıdır.")
+		return
+	}
+	if s.notificationsLocked {
+		fail(w, 503, "Kanal ayarları okunamadı. Veritabanının .notifications.key dosyasını ve erişim izinlerini kontrol edip merkezi yeniden başlatın.")
+		return
+	}
+	if r.Method == "GET" {
+		s.notificationOverview(w, r)
+		return
+	}
+	kind := r.PathValue("kind")
+	if kind != "telegram" && kind != "email" && kind != "webhook" {
+		fail(w, 404, "Bilinmeyen kanal.")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+	var change notify.Config
+	if r.Method == "PUT" && !parse(w, r, &change) {
+		return
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	var encrypted []byte
+	var revision int64
+	err = tx.QueryRow("SELECT config,revision FROM notification_channels WHERE kind=?", kind).Scan(&encrypted, &revision)
+	if err != nil && !(err == sql.ErrNoRows && r.Method == "PUT") {
+		failed(w, err)
+		return
+	}
+	t := now()
+	if r.Method == "POST" {
+		var recent bool
+		if failed(w, tx.QueryRow("SELECT EXISTS(SELECT 1 FROM deliveries WHERE channel=? AND event='test' AND created>?)", kind, t-30000).Scan(&recent)) {
+			return
+		}
+		if recent {
+			fail(w, 429, "İki deneme arasında 30 saniye bekleyin.")
+			return
+		}
+		var id int64
+		err = tx.QueryRow(`INSERT INTO deliveries(channel,revision,event,occurrences,created,next_at)
+   VALUES(?,?,'test',0,?,?) RETURNING id`, kind, revision, t, t).Scan(&id)
+		if failed(w, err) || failed(w, tx.Commit()) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusAccepted)
+		respond(w, object{"id": id})
+		return
+	}
+	if r.Method == "DELETE" {
+		_, err = tx.Exec("DELETE FROM notification_channels WHERE kind=?", kind)
+	} else {
+		var old notify.Config
+		if len(encrypted) > 0 {
+			old, err = s.vault.Read(kind, encrypted)
+			if failed(w, err) {
+				return
+			}
+		}
+		var next notify.Config
+		next, err = change.Merge(kind, old)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		if old == next {
+			respond(w, object{"ok": true})
+			return
+		}
+		sealed, err := s.vault.Seal(kind, next)
+		if failed(w, err) {
+			return
+		}
+		// Replacing or recreating a destination cannot redirect previous alarms.
+		if revision == 0 {
+			if failed(w, tx.QueryRow("SELECT COALESCE(MAX(revision),0) FROM deliveries WHERE channel=?", kind).Scan(&revision)) {
+				return
+			}
+		}
+		_, err = tx.Exec(`INSERT INTO notification_channels(kind,enabled,revision,config) VALUES (?,?,?,?)
+  ON CONFLICT(kind) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,config=excluded.config`, kind, next.Enabled, revision+1, sealed)
+	}
+	if failed(w, err) {
+		return
+	}
+	_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE channel=? AND state='pending'", t, kind)
+	if failed(w, err) || failed(w, tx.Commit()) {
+		return
+	}
+	respond(w, object{"ok": true})
+}
+
+func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
+	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	result := []object{}
+	for _, kind := range channels {
+		var raw []byte
+		err = tx.QueryRow("SELECT config FROM notification_channels WHERE kind=?", kind).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			result = append(result, object{"kind": kind, "configured": false, "config": notify.Config{}})
+			continue
+		}
+		if failed(w, err) {
+			return
+		}
+		c, err := s.vault.Read(kind, raw)
+		if failed(w, err) {
+			return
+		}
+		result = append(result, object{"kind": kind, "configured": true, "config": c.Public(), "destination": c.Destination(kind)})
+	}
+	rows, err := tx.Query(`SELECT d.id,d.channel,d.event,d.state,d.attempts,d.created,d.next_at,d.error,
+ COALESCE(d.alarm_id,0),coalesce(s.name,''),coalesce(a.name,'')
+ FROM deliveries d LEFT JOIN alarms x ON d.alarm_id=x.id LEFT JOIN sources s ON x.source_id=s.id
+ LEFT JOIN agents a ON a.id=s.agent_id ORDER BY d.id DESC LIMIT 50`)
+	if failed(w, err) {
+		return
+	}
+	defer rows.Close()
+	history := []object{}
+	for rows.Next() {
+		var id, created, next, alarm int64
+		var attempts int
+		var kind, event, state, reason, source, agent string
+		if failed(w, rows.Scan(&id, &kind, &event, &state, &attempts, &created, &next, &reason, &alarm, &source, &agent)) {
+			return
+		}
+		history = append(history, object{"id": id, "kind": kind, "event": event, "state": state, "attempts": attempts, "created": created, "next": next, "error": reason, "alarmId": alarm, "source": source, "agent": agent})
+	}
+	if failed(w, rows.Err()) || failed(w, tx.Commit()) {
+		return
+	}
+	respond(w, object{"channels": result, "history": history})
+}
+
+// Exactly one dispatcher per channel, independent of the HTTP lifecycle of
+// any ingestion request. A crash leaves the item pending for the next run.
+func (s *Server) RunNotifications(ctx context.Context) {
+	if s.demo || s.notificationsLocked {
+		return
+	}
+	done := make(chan struct{}, len(channels))
+	for _, kind := range channels {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			timer := time.NewTimer(0)
+			defer timer.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-timer.C:
+					delivered, err := s.dispatch(ctx, kind)
+					if ctx.Err() != nil {
+						return
+					}
+					if err != nil {
+						log.Printf("Bildirim kuyruğu (%s): %v", kind, err)
+					}
+					delay := time.Second
+					if delivered && err == nil {
+						delay = 150 * time.Millisecond
+					}
+					timer.Reset(delay)
+				}
+			}
+		}()
+	}
+	for range channels {
+		<-done
+	}
+}
+
+func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
+	var e notify.Event
+	var raw []byte
+	var attempts int
+	var source, agent int64
+	err := s.db.QueryRowContext(ctx, `SELECT d.id,d.event,d.created,d.occurrences,d.attempts,c.config,coalesce(x.id,0),
+ coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0)
+ FROM deliveries d JOIN notification_channels c ON c.kind=d.channel AND c.revision=d.revision
+ LEFT JOIN alarms x ON x.id=d.alarm_id LEFT JOIN sources s ON x.source_id=s.id LEFT JOIN agents a ON a.id=s.agent_id
+ WHERE d.channel=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
+ AND NOT EXISTS (SELECT 1 FROM deliveries prior WHERE prior.channel=d.channel AND prior.alarm_id=d.alarm_id
+ AND prior.state='pending' AND prior.id<d.id)
+ ORDER BY d.next_at,d.id LIMIT 1`, kind, now()).Scan(&e.ID, &e.Event, &e.Created, &e.Count, &attempts, &raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &source, &agent)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if e.Alarm > 0 && s.publicURL != "" {
+		e.Link = fmt.Sprintf("%s/#alarms?agent=%d&source=%d&state=all", s.publicURL, agent, source)
+	}
+	cfg, err := s.vault.Read(kind, raw)
+	if err != nil {
+		return false, err
+	}
+	sendErr := s.sender.Send(ctx, kind, cfg, e)
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	attempts++
+	state, reason := "sent", ""
+	t := now()
+	var finished any = t
+	next := t
+	if sendErr != nil {
+		state, reason = "failed", sendErr.Error()
+		delays := []int64{15000, 60000, 300000}
+		if attempts <= len(delays) && e.Event != "test" {
+			state = "pending"
+			finished = nil
+			next = t + delays[attempts-1]
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec("UPDATE deliveries SET state=?,attempts=?,next_at=?,finished=?,error=? WHERE id=? AND state='pending'", state, attempts, next, finished, reason, e.ID)
+	if err != nil {
+		return false, err
+	}
+	if state == "failed" && e.Event == "opened" {
+		_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE alarm_id=? AND channel=? AND state='pending'", t, e.Alarm, kind)
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
