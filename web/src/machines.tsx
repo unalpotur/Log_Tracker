@@ -1,0 +1,526 @@
+import { useContext, useState } from 'react'
+import {
+  ArrowRight,
+  ChevronRight,
+  Server,
+  Container,
+  Settings2,
+  ScrollText,
+  Check,
+  Plus,
+  CircleAlert,
+  Radio,
+  Activity,
+} from 'lucide-react'
+import {
+  api,
+  Clock,
+  clock,
+  relative,
+  num,
+  useQuery,
+  when,
+  message,
+  type Overview,
+  type Agent,
+  type Source,
+  type Alarm,
+} from './api'
+import { ErrorNote, SearchBox, Status, Modal, Filter, FaultIcon } from './ui'
+import { AlarmDetail } from './history'
+
+type AgentProps = { data: Overview; add: () => void }
+type Period = { hours: string; setHours: (s: string) => void }
+const ranges: Record<string, string> = {
+  '1': 'Son 1 saat',
+  '6': 'Son 6 saat',
+  '24': 'Son 24 saat',
+  '168': 'Son 7 gün',
+}
+
+function Volume({ data, hours, setHours }: { data: Overview } & Period) {
+  const [hover, point] = useState<number>()
+  const [metric, select] = useState<'total' | 'errors' | 'warnings'>('total')
+  const bins = data.buckets
+  const values = bins.map((b) => b[metric])
+  const max = Math.max(...values)
+  const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, max / 4))))
+  const step = (Math.floor(max / 4 / unit) + 1) * unit
+  const x = (i: number) => ((i + 0.5) * 100) / bins.length
+  const y = (n: number) => 100 - (100 * n) / (4 * step)
+  const at = (f: number) => data.start + f * (data.end - data.start)
+  const points = values.map((n, i) => x(i) + ',' + y(n)).join(' ')
+  const marks = [0, 0.25, 0.5, 0.75, 1]
+  const color = { total: 'var(--accent)', errors: 'var(--danger)', warnings: 'var(--warning)' }[metric]
+  return (
+    <section className="panel volume">
+      <div className="panel-head spread">
+        <h2>Log hacmi</h2>
+        <Filter name="Grafik zaman aralığı" value={hours} onChange={setHours}>
+          {Object.entries(ranges).map(([v, name]) => (
+            <option key={v} value={v}>
+              {name}
+            </option>
+          ))}
+        </Filter>
+      </div>
+      <div className="tabs">
+        {(['total', 'errors', 'warnings'] as const).map((m, i) => (
+          <button key={m} aria-pressed={metric === m} onClick={() => select(m)}>
+            {['Tümü', 'Hatalar', 'Uyarılar'][i]} <span>{num(bins.reduce((s, b) => s + b[m], 0))}</span>
+          </button>
+        ))}
+      </div>
+      <div className="plot" style={{ color }}>
+        {marks.map((f) => (
+          <div className="gridline" key={f} style={{ top: f * 100 + '%' }}>
+            <span>{num(4 * step * (1 - f))}</span>
+          </div>
+        ))}
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="currentColor" stopOpacity=".24" />
+              <stop offset="1" stopColor="currentColor" stopOpacity=".015" />
+            </linearGradient>
+          </defs>
+          {max > 0 && (
+            <polygon
+              points={x(0) + ',100 ' + points + ' ' + x(bins.length - 1) + ',100'}
+              fill="url(#fade)"
+            />
+          )}
+          <polyline
+            points={points}
+            vectorEffect="non-scaling-stroke"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </svg>
+        <div
+          className="hover-layer"
+          role="slider"
+          tabIndex={0}
+          aria-label="Zaman dilimindeki log sayısı"
+          aria-valuemin={1}
+          aria-valuemax={bins.length}
+          aria-valuenow={(hover ?? 0) + 1}
+          aria-valuetext={
+            when(at((hover ?? 0) / bins.length)) + ' · ' + num(values[hover ?? 0]) + ' log'
+          }
+          onPointerMove={(e) => {
+            const b = e.currentTarget.getBoundingClientRect()
+            point(
+              Math.max(
+                0,
+                Math.min(bins.length - 1, Math.floor(((e.clientX - b.left) * bins.length) / b.width)),
+              ),
+            )
+          }}
+          onPointerLeave={() => point(undefined)}
+          onFocus={() => point(hover ?? 0)}
+          onBlur={() => point(undefined)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+              e.preventDefault()
+              point(
+                Math.max(0, Math.min(bins.length - 1, (hover ?? 0) + (e.key === 'ArrowLeft' ? -1 : 1))),
+              )
+            }
+          }}
+        >
+          {hover !== undefined && (
+            <div className="marker" style={{ left: x(hover) + '%' }}>
+              <i style={{ top: y(values[hover]) + '%' }} />
+              <span className={hover >= bins.length / 2 ? 'flip' : ''}>
+                {clock(at(hover / bins.length))} – {clock(at((hover + 1) / bins.length))} ·{' '}
+                {num(values[hover])}
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="xaxis">
+          {marks.map((f) => (
+            <span key={f}>
+              {hours === '168'
+                ? new Date(at(f)).toLocaleDateString('tr-TR', { month: 'short', day: 'numeric' })
+                : clock(at(f))}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
+  const [selected, choose] = useState<Alarm>()
+  const online = data.agents.filter((a) => a.online).length
+  const tracked = data.agents.reduce((n, a) => n + a.tracked, 0)
+  const total = data.buckets.reduce((n, b) => n + b.total, 0)
+  return (
+    <>
+      <section className="stats panel" aria-label="Sistem özeti">
+        <a href="#agents">
+          <span>Çevrimiçi ajan</span>
+          <strong>
+            <i className={online ? 'dot' : ''} />
+            {online} <small>/ {data.agents.length}</small>
+          </strong>
+        </a>
+        <a href="#agents">
+          <span>Takip edilen kaynak</span>
+          <strong>{num(tracked)}</strong>
+        </a>
+        <a href={'#logs?hours=' + hours}>
+          <span>
+            Toplam log <span className="period">· {ranges[hours].toLocaleLowerCase('tr')}</span>
+          </span>
+          <strong>{num(total)}</strong>
+        </a>
+        <a href="#alarms">
+          <span>Açık alarm</span>
+          <strong>
+            {data.open > 0 && <i className="dot bad" />}
+            {num(data.open)}
+          </strong>
+        </a>
+      </section>
+      {data.agents.length === 0 ? (
+        <section className="panel start">
+          <Server className="accent" size={28} />
+          <h2>İlk Linux makinenizi bağlayın</h2>
+          <p>
+            {data.installURL
+              ? 'SSH bilgilerini girin. Kurulum bitince servisleri seçip log takibini başlatabilirsiniz.'
+              : 'Ajan anahtarı oluşturup Linux paketini kurun. Ardından servislerinizi seçebilirsiniz.'}
+          </p>
+          <button className="primary" onClick={add}>
+            Makine bağla <ArrowRight />
+          </button>
+        </section>
+      ) : (
+        <>
+          <div className="insights">
+            <Volume data={data} hours={hours} setHours={setHours} />
+            <section className="panel recent">
+              <div className="panel-head spread">
+                <h2>Son alarmlar</h2>
+                <a className="link" href="#alarms">
+                  Tümünü gör <ArrowRight />
+                </a>
+              </div>
+              {data.alarms.length === 0 && <p className="empty">Açık alarm bulunmuyor.</p>}
+              {data.alarms.map((a) => (
+                <button key={a.id} className="alarm-row" onClick={() => choose(a)}>
+                  <FaultIcon level={a.level} />
+                  <span className="cut">
+                    <b>{a.message}</b>
+                    <small>
+                      {a.agent} · {a.source}
+                    </small>
+                  </span>
+                  <span className="ago" title={when(a.last)}>
+                    {relative(a.last, data.end)}
+                  </span>
+                </button>
+              ))}
+            </section>
+          </div>
+          <AgentList data={data} compact add={add} />
+          {selected && <AlarmDetail alarm={selected} close={() => choose(undefined)} />}
+        </>
+      )}
+    </>
+  )
+}
+export function AgentList({ data, compact, add }: AgentProps & { compact?: boolean }) {
+  const [search, set] = useState('')
+  const [status, filter] = useState('')
+  const agents = data.agents.filter(
+    (a) =>
+      (a.name + ' ' + a.host + ' ' + a.ip).toLowerCase().includes(search.toLowerCase()) &&
+      (!status || (status === 'up' ? a.online : !a.online)),
+  )
+  return (
+    <section className="panel list">
+      <div className="panel-head spread">
+        <h2>
+          {compact ? 'Ajanlar' : 'Ajan listesi'} <span className="num">{agents.length}</span>
+        </h2>
+        <div className="tools">
+          <SearchBox value={search} set={set} hint="Ajan veya IP ara" />
+          {!compact && (
+            <Filter name="Bağlantı durumu" value={status} onChange={filter}>
+              <option value="">Tüm durumlar</option>
+              <option value="up">Çevrimiçi</option>
+              <option value="down">Bağlı olmayanlar</option>
+            </Filter>
+          )}
+          {compact && (
+            <a href="#agents" className="link">
+              Tümünü gör <ArrowRight />
+            </a>
+          )}
+        </div>
+      </div>
+      {agents.length > 0 && (
+        <div className="agent-row labels" aria-hidden="true">
+          <span>Ajan adı</span>
+          <span>Durum</span>
+          <span>IP adresi</span>
+          <span>Servis</span>
+          <span>Docker</span>
+          <span>Takipte</span>
+          <span>Açık alarm</span>
+          <span>Son bağlantı</span>
+        </div>
+      )}
+      {agents.slice(0, compact ? 6 : undefined).map((a) => (
+        <a href={'#agents/' + a.id} key={a.id} className="agent-row data-row">
+          <span className="machine">
+            <Server size={17} />
+            <b>{a.name}</b>
+            {!!(a.issue || a.issues) && (
+              <CircleAlert className="warning-text" aria-label="Kaynak erişim sorunu" size={15} />
+            )}
+          </span>
+          <Status agent={a} />
+          <span className="ip">{a.ip || '—'}</span>
+          <span>
+            {a.host ? a.services : '—'}
+            <small> servis</small>
+          </span>
+          <span>
+            {a.host ? a.dockers : '—'}
+            <small> Docker</small>
+          </span>
+          <span>
+            {a.tracked}
+            <small> takipte</small>
+          </span>
+          <span className={a.alarms ? 'count-danger' : ''}>
+            {a.alarms}
+            <small> alarm</small>
+          </span>
+          <span title={when(a.lastSeen)}>{relative(a.lastSeen, data.end)}</span>
+          <ChevronRight size={16} />
+        </a>
+      ))}
+      {!agents.length &&
+        (data.agents.length ? (
+          <p className="empty">Aramanızla eşleşen ajan yok.</p>
+        ) : (
+          <button className="link empty" onClick={add}>
+            İlk ajanı ekle <Plus />
+          </button>
+        ))}
+    </section>
+  )
+}
+
+const states: Record<string, string> = {
+  running: 'Çalışıyor',
+  exited: 'Çıkış yaptı',
+  failed: 'Başarısız',
+  dead: 'Durduruldu',
+  inactive: 'Etkin değil',
+  paused: 'Duraklatıldı',
+  created: 'Oluşturuldu',
+  restarting: 'Başlatılıyor',
+}
+export function Sources({ agent }: { agent: Agent }) {
+  const { reload } = useContext(Clock)
+  const { data: sources, error } = useQuery<Source[]>('agents/' + agent.id + '/sources')
+  const [type, select] = useState('')
+  const [term, set] = useState('')
+  const [rule, setRule] = useState('')
+  const [edit, show] = useState<Source>()
+  const [busy, wait] = useState<number>()
+  const [failure, report] = useState('')
+  const [limit, more] = useState(50)
+  const group = (s: Source, t: string) => (t === 'tracking' ? s.tracked : !t || s.kind === t)
+  const filtered = sources?.filter(
+    (s) => group(s, type) && (s.name + ' ' + s.detail).toLowerCase().includes(term.toLowerCase()),
+  )
+  async function save(id: number, change: { rule: string } | { tracked: boolean }) {
+    wait(id)
+    report('')
+    try {
+      await api('sources/' + id, 'PATCH', change)
+      reload()
+      show(undefined)
+    } catch (e) {
+      report(message(e))
+    } finally {
+      wait(undefined)
+    }
+  }
+  return (
+    <>
+      <div className="spread agent-info">
+        <p>
+          {agent.host || 'İlk bağlantı bekleniyor'} · {agent.ip || '—'} · Son bağlantı{' '}
+          {when(agent.lastSeen)}
+        </p>
+        <a className="link" href={'#logs?agent=' + agent.id}>
+          Logları gör <ArrowRight />
+        </a>
+      </div>
+      {agent.issue && <p className="notice">{agent.issue}</p>}
+      {!!agent.issues && (
+        <p className="notice">
+          {agent.issues} takip edilen kaynağa erişilemiyor. Ayrıntılar kaynak satırında gösteriliyor.
+        </p>
+      )}
+      {!agent.online && agent.lastSeen > 0 && (
+        <p className="notice">
+          Son bilinen envanter gösteriliyor. Değişiklikler ajan bağlandığında uygulanacak.
+        </p>
+      )}
+      <section className="panel list sources">
+        <div className="panel-head spread">
+          <div className="tabs">
+            {[
+              ['', 'Tümü'],
+              ['service', 'Servisler'],
+              ['docker', 'Docker'],
+              ['tracking', 'Takipte'],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                aria-pressed={key === type}
+                onClick={() => {
+                  select(key)
+                  more(50)
+                }}
+              >
+                {label} <span>{sources?.filter((s) => group(s, key)).length ?? '—'}</span>
+              </button>
+            ))}
+          </div>
+          <SearchBox hint="Kaynak ara" value={term} set={set} />
+        </div>
+        <ErrorNote text={error || (!edit ? failure : '')} retry={reload} />
+        {filtered?.length ? (
+          <>
+            <div className="source-row labels" aria-hidden="true">
+              <span>Kaynak</span>
+              <span>Durum</span>
+              <span>Açık alarm</span>
+              <span>Son okuma</span>
+              <span>İşlemler</span>
+            </div>
+            {filtered.slice(0, limit).map((s) => (
+              <div key={s.id} className="source-row data-row">
+                <div className="machine">
+                  {s.kind === 'docker' ? <Container /> : <Settings2 />}
+                  <div className="cut">
+                    <b>{s.name}</b>
+                    <small title={s.detail}>
+                      {s.kind === 'docker' ? 'Docker' : 'systemd'} · {s.detail || s.key}
+                    </small>
+                  </div>
+                </div>
+                <span className={'status ' + (s.present && s.state === 'running' ? 'online' : '')}>
+                  <i />
+                  {s.present ? states[s.state] || s.state : 'Bulunamadı'}
+                </span>
+                <a
+                  className={s.alarms ? 'count-danger' : ''}
+                  href={'#alarms?agent=' + agent.id + '&source=' + s.id}
+                >
+                  {s.alarms} <small>alarm</small>
+                </a>
+                <span title={s.since ? 'Takip başlangıcı ' + when(s.since) : undefined}>
+                  {!s.tracked ? '—' : s.cursor > s.since ? when(s.cursor) : 'Bekliyor'}
+                </span>
+                <div className="actions">
+                  <a
+                    className="icon"
+                    href={'#logs?agent=' + agent.id + '&source=' + s.id}
+                    aria-label={s.name + ' logları'}
+                    title="Logları gör"
+                  >
+                    <ScrollText />
+                  </a>
+                  <button
+                    className={'icon ' + (s.rule ? 'accent' : '')}
+                    aria-label={s.name + ' alarm kuralı'}
+                    title={s.rule || 'Alarm kuralı'}
+                    onClick={() => {
+                      report('')
+                      setRule(s.rule)
+                      show(s)
+                    }}
+                  >
+                    <Radio />
+                  </button>
+                  <button
+                    className={'secondary follow ' + (s.tracked ? 'tracked' : '')}
+                    disabled={busy === s.id || (!s.present && !s.tracked)}
+                    onClick={() => save(s.id, { tracked: !s.tracked })}
+                  >
+                    {s.tracked ? <Check /> : <Plus />}
+                    {s.tracked ? 'Takibi bırak' : 'Takip et'}
+                  </button>
+                </div>
+                {s.issue && <p className="notice">{s.issue}</p>}
+              </div>
+            ))}
+            {filtered.length > limit && (
+              <button className="link empty" onClick={() => more((n) => n + 50)}>
+                Daha fazla göster ({limit} / {filtered.length})
+              </button>
+            )}
+          </>
+        ) : (
+          <p className="empty">
+            {!filtered
+              ? 'Envanter yükleniyor…'
+              : !agent.host
+                ? 'Ajan ilk kez bağlandığında kaynaklar burada görünecek.'
+                : 'Eşleşen kaynak bulunamadı.'}
+          </p>
+        )}
+      </section>
+      {edit && (
+        <Modal title="Alarm kuralı" close={() => show(undefined)}>
+          <h3 className="with-icon">
+            <Activity />
+            {edit.name}
+          </h3>
+          <p>
+            Hata ve kritik kayıtlar her zaman alarm açar. Diğer seviyelerde de alarm üretmek için ek bir
+            ifade belirleyin. Eşleşmede büyük ve küçük harf ayrımı yapılmaz.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void save(edit.id, { rule })
+            }}
+          >
+            <label className="field">
+              Mesajda geçen ifade
+              <input
+                value={rule}
+                maxLength={100}
+                placeholder="Ör. connection refused"
+                onChange={(e) => setRule(e.target.value)}
+              />
+            </label>
+            <p>Ek kuralı kaldırmak için alanı boş kaydedin.</p>
+            <ErrorNote text={failure} />
+            <div className="end">
+              <button className="primary" disabled={busy !== undefined}>
+                Kaydet
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  )
+}

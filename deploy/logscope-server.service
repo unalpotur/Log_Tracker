@@ -1,0 +1,31 @@
+[Unit]
+Description=Logscope central API and web panel
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=logscope-server
+EnvironmentFile=/etc/logscope/server.env
+StateDirectory=logscope
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/logscope
+ExecStart=/usr/local/bin/logscope-server -db /var/lib/logscope/logscope.db
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,125 @@
+package api
+
+import (
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"logscope/internal/model"
+)
+
+var (
+	critical  = regexp.MustCompile(`(?i)\b(fatal|critical|crit|panic|emerg|alert|out[ _-]?of[ _-]?memory(error)?|oom[_-]?killed)\b`)
+	errorText = regexp.MustCompile(`(?i)\b(error|err|failed|failure|exception|[\w.]+exception|hata|segfault)\b`)
+	warning   = regexp.MustCompile(`(?i)\b(warn|warning)\b|\buyarı(?:$|[[:space:]:])`)
+)
+
+func classify(level, message string) string {
+	if level == "" && strings.HasPrefix(strings.TrimSpace(message), "{") {
+		var data struct {
+			Level    string `json:"level"`
+			Severity string `json:"severity"`
+		}
+		if json.Unmarshal([]byte(message), &data) == nil {
+			level = data.Level
+			if level == "" {
+				level = data.Severity
+			}
+		}
+	}
+	switch strings.ToLower(level) {
+	case "critical", "crit", "fatal", "emerg", "emergency", "panic", "alert":
+		return "critical"
+	case "error", "err":
+		return "error"
+	case "warning", "warn":
+		return "warning"
+	case "info", "information", "notice", "debug", "trace":
+		return "info"
+	}
+	switch {
+	case critical.MatchString(message):
+		return "critical"
+	case errorText.MatchString(message):
+		return "error"
+	case warning.MatchString(message):
+		return "warning"
+	}
+	return "info"
+}
+
+// store records every level. A repeated transmission must not increment alarms.
+func store(tx *sql.Tx, sourceID int64, rule string, e model.Event) error {
+	level := classify(e.Level, e.Message)
+	inserted, err := tx.Exec("INSERT INTO logs(source_id,uid,time,level,message) VALUES(?,?,?,?,?) ON CONFLICT(source_id,uid) DO NOTHING", sourceID, e.UID, e.At, level, e.Message)
+	if err != nil {
+		return err
+	}
+	count, err := inserted.RowsAffected()
+	if err != nil || count == 0 {
+		return err
+	}
+	severity := level
+	if severity != "error" && severity != "critical" {
+		if rule == "" || !strings.Contains(strings.ToLower(e.Message), strings.ToLower(rule)) {
+			return nil
+		}
+		severity = "custom"
+	}
+	fp := digest(severity + "\n" + strings.TrimSpace(e.Message))
+	_, err = tx.Exec(`INSERT INTO alarms(source_id,fingerprint,severity,message,first_seen,last_seen) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(source_id,fingerprint) WHERE resolved IS NULL DO UPDATE SET
+      first_seen=min(first_seen,excluded.first_seen),last_seen=max(last_seen,excluded.last_seen),occurrences=occurrences+1`,
+		sourceID, fp, severity, e.Message, e.At, e.At)
+	return err
+}
+
+func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
+	id := s.agentID(w, r)
+	if id == 0 {
+		return
+	}
+	var b model.Batch
+	if !parse(w, r, &b) {
+		return
+	}
+	if b.From < 1 || b.To <= b.From || b.To-b.From > 3600000 || b.To > now()+60000 || len(b.Events) > 2000 {
+		fail(w, 400, "Okuma aralığı veya paket boyutu hatalı.")
+		return
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	var rule string
+	var cursor int64
+	err = tx.QueryRow("SELECT rule,cursor FROM sources WHERE id=? AND agent_id=? AND tracked=1 AND present=1", b.SourceID, id).Scan(&rule, &cursor)
+	if err == sql.ErrNoRows || err == nil && cursor != b.From {
+		fail(w, 409, "Takip ayarlarını veya okuma konumunu yenileyin.")
+		return
+	}
+	if failed(w, err) {
+		return
+	}
+	for _, event := range b.Events {
+		if event.UID == "" || len(event.UID) > 1024 || event.At < b.From || event.At >= b.To || len(event.Level) > 32 {
+			fail(w, 400, "Geçersiz log kaydı.")
+			return
+		}
+		if failed(w, store(tx, b.SourceID, rule, event)) {
+			return
+		}
+	}
+	if !b.Partial {
+		_, err = tx.Exec("UPDATE sources SET cursor=?,issue='' WHERE id=?", b.To, b.SourceID)
+		if failed(w, err) {
+			return
+		}
+	}
+	if !failed(w, tx.Commit()) {
+		respond(w, object{"ok": true})
+	}
+}

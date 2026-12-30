@@ -1,0 +1,132 @@
+import { createContext, useContext, useEffect, useState } from 'react'
+
+export type Agent = {
+  id: number
+  name: string
+  host: string
+  ip: string
+  lastSeen: number
+  issue: string
+  services: number
+  dockers: number
+  tracked: number
+  issues: number
+  alarms: number
+  online: boolean
+}
+export type Source = {
+  id: number
+  kind: 'service' | 'docker'
+  key: string
+  name: string
+  detail: string
+  state: string
+  present: boolean
+  tracked: boolean
+  issue: string
+  since: number
+  cursor: number
+  rule: string
+  alarms: number
+}
+export type Row = {
+  id: number
+  level: string
+  message: string
+  source: string
+  kind: string
+  sourceId: number
+  agent: string
+  agentId: number
+}
+export type Alarm = Row & { first: number; last: number; count: number; resolved: number | null }
+export type Log = Row & { time: number }
+export type Page<T> = { rows: T[]; more: boolean }
+export type Overview = {
+  agents: Agent[]
+  open: number
+  alarms: Alarm[]
+  buckets: { total: number; errors: number; warnings: number }[]
+  start: number
+  end: number
+  demo: boolean
+  installURL: string
+}
+
+export async function api<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const res = await fetch('/api/v1/' + path, {
+    method,
+    signal,
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (res.status === 401 && path !== 'login') window.dispatchEvent(new Event('signedout'))
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data) throw new Error(data?.error || 'Merkezi sunucuya ulaşılamadı.')
+  return data
+}
+
+export const Clock = createContext({ tick: 0, reload: () => {} })
+export function useQuery<T>(path: string, live = true) {
+  const { tick } = useContext(Clock)
+  const [snapshot, setSnapshot] = useState<{ path: string; data?: T; error?: string }>({ path: '' })
+  const refresh = live ? tick : 0
+  useEffect(() => {
+    if (!path) return
+    const control = new AbortController()
+    api<T>(path, 'GET', undefined, control.signal)
+      .then((data) => {
+        if (!control.signal.aborted) setSnapshot({ path, data })
+      })
+      .catch((e) => {
+        if (!control.signal.aborted)
+          setSnapshot((old) => ({
+            path,
+            error: message(e),
+            data: old.path === path ? old.data : undefined,
+          }))
+      })
+    return () => control.abort()
+  }, [path, refresh])
+  return path === snapshot.path || path.startsWith('overview?')
+    ? snapshot
+    : { path, data: undefined, error: undefined }
+}
+
+export function message(e: unknown) {
+  return e instanceof Error && !(e instanceof TypeError)
+    ? e.message
+    : 'Sunucuya bağlanılamadı. Bağlantıyı kontrol edin.'
+}
+export const num = (n: number) => n.toLocaleString('tr-TR')
+export const when = (ms: number) =>
+  ms ? new Date(ms).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'medium' }) : '—'
+export const clock = (ms: number, seconds = false) =>
+  new Date(ms).toLocaleTimeString('tr-TR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: seconds ? '2-digit' : undefined,
+  })
+export function relative(ms: number, reference: number) {
+  if (!ms) return '—'
+  const sec = Math.max(0, Math.floor((reference - ms) / 1000))
+  if (sec < 5) return 'Şimdi'
+  if (sec < 60) return sec + ' sn önce'
+  if (sec < 3600) return Math.floor(sec / 60) + ' dk önce'
+  if (sec < 86400) return Math.floor(sec / 3600) + ' sa önce'
+  return Math.floor(sec / 86400) + ' gün önce'
+}
+export function useDebounce(value: string) {
+  const [current, change] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => change(value), 240)
+    return () => clearTimeout(timer)
+  }, [value])
+  return current
+}

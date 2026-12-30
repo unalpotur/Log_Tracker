@@ -1,0 +1,319 @@
+import { useContext, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  PanelsTopLeft,
+  Server,
+  ScrollText,
+  Bell,
+  LogOut,
+  Pause,
+  Play,
+  RefreshCw,
+  Plus,
+  CircleHelp,
+  ArrowLeft,
+  KeyRound,
+  ListFilter,
+} from 'lucide-react'
+import '@fontsource-variable/public-sans'
+import './styles.css'
+import './data.css'
+import { api, Clock, clock, message, useQuery, type Overview } from './api'
+import { Enrollment, ErrorNote, Modal, Status } from './ui'
+import { AgentList, Dashboard, Sources } from './machines'
+import { Install } from './Install'
+import { History } from './history'
+
+const links = [
+  { url: 'overview', title: 'Genel bakış', short: 'Özet', icon: PanelsTopLeft },
+  { url: 'agents', title: 'Ajanlar', short: 'Ajanlar', icon: Server },
+  { url: 'logs', title: 'Log arşivi', short: 'Loglar', icon: ScrollText },
+  { url: 'alarms', title: 'Alarmlar', short: 'Alarmlar', icon: Bell },
+]
+
+function Login({ onSuccess }: { onSuccess: () => void }) {
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit() {
+    setBusy(true)
+    try {
+      await api('login', 'POST', { password })
+      onSuccess()
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <main className="login">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <div className="brand">
+          <img src="/mark.svg" width="32" alt="" /> Logscope
+        </div>
+        <h1>Yönetici girişi</h1>
+        <label className="field">
+          Parola
+          <input
+            required
+            autoComplete="current-password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        <ErrorNote text={error} />
+        <button className="primary" disabled={busy}>
+          Giriş yap
+        </button>
+      </form>
+    </main>
+  )
+}
+
+function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) {
+  const [route, routeTo] = useState(location.hash.slice(1))
+  const [hours, setHours] = useState('24')
+  const [dialog, open] = useState<'add' | 'key' | 'help' | ''>(location.hash === '#install' ? 'add' : '')
+  const { reload } = useContext(Clock)
+  const { data, error } = useQuery<Overview>('overview?hours=' + hours)
+  const [path, query] = route.split('?')
+  const [screen, id] = path.split('/')
+  const agent = screen === 'agents' && id ? data?.agents.find((a) => a.id === Number(id)) : undefined
+  const current = links.find((l) => l.url === screen) || links[0]
+  useEffect(() => {
+    const change = () => {
+      routeTo(location.hash.slice(1))
+      open(location.hash === '#install' ? 'add' : '')
+      window.scrollTo(0, 0)
+      document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true })
+    }
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
+  useEffect(() => {
+    document.title = (agent?.name || current.title) + ' · Logscope'
+  }, [agent?.name, current.title])
+  function closeInstall() {
+    if (location.hash === '#install') {
+      history.replaceState(null, '', '#overview')
+      routeTo('overview')
+    }
+    open('')
+  }
+  const [logoutError, setLogoutError] = useState('')
+  async function logout() {
+    try {
+      await api('logout', 'POST', {})
+      window.dispatchEvent(new Event('signedout'))
+    } catch (e) {
+      setLogoutError(message(e))
+    }
+  }
+  return (
+    <>
+      <a
+        href="#main"
+        className="skip"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
+      >
+        İçeriğe geç
+      </a>
+      <header className="top">
+        <a className="brand" href="#overview">
+          <img src="/mark.svg" width={31} alt="" />
+          Logscope
+        </a>
+        <span className="scope">Merkezi izleme</span>
+        {data?.demo && <span className="demo">Demo</span>}
+        <div className="actions">
+          <span className="stamp">
+            {paused
+              ? 'Güncelleme duraklatıldı'
+              : data
+                ? 'Son güncelleme ' + clock(data.end, true)
+                : 'Bağlanıyor'}
+          </span>
+          <button
+            className="icon"
+            aria-label={paused ? 'Otomatik güncellemeyi başlat' : 'Otomatik güncellemeyi duraklat'}
+            title={paused ? 'Güncellemeyi başlat' : 'Güncellemeyi duraklat'}
+            onClick={toggle}
+          >
+            {paused ? <Play /> : <Pause />}
+          </button>
+          <button className="icon" aria-label="Yenile" title="Yenile" onClick={reload}>
+            <RefreshCw />
+          </button>
+          <button className="icon mobile-help" aria-label="Yardım" onClick={() => open('help')}>
+            <CircleHelp />
+          </button>
+          {data && !data.demo && (
+            <button className="icon" title="Çıkış yap" aria-label="Çıkış yap" onClick={logout}>
+              <LogOut />
+            </button>
+          )}
+        </div>
+      </header>
+      <nav className="rail" aria-label="Ana menü">
+        {links.map(({ url, title, short, icon: Icon }) => (
+          <a
+            key={url}
+            title={title}
+            href={'#' + url}
+            aria-label={title}
+            aria-current={url === current.url ? 'page' : undefined}
+          >
+            <Icon size={19} />
+            {url === 'alarms' && !!data?.open && <i className="unread" />}
+            <span>{short}</span>
+          </a>
+        ))}
+        <button className="icon help" aria-label="Yardım" title="Yardım" onClick={() => open('help')}>
+          <CircleHelp />
+        </button>
+      </nav>
+      <main tabIndex={-1} id="main">
+        <ErrorNote text={error || logoutError} retry={reload} />
+        {data ? (
+          <>
+            <span className="sr-only" aria-live="polite">
+              {data.open} açık alarm
+            </span>
+            <div className="spread title-row">
+              <div className="inline title">
+                {id && screen === 'agents' && (
+                  <a href="#agents" className="icon" aria-label="Ajanlara dön">
+                    <ArrowLeft />
+                  </a>
+                )}
+                <h1>{agent?.name || current.title}</h1>
+                {agent && <Status agent={agent} />}
+              </div>
+              {agent ? (
+                <button className="secondary" onClick={() => open('key')} aria-label="Anahtarı yenile">
+                  <KeyRound />
+                  <span className="wide-label">Anahtarı yenile</span>
+                </button>
+              ) : ['overview', 'agents'].includes(current.url) ? (
+                <button className="primary" onClick={() => open('add')}>
+                  <Plus />
+                  Ajan kur
+                </button>
+              ) : screen === 'alarms' ? (
+                <a className="secondary" href="#agents">
+                  <ListFilter />
+                  Kaynaklar
+                </a>
+              ) : null}
+            </div>
+            {current.url === 'overview' && (
+              <Dashboard data={data} hours={hours} setHours={setHours} add={() => open('add')} />
+            )}
+            {screen === 'agents' &&
+              (!id ? (
+                <AgentList data={data} add={() => open('add')} />
+              ) : agent ? (
+                <Sources key={id} agent={agent} />
+              ) : (
+                <p>Ajan bulunamadı.</p>
+              ))}
+            {(screen === 'logs' || screen === 'alarms') && (
+              <History key={route} data={data} query={query} alarms={screen === 'alarms'} />
+            )}
+            {dialog === 'add' && (
+              <Install
+                demo={data.demo}
+                url={data.installURL}
+                agents={data.agents}
+                close={closeInstall}
+              />
+            )}
+            {dialog === 'key' && agent && (
+              <Enrollment agent={agent} close={() => open('')} demo={data.demo} />
+            )}
+          </>
+        ) : !error ? (
+          <div className="loading" role="status">
+            Veriler yükleniyor…
+          </div>
+        ) : null}
+      </main>
+      {dialog === 'help' && (
+        <Modal title="Logscope kullanımı" close={() => open('')}>
+          <h3>Linux ajanını bağlayın</h3>
+          <p>
+            HTTPS panelinde Ajan kur seçeneğini açın. Makinenin IP adresini, SSH kullanıcı adını ve
+            parolasını girin. SSH parmak izini doğrulayın. Elle kurulum için ajan anahtarı oluşturup
+            makinede <code>sudo ./install-agent.sh</code> çalıştırabilirsiniz.
+          </p>
+          <h3>Kaynağı seçin</h3>
+          <p>
+            Ajan adına tıklayın. Servisin veya konteynerin yanındaki Takip et düğmesi yeni logları
+            merkeze aktarır. Takibi bırak yalnızca aktarımı keser.
+          </p>
+          <h3>Alarmı inceleyin</h3>
+          <p>
+            Hata ve kritik kayıtlar otomatik alarm açar. İlave bir ifade için kaynağın kuralını
+            düzenleyin. Aynı hatanın tekrarları çözülene dek tek alarmda sayılır.
+          </p>
+          <p>
+            Otomatik güncellemeyi duraklatmanız yalnızca bu ekranı etkiler. Arşiv ve alarm motoru
+            çalışmaya devam eder.
+          </p>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+function App() {
+  const [tick, increment] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [login, setLogin] = useState(false)
+  const reload = () => increment((n) => n + 1)
+  useEffect(() => {
+    const signedOut = () => setLogin(true)
+    const update = () => {
+      if (!document.hidden && !paused && !login) reload()
+    }
+    const handle = setInterval(update, 5000)
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('signedout', signedOut)
+    return () => {
+      clearInterval(handle)
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('signedout', signedOut)
+    }
+  }, [paused, login])
+  return login ? (
+    <Login
+      onSuccess={() => {
+        setLogin(false)
+        reload()
+      }}
+    />
+  ) : (
+    <Clock.Provider value={{ tick, reload }}>
+      <Workspace
+        paused={paused}
+        toggle={() => {
+          if (paused) reload()
+          setPaused(!paused)
+        }}
+      />
+    </Clock.Provider>
+  )
+}
+window.addEventListener('pointerdown', () => document.documentElement.classList.add('pointer'))
+window.addEventListener('keydown', () => document.documentElement.classList.remove('pointer'))
+createRoot(document.getElementById('root')!).render(<App />)

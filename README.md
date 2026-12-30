@@ -1,0 +1,242 @@
+# Logscope
+
+Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Hata veya kritik kayıt geldiğinde panelde alarm açılır.
+
+**İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
+
+[Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)
+
+![Örnek verilerle Logscope genel bakış ekranı](docs/overview.png)
+
+## 1. Paketi açma ve deneme
+
+Hazır paketi ve yanındaki doğrulama dosyasını aynı dizine koyun. Aşağıdaki komutları Bash ile çalıştırın.
+
+```bash
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *) echo "Bu mimari için paket bulunmuyor" >&2; exit 1 ;;
+esac
+sha256sum -c "logscope-linux-$arch.tar.gz.sha256" &&
+tar -xzf "logscope-linux-$arch.tar.gz" &&
+cd "logscope-linux-$arch"
+```
+
+Sadece arayüzü görmek için açılan dizinde çalıştırın.
+
+```bash
+./logscope-server -demo
+```
+
+[127.0.0.1:8080](http://127.0.0.1:8080) adresini açın. Varsayılan demo yalnızca bu makineden erişilebilir. Denemeyi `Ctrl+C` ile kapatın.
+
+Demoyu tüm IPv4 arayüzlerinde paylaşmak için aşağıdaki komutu kullanın.
+
+```bash
+./logscope-server -demo -addr 0.0.0.0:17851
+```
+
+Aynı ağdaki cihazlardan `http://SUNUCU_IP:17851` adresini açın. Demo parolasızdır. Porta erişebilen herkes geçici örnek verileri görüntüleyebilir ve değiştirebilir. Demo gerçek ajan bağlantılarını ve log gönderimlerini kabul etmez. Gerçek verilerle ağ erişiminde HTTPS ve yönetici oturumu gereklidir. Demo komutuna `-public-url https://logs.example.com:8443` eklerseniz **Ajan kur** düğmesinden yönetici paneline geçebilirsiniz. Demoya SSH parolası girmeyin.
+
+## 2. Merkezi sunucu
+
+### Birden çok makineden erişim
+
+Kurulum betikleri systemd 247 veya üzeri, Bash ve standart Linux yönetim araçlarını hedefler. Hazır pakette Go, Node.js veya ayrı bir veritabanı kurulumu gerekmez. Tarayıcı ve ajanların güvendiği, merkez adıyla eşleşen bir TLS sertifika zinciri ve PEM özel anahtar hazırlayın.
+
+```bash
+sudo ./install-server.sh --tls /tam/yol/fullchain.pem /tam/yol/privkey.pem
+sudo systemctl status logscope-server --no-pager
+```
+
+Önce ajanların erişebileceği tam merkez adresini (örneğin `https://logs.example.com:8443`), ardından yönetici parolasını girin. `0.0.0.0` sunucunun dinleme adresidir. Bağlantı adresinde sunucunun IP adresini veya DNS adını kullanın. Parola en az 12 karakter olmalı ve tek tırnak içermemelidir. TLS kurulumunda merkez `0.0.0.0:8443` üzerinde dinler. Erişimi güvenlik duvarında yönetim ağı ve ajan adresleriyle sınırlayın. Örnek panel adresi `https://logs.example.com:8443` yerine kendi DNS adınızı kullanın.
+
+Sertifika ile anahtar `/etc/logscope/chain.pem` ve `/etc/logscope/key.pem` konumlarına kopyalanır. Sertifika yenilenince bu kopyaları da yenileyin ve merkezi yeniden başlatın. Özel bir sertifika otoritesi kullanıyorsanız yönetici tarayıcısında bu otoriteye güven tanımlayın. İlk merkez kurulumunda şu biçimi kullanabilirsiniz.
+
+```bash
+sudo ./install-server.sh --tls /tam/yol/fullchain.pem /tam/yol/privkey.pem --agent-ca /tam/yol/rootCA.pem
+```
+
+`--agent-ca` için OpenSSL ve yalnızca **açık CA sertifikası** içeren PEM dosyası gerekir. Bu dosya SSH kurulumu sırasında hedefteki ajan tarafından kullanılır. Sistem genelindeki güven deposu değişmez. CA özel anahtarını asla göndermeyin. Elle kurduğunuz ajanların merkez sertifikasına güvendiğini ayrıca doğrulayın.
+
+Mevcut bir TLS merkezinde yeni sunucu ikilisini kurduktan sonra `sudoedit /etc/logscope/server.env` ile `LOGSCOPE_PUBLIC_URL=https://logs.example.com:8443` satırını kendi adresinize göre ekleyin. Özel CA kullanıyorsanız `sudo systemctl edit logscope-server` ile aşağıdaki bölümü de ekleyin. Açık sertifikayı belirtilen konuma önceden kopyalayın.
+
+```ini
+[Service]
+LoadCredential=agent-ca.pem:/etc/logscope/server-agent-ca.pem
+Environment=LOGSCOPE_AGENT_CA=/run/credentials/%n/agent-ca.pem
+```
+
+Değişiklik sonrası `sudo systemctl restart logscope-server` çalıştırın. Mevcut bağlantılar yeniden kurulur, yönetici tekrar giriş yapar. Yeni ajanlara yüklenen CA dosyası `/etc/logscope/agent-ca.pem` konumundadır.
+
+### Aynı makinede yerel kullanım
+
+Ağdan erişim gerekmiyorsa TLS parametreleri olmadan kurabilirsiniz.
+
+```bash
+sudo ./install-server.sh
+curl --fail http://127.0.0.1:8080/healthz
+```
+
+Bu modda sadece aynı makinedeki tarayıcı ve ajanlar bağlanır. İki kurulum yolundan birini seçin. Betikler mevcut kurulum dosyalarının üzerine yazmaz.
+
+## 3. Linux ajanını bağlama
+
+### Panelden SSH ile kurulum
+
+![Linux ajanı için SSH bağlantısı ve isteğe bağlı Docker erişimi](docs/ssh-install.png)
+
+Hedefte Linux amd64 veya arm64, systemd, journald, SSH ile parola girişi, Bash, tar, flock, useradd ve `systemd-journal` grubu gerekir. Merkez hedefin SSH portuna, hedef de merkezin HTTPS portuna erişebilmelidir. SSH hesabı root olmalı veya aynı parolayla ya da parolasız olarak terminal gerektirmeden [sudo](https://manpages.debian.org/trixie/sudo/sudo.8.en.html) çalıştırabilmelidir. SSH anahtarı veya ikinci faktör gerektiren makineler için elle kurulum yolunu kullanın.
+
+1. HTTPS yönetici panelinde **Ajan kur** seçin. Hedef IP adresini, SSH portunu (varsayılan `22`), kullanıcı adını ve SSH parolasını girin. **Merkez API** adresini kontrol edin.
+2. Konteynerlere de erişim gerekiyorsa **Docker konteynerlerini de getir** seçeneğini açın. Bunun için Docker CLI, standart soket ve `docker` grubu gerekir. Bu seçenek varsayılan olarak kapalıdır ve ajana root düzeyinde yetki verir.
+3. **SSH kimliğini al** ile yalnızca IP ve port merkeze gönderilir. Gösterilen SHA-256 parmak izini güvenilir bir kanaldan doğrulayın. Örneğin hedef sistemin konsolunda aşağıdaki komutla kayıtlı sunucu anahtarlarını listeleyin.
+4. Eşleşiyorsa **Doğrula ve kur** seçin. Merkez [sunucu anahtarını](https://pkg.go.dev/golang.org/x/crypto/ssh#HostKeyCallback) tekrar kontrol eder. Anahtar değiştiyse makineye parola göndermeden durur. Merkez SSH parolasını veritabanına veya uygulama günlüklerine yazmaz.
+5. Merkez mimariye uygun ajanı kendi paketinden aktarır, hedefin HTTPS erişimini sınar ve `logscope-agent.service` birimini etkinleştirir. IP adresini ajan adı olarak kullanır. Aynı makinedeki mevcut kurulumu değiştirmez.
+6. Servisler merkeze gelince ajan ekranı otomatik açılır. **Servisler** veya **Docker** sekmesinde ilgili kaynağın yanındaki **Takip et** düğmesine basın. Yeni kayıtlar **Log arşivi** bölümünde, hatalar **Alarmlar** bölümünde görünür.
+
+```bash
+for key in /etc/ssh/ssh_host_*_key.pub; do
+  ssh-keygen -l -E sha256 -f "$key"
+done
+```
+
+Ajan oturum açamayan ayrı bir `logscope-agent` sistem hesabıyla çalışır. SSH parolası yerine sonraki bağlantılarda yalnızca makineye ait bir ajan anahtarı kullanır. Anahtar hedefte `/etc/logscope/agent.env` içinde, merkezde özet olarak tutulur. Paneli kapatsanız da başlatılmış kurulum sürer. Kurulum sonrası yaklaşık 40 saniyede servis listesi gelmezse **Envanter bekleniyor** görünür. Panel otomatik yenileniyorsa ilk servis listesi geldiğinde bekleme penceresi kapanır ve doğru ajan açılır. Durumu **Ajanlar** ekranından ve aşağıdaki komutlarla da kontrol edebilirsiniz.
+
+### Elle kurulum
+
+1. Yönetici parolasıyla panele girin. **Ajan kur → Elle kurulum** yolunu izleyip makineye benzersiz bir ad verin. Yalnızca yerel HTTP kullanımında veya merkez adresi tanımsızsa anahtar ekranı doğrudan açılır.
+2. Bir kez gösterilen anahtarı alın. Aynı anahtarı iki makinede kullanmayın. Ajan bağlanana kadar **Bekliyor** görünür.
+3. Ajan makinesinde paketi açın. Aşağıdaki iki kurulumdan birini uygulayın. İstendiğinde merkez adresini ve anahtarı girin.
+
+Yalnızca systemd servisleri için şu komutu kullanın.
+
+```bash
+sudo ./install-agent.sh
+```
+
+Servislerle birlikte Docker izlenecekse aşağıdaki komutu kullanın. Docker CLI, `docker` grubu ve `/var/run/docker.sock` gerekir.
+
+```bash
+sudo ./install-agent.sh --docker
+```
+
+**Yetki sınırı** — Ajan `systemd-journal` grubuyla günlükleri okuyabilir. `--docker` seçeneği ajana Docker grubunu da verir. [Docker belgelerine göre](https://docs.docker.com/engine/install/linux-postinstall/) bu grup standart kurulumda root düzeyinde yetkilidir. Ajan yalnızca envanter ve log komutları kullanır. Soketin verdiği yetki daha geniştir. Docker erişimini yalnızca buna izin verilen makinelerde etkinleştirin.
+
+Bağlantıyı kontrol edin.
+
+```bash
+sudo systemctl status logscope-agent --no-pager
+sudo journalctl -u logscope-agent -n 30 --no-pager
+```
+
+Ajanın durumunu panelde doğrulayın. Sistem servisinin çalışıyor görünmesi tek başına API bağlantısını kanıtlamaz. Ajan yaklaşık beş saniye arayla eşitleme yapar. 60 saniye haber alınmazsa panel son envanteri **Çevrimdışı** olarak gösterir.
+
+### Eski kurulumlarda sertifika hatası
+
+Ubuntu 22.04 üzerinde `systemd 249` ile eski kurulumdaki `%d` ifadesi çözümlenemiyorsa ajan günlüğünde `x509: certificate signed by unknown authority` görülebilir. Önce ajan makinesinde aşağıdaki komutlarla sebebi kontrol edin.
+
+```bash
+sudo systemd-analyze verify logscope-agent.service
+sudo systemctl show logscope-agent.service -p Environment --value | tr ' ' '\n' | grep '^SSL_CERT_FILE='
+```
+
+`ca.conf` için `Failed to resolve specifiers` mesajı alırsanız ve merkezden gelen açık CA sertifikası doğruysa `sudoedit /etc/systemd/system/logscope-agent.service.d/ca.conf` ile yalnızca sertifika yolunu aşağıdaki biçime getirin. `LoadCredential` satırını koruyun.
+
+```ini
+[Service]
+LoadCredential=agent-ca.pem:/etc/logscope/agent-ca.pem
+Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
+```
+
+`sudo systemctl daemon-reload` ve `sudo systemctl restart logscope-agent.service` çalıştırın. Panelde son bağlantı zamanının yenilendiğini ve servislerin geldiğini doğrulayın. Bu işlem ajan anahtarını veya takip seçimlerini değiştirmez.
+
+## 4. Günlük kullanım
+
+| İşlem | Panelde izlenecek yol |
+|---|---|
+| İzlemeye başlama | **Ajanlar → makine → Servisler / Docker → Takip et** |
+| İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
+| Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
+| Kural ekleme | Kaynağın alarm kuralı simgesinden örneğin `connection refused` yazın. Bu metin yeni bilgi ve uyarı kayıtlarında da alarm açar. |
+| Alarmı kapatma | **Alarmlar → alarm → İlgili loglar** ile son olayın önceki ve sonraki beş dakikasını inceleyin. Sorun giderildiğinde **Çözüldü olarak işaretle** seçin. |
+| Güncellemeyi duraklatma | Üst çubuktaki duraklatma düğmesi ekranı dondurur. Sunucu ve ajan veri toplamaya devam eder. |
+
+İlk takip anından sonraki **tüm seviyeler** merkezi arşive kaydedilir. Önceden birikmiş günlükler taranmaz. İzlemeyi durdurup yeniden başlatınca yeni bir başlangıç zamanı kaydedilir. Panel açıkken beş saniyede bir yenilenir. Panel kapalıyken de loglar işlenir.
+
+Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) ile birime ait kayıtları ve [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) ile konteynerin standart çıktı ve hata akışını okur. Önce journald önceliklerini, ardından JSON `level` veya `severity` bilgisini ve düz metin eşleşmelerini kullanır. Örnek tetikleyiciler `ERROR`, `FATAL`, `panic` ve `OutOfMemory`. Aynı kaynak, önem derecesi ve mesaj için tekrarlar tek açık alarmda sayılır. Çözülen hata yinelenirse yeni alarm açılır. Bu sürümde bildirimler panel içindedir.
+
+## 5. Verilerin saklanması ve sınırlar
+
+- Merkezdeki `/var/lib/logscope/logscope.db` dosyası envanter, izleme tercihleri, ham mesajlar ve alarmları saklar. **Otomatik silme kapalıdır.** Disk kullanımını ve yedekleri izleyin. Demo verileri bu dosyaya yazılmaz.
+- Loglarda parola veya kişisel bilgi bulunabilir. Bu sürüm otomatik maskeleme yapmaz. Kaynak seçimini buna göre yapın ve veritabanını, yedekleri, paneli ve yönetici hesabını koruyun.
+- Okuma konumu sunucunun başarılı yazımıyla ilerler. Bağlantı geri döndüğünde ajan, kaynakta kalan kayıtları tekrar okur. Merkez ve ajan saatlerini eşitleyin. Kaynakta silinmiş veya rotasyona uğramış veriler kurtarılamaz. Ajanın ayrı bir kalıcı kuyruğu yoktur. Takip hemen kapatılırsa henüz aktarılmamış son kayıtlar alınmayabilir.
+- Ajan bir kaynağı tur başına en çok bir saatlik aralıklarla ve iki saniyelik gecikme payıyla okur. Okunamayan veya 2 MiB tarayıcı sınırını aşan satır ilgili kaynağın ilerlemesini durdurabilir. Hata sonraki eşitlemede panelde gösterilir.
+- Yalnızca dosyaya yazan uygulamalar ve `docker logs` üzerinden okunamayan [log sürücüleri](https://docs.docker.com/engine/logging/) ek yapılandırma gerektirir. Yeniden oluşturulan konteynerin kimliği değişirse yeni kaynağı ayrıca seçin.
+- Tek yönetici ve tek veritabanı kullanan bir pilot sürümdür. Büyük hacimdeki arama süresi ve yazma kapasitesi hedef ortamda ölçülmelidir.
+
+### Yedek ve anahtar yenileme
+
+Etkin veritabanının tutarlı bir kopyasını almak için merkezde SQLite CLI ile çalıştırın. Yedek konumunda boş alan olduğundan emin olun.
+
+```bash
+sudo install -d -m 0700 /var/backups/logscope
+backup="/var/backups/logscope/$(date +%Y%m%d-%H%M%S).db"
+sudo sqlite3 /var/lib/logscope/logscope.db ".backup '$backup'"
+sudo sqlite3 "$backup" 'PRAGMA integrity_check;'
+```
+
+Anahtar kaybolursa ajan ayrıntısında **Anahtarı yenile** seçin. Eski anahtar geçersiz olur. İlgili makinede `sudoedit /etc/logscope/agent.env` ile `LOGSCOPE_TOKEN` değerini değiştirin ve `sudo systemctl restart logscope-agent` çalıştırın. Merkez parolası `/etc/logscope/server.env` içindedir. Bu iki dosya yalnızca root tarafından okunmalıdır.
+
+Güncelleme öncesi yedek alın. Yeni paketten yalnızca o makinedeki bileşenin ikili dosyasını `sudo install -m 0755 ./logscope-agent /usr/local/bin/logscope-agent` veya `sudo install -m 0755 ./logscope-server /usr/local/bin/logscope-server` ile değiştirin. İlgili systemd birimini yeniden başlatın. Birim veya şema değişen sürümlerde ayrıca geçiş notlarını izleyin.
+
+## 6. Kaynak koddan derleme
+
+Kaynak dizininde Linux, Go 1.26.8 veya üzeri, Node.js 22.12 veya üzeri ve npm gerekir. Web paneli ve iki mimarinin ajanları sunucu ikilisine gömülür. SSH desteği için sunucuyu aşağıdaki betikle derleyin.
+
+```bash
+./scripts/build.sh
+./bin/logscope-server -demo
+```
+
+### Yerel ağda HTTPS ve SSH ile deneme
+
+Geliştirme makinesinde yapılandırılmış bir `mkcert` otoritesi, OpenSSL ve `ip` komutu varsa aşağıdaki örnekteki adresi kendi ağ IP adresinizle değiştirin.
+
+```bash
+./scripts/start-lan.sh 192.0.2.10 18443
+```
+
+Merkez `0.0.0.0:18443` üzerinde çalışır. Örnekte panel adresi `https://192.0.2.10:18443/#install` olur. İlk açılışta rastgele yönetici parolası `.runtime/admin-password` dosyasına, veriler `.runtime/logscope.db` dosyasına yazılır. Yalnızca bu makinede `cat .runtime/admin-password` ile parolayı okuyun. Bu dizini paylaşmayın. Betik bir sistem servisi kurmaz. Aynı komutla yeniden başlatıldığında kayıtlar korunur. Başka bir tarayıcıdan bağlanacaksanız açık CA sertifikasının güvenilir olması gerekir.
+
+### Yalnızca yerel deneme
+
+Sistem servisi kurmadan gerçek yerel veritabanıyla çalıştırmak için demoyu kapatın ve ilk terminalde şu komutları uygulayın.
+
+```bash
+read -rsp 'Yönetici parolası: ' LOGSCOPE_PASSWORD
+printf '\n'
+LOGSCOPE_PASSWORD="$LOGSCOPE_PASSWORD" ./bin/logscope-server -db ./logscope.db
+unset LOGSCOPE_PASSWORD
+```
+
+Panelden anahtar aldıktan sonra ikinci terminalde çalıştırın. Docker erişimi olmayan makinelerde komuta `-no-docker` ekleyin. Yalnızca kullanıcı oturumundaki systemd birimleri için `-user` seçebilirsiniz.
+
+```bash
+read -rsp 'Ajan anahtarı: ' LOGSCOPE_TOKEN
+printf '\n'
+LOGSCOPE_TOKEN="$LOGSCOPE_TOKEN" ./bin/logscope-agent -server http://127.0.0.1:8080
+unset LOGSCOPE_TOKEN
+```
+
+Derlemeden sonra test ve paketleme komutları aşağıdadır. Tarayıcı testi kurulu Chrome kullanır. Ayrı sistem testi [pilot rehberinde](docs/PILOT.md) açıklanmıştır.
+
+```bash
+go test -race ./...
+go vet ./...
+npm --prefix web test
+./scripts/package.sh
+```
+
+Paketleme betiği `release/` altında iki mimari için arşiv ve SHA-256 doğrulama dosyaları üretir. Derleme ve paketleme betikleri sistem servisi kurmaz.

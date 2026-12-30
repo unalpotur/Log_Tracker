@@ -1,0 +1,299 @@
+// Package provision installs the bundled collector on one administrator-selected Linux host.
+package provision
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+type Target struct {
+	IP   string `json:"ip"`
+	Port int    `json:"port"`
+}
+
+func (t Target) Address() (string, error) {
+	ip, err := netip.ParseAddr(t.IP)
+	if err != nil || ip.Zone() != "" || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) || ip.Is4In6() {
+		return "", errors.New("Tek bir Linux makinesinin IP adresini girin.")
+	}
+	if t.Port == 0 {
+		t.Port = 22
+	}
+	if t.Port < 1 || t.Port > 65535 {
+		return "", errors.New("SSH portu 1 ile 65535 arasında olmalı.")
+	}
+	return net.JoinHostPort(ip.String(), strconv.Itoa(t.Port)), nil
+}
+
+type Request struct {
+	Target
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	Fingerprint string `json:"fingerprint"`
+	Docker      bool   `json:"docker"`
+}
+
+var (
+	account      = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@-]{0,127}$`)
+	fingerprint  = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+	mismatch     = errors.New("SSH sunucu anahtarı değişti. Parola gönderilmedi. Makine kimliğini yeniden doğrulayın.")
+	noConnection = errors.New("SSH bağlantısı kurulamadı. IP adresini, portu ve ağ erişimini kontrol edin.")
+)
+
+func (r Request) Validate() error {
+	if _, err := r.Address(); err != nil {
+		return err
+	}
+	if !account.MatchString(r.Username) || r.Password == "" || len(r.Password) > 1024 || strings.ContainsAny(r.Password, "\x00\r\n") {
+		return errors.New("Geçerli bir Linux kullanıcı adı ve parola girin.")
+	}
+	if !fingerprint.MatchString(r.Fingerprint) {
+		return errors.New("Önce SSH sunucu anahtarını doğrulayın.")
+	}
+	return nil
+}
+
+type Key struct {
+	Algorithm   string `json:"algorithm"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+func connect(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
+	dial := net.Dialer{Timeout: 6 * time.Second}
+	socket, err := dial.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, noConnection
+	}
+	stop := context.AfterFunc(ctx, func() { socket.Close() })
+	defer stop()
+	socket.SetDeadline(time.Now().Add(12 * time.Second))
+	conn, chans, requests, err := ssh.NewClientConn(socket, addr, cfg)
+	if err != nil {
+		socket.Close()
+		if errors.Is(err, mismatch) {
+			return nil, mismatch
+		}
+		if strings.Contains(err.Error(), "unable to authenticate") {
+			return nil, errors.New("SSH girişini doğrulayamadık. Kullanıcı adı, parola ve parola ile giriş iznini kontrol edin.")
+		}
+		return nil, noConnection
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		socket.SetDeadline(deadline)
+	} else {
+		socket.SetDeadline(time.Now().Add(90 * time.Second))
+	}
+	return ssh.NewClient(conn, chans, requests), nil
+}
+
+// Identify aborts the first handshake before user authentication.
+func Identify(ctx context.Context, t Target) (Key, error) {
+	addr, err := t.Address()
+	if err != nil {
+		return Key{}, err
+	}
+	var result Key
+	c, err := connect(ctx, addr, &ssh.ClientConfig{
+		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
+			result = Key{Algorithm: k.Type(), Fingerprint: ssh.FingerprintSHA256(k)}
+			return errors.New("identity captured")
+		},
+	})
+	if c != nil {
+		c.Close()
+	}
+	if result.Fingerprint == "" {
+		return Key{}, err
+	}
+	return result, nil
+}
+
+type Remote struct {
+	client *ssh.Client
+	Arch   string
+}
+
+func (r *Remote) Close() { r.client.Close() }
+
+func Open(ctx context.Context, req Request) (*Remote, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	addr, _ := req.Address()
+	c, err := connect(ctx, addr, &ssh.ClientConfig{
+		User: req.Username, Auth: []ssh.AuthMethod{ssh.Password(req.Password)},
+		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			if ssh.FingerprintSHA256(key) != req.Fingerprint {
+				return mismatch
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	r := &Remote{client: c}
+	if err = r.check(req.Docker); err != nil {
+		r.Close()
+		return nil, err
+	}
+	return r, nil
+}
+
+const checkHost = `
+test "$(uname -s)" = Linux && test -d /run/systemd/system || exit 21
+for tool in systemctl journalctl tar bash flock; do command -v "$tool" >/dev/null || exit 21; done
+if test "$(id -u)" != 0; then command -v sudo >/dev/null || exit 22; fi
+getent group systemd-journal >/dev/null || exit 23
+test ! -e /usr/local/bin/logscope-agent && test ! -e /etc/systemd/system/logscope-agent.service || exit 24
+uname -m
+`
+const checkDocker = `
+command -v docker >/dev/null && getent group docker >/dev/null && test -S /var/run/docker.sock || exit 25
+`
+
+func (r *Remote) check(docker bool) error {
+	session, err := r.client.NewSession()
+	if err != nil {
+		return noConnection
+	}
+	defer session.Close()
+	cmd := checkHost
+	if docker {
+		cmd += checkDocker
+	}
+	reader, err := session.StdoutPipe()
+	if err != nil || session.Start(cmd) != nil {
+		return noConnection
+	}
+	out, err := io.ReadAll(io.LimitReader(reader, 512))
+	if err != nil || len(out) >= 512 {
+		return noConnection
+	}
+	if err = session.Wait(); err != nil {
+		var status *ssh.ExitError
+		if errors.As(err, &status) {
+			switch status.ExitStatus() {
+			case 21:
+				return errors.New("Linux, systemd, journald, Bash, tar ve flock gerekli.")
+			case 22:
+				return errors.New("Kurulum için root veya sudo erişimi gerekli.")
+			case 23:
+				return errors.New("Hedefte systemd-journal grubu bulunamadı.")
+			case 24:
+				return errors.New("Bu makinede Logscope zaten kurulu. Mevcut ajan değiştirilmedi.")
+			case 25:
+				return errors.New("Docker CLI, docker grubu veya soketi bulunamadı. Docker seçimini kaldırarak tekrar deneyebilirsiniz.")
+			}
+		}
+		return errors.New("Hedef makinenin kurulum gereksinimleri doğrulanamadı.")
+	}
+	switch strings.TrimSpace(string(out)) {
+	case "x86_64", "amd64":
+		r.Arch = "amd64"
+	case "aarch64", "arm64":
+		r.Arch = "arm64"
+	default:
+		return errors.New("Yalnızca Linux amd64 ve arm64 desteklenir.")
+	}
+	return nil
+}
+
+// This command is constant. Only the built-in release files are streamed to
+// a root-owned working directory. No form value enters a shell command.
+const installCommand = `
+if [ "$(id -u)" = 0 ]; then
+  set -- /bin/bash
+else
+  set -- sudo -k -S -p "LOGSCOPE_PASSWORD_REQUIRED
+" -- /bin/bash
+fi
+exec "$@" -c '
+set -eu
+umask 077
+work=$(mktemp -d /var/tmp/logscope.XXXXXXXX)
+cleanup() {
+  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker input; do
+    if test -f "$work/$file"; then unlink "$work/$file"; fi
+  done
+  rmdir "$work"
+}
+trap cleanup EXIT
+cd "$work"
+printf "LOGSCOPE_READY\n"
+tar -xf -
+set --
+if test -f docker; then set -- --docker; fi
+LOGSCOPE_REMOTE_INSTALL=1 /bin/bash ./install-agent.sh "$@" <input
+' 2>&1
+`
+
+func (r *Remote) Install(password string, bundle io.Reader) error {
+	session, err := r.client.NewSession()
+	if err != nil {
+		return noConnection
+	}
+	defer session.Close()
+	in, err := session.StdinPipe()
+	if err != nil {
+		return noConnection
+	}
+	out, err := session.StdoutPipe()
+	if err != nil || session.Start(installCommand) != nil {
+		return noConnection
+	}
+	lines := bufio.NewReader(io.LimitReader(out, 16384))
+	prompted := false
+	for {
+		line, err := lines.ReadString('\n')
+		if err != nil {
+			return errors.New("Kurulum yetkisi alınamadı. Kullanıcı root olmalı veya aynı parolayla sudo çalıştırabilmeli.")
+		}
+		switch strings.TrimSpace(line) {
+		case "LOGSCOPE_PASSWORD_REQUIRED":
+			if prompted {
+				return errors.New("sudo parolayı kabul etmedi.")
+			}
+			prompted = true
+			if _, err = fmt.Fprintln(in, password); err != nil {
+				return noConnection
+			}
+		case "LOGSCOPE_READY":
+			if _, err = io.Copy(in, bundle); err != nil {
+				return errors.New("Ajan paketi aktarılamadı.")
+			}
+			in.Close()
+			_, _ = io.Copy(io.Discard, lines)
+			if err = session.Wait(); err != nil {
+				var status *ssh.ExitError
+				if errors.As(err, &status) {
+					switch status.ExitStatus() {
+					case 42:
+						return errors.New("Makine merkezi HTTPS üzerinden doğrulayamadı. Merkez adresini, sertifikayı ve ağ erişimini kontrol edin.")
+					case 43:
+						return errors.New("Bu makinede bir kurulum zaten var veya devam ediyor.")
+					case 44:
+						return errors.New("Hedefte systemd ajanın CA sertifikası yolunu yükleyemedi. systemd sürümünü ve servis ayarlarını kontrol edin.")
+					}
+					return errors.New("Kurulum tamamlanamadı. Hedefteki systemd durumunu ve kurulum izinlerini kontrol edin.")
+				}
+				return ErrUncertain
+			}
+			return nil
+		}
+	}
+}
+
+// If the connection disappeared after transfer, never revoke a potentially active token.
+var ErrUncertain = errors.New("Aktarımdan sonra SSH bağlantısı kesildi.")

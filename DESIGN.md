@@ -1,0 +1,18 @@
+# Logscope paneli
+
+Operatörün ilk sorusu hangi Linux makinesinin müdahale gerektirdiğidir. Ajan satırları ve açık alarmlar öne çıkar. Ayrıntıda hangi hizmetlerin takip edildiği, arşivde hangi kayıtların bir hataya eşlik ettiği, alarm ekranında ise nelerin hâlâ açık olduğu görülür.
+
+- Uzun süre açık tutulan izleme ekranı için Data terminal, seçim 318367122. Yeniden seçim yapılmadı.
+- Koyu nötr zeminde daha koyu veri yüzeyleri, tek çizgili seçim, turkuaz kayıt grafiği ve log satırlarından türetilmiş işaret. Renkler durum metniyle birlikte kullanılır. Public Sans uygulamayla gelir. Kimlikler ve log içerikleri eş aralıklıdır.
+- Ajan adı, IP, çevrimiçi durumu ve son bağlantı merkezi envanterden gelir. Bir makinede yüzlerce servis, sıfır ya da çok sayıda konteyner olabilir. Takip sayısı seçilen kaynakların toplamıdır.
+- Log sayısı ve zaman grafiği aynı zaman aralığından hesaplanır. Hata sayıları ile tekrarı birleştirilmiş açık alarm sayıları farklı ölçümlerdir. Kaynak boşsa kurulum eylemi yerini korur. Örnekler sadece bellekteki demo modunda oluşur.
+- Bilgisayarda dar gezinme şeridi ve geniş veri alanı, telefonda etiketli alt gezinme ve tek sütun. Klavye odağı görünür, iletişim pencereleri Escape ile kapanır.
+- Emil Kowalski'nin sık işlemde anlık yanıt ilkesiyle log satırları ve filtreler hareket etmez. Jakub Krehel'in kısa geri bildirim yaklaşımı yalnızca seyrek kullanılan pencerelere uygulanır. Klavyede ve azaltılmış hareket tercihinde geçiş yoktur.
+
+## Kontrol notları
+
+1440, 768 ve 390 piksel ekran görüntüleri incelendi. İlk turda küçük metinler büyütüldü ve telefonda satırlarla tekrarlanan sütun adları kaldırıldı. Ajan satırı dar ekranlarda bağlantı ve adres bilgilerini bir alt satıra taşır. Klavyeyle kapanan iletişim kutuları odağı açan düğmeye geri verir. Ayrı tarayıcı testleri 320–1440 piksel, yatay görünüm, büyütülmüş yazı ve azaltılmış hareket tercihlerini kapsar.
+
+Genel bakışta toplam log ile grafiğin Tümü sayısı aynı dilimlerden, açık alarm sayısı aynı envanter sorgusundan gelir. Ajan kalmadığında eylem alanı kurulum adımını gösterir. Yatay ölçekte saatler, yedi günlük görünümde günler kullanılır. İki çizgi üst üste bindirilmez. Geniş ekranda grafik ve son alarmlar aynı hizada biter. Dar ekranda gezinme alta taşınır.
+
+Kaynak taramasındaki iki biçim uyarısı bilinçli olarak korundu. Ham log satırları eş aralıklı yazılır, henüz bilinmeyen değerler uzun çizgiyle gösterilir. Tarayıcıda ölçülen son genel bakışta hata veya uyarı çıkmadı. Örnek ajanlar ve örnek kayıtlar yalnızca `internal/api/demo.go` içindedir. Kalıcı sunucuda kurulumdan sonra bunları temizlemek gerekmez.

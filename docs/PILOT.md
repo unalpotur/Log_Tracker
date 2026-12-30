@@ -1,0 +1,50 @@
+# Linux pilotu
+
+## Geliştirme ortamındaki kontroller
+
+Kaynak dizininde `./scripts/build.sh` sonrasında aşağıdaki kontrolleri çalıştırın.
+
+| Komut | Kontrol |
+|---|---|
+| `go test -race ./...` | Yetki, seçili kaynak, hatalı pakette geri alma, tekrar koruması, yeniden başlatma, alarm gruplama, ayrıştırıcılar ve veri yarışları |
+| `go vet ./...` | Go statik denetimleri |
+| `npm --prefix web test` | Chrome ile giriş, kayıt, arama, takip, kural, alarm çözümü, klavye, azaltılmış hareket, farklı ekranlar ve otomatik erişilebilirlik taraması |
+| `python3 scripts/check-tls.py` | Yerel geçici sertifika, HTTPS ajan bağlantısı, yeniden başlatma, oturum geçersizliği, SQLite yedeği. Python 3, OpenSSL ve systemd kullanıcı oturumu gerekir. |
+| `LOGSCOPE_PILOT=1 go test -count=1 -v -run TestLocalPilot ./internal/api` | Geçici systemd kullanıcı servisi ve yerel Docker konteyneri ile uçtan uca kontrol |
+
+Docker pilotu varsayılan olarak zaten yerelde bulunan `postgres:16-alpine` görüntüsünün `/bin/sh` kabuğunu kullanır. Ağ erişimi yoktur ve PostgreSQL başlatılmaz. Farklı bir yerel görüntü için `LOGSCOPE_TEST_IMAGE` tanımlayın. Test, `/bin/sh`, `sleep` ve `echo` gerektirir. Docker görüntüsü çekmez. Geçici isimler `logscope-test-` ile başlar. Bitince yalnızca oluşturduğu iki kaynağı kapatır.
+
+**Yerel sonuç** — Linux amd64 üzerindeki gerçek Docker ve kullanıcıya ait journald denemesinde altı test kaydı alındı. İki kaynakta iki tekrarlı birer alarm oluştu. Her iki kaynak da ikinci eşitlemede tekrar sayılmadı. HTTPS denemesi ayrı süreçler ile aynı makinede çalıştı. ARM64 paketi çapraz derlendi. Bu kontroller saha pilotunun tümünü kapsamaz.
+
+## Sanal makinede SSH kurulumu
+
+Debian 12 amd64 üzerinde deneme hesabı ve parola isteyen sudo ile tarayıcıdan kurulum doğrulandı. SSH parmak izi sanal makinenin seri konsoluyla karşılaştırıldı. Merkez, test CA sertifikası üzerinden HTTPS kullandı. Docker olmayan makinede test servisi dahil 118 servis listelendi. İkinci kurulum denemesi mevcut ajanı korudu.
+
+Docker açık ayrı bir denemede 120 servis ve bir konteyner listelendi. Panelden yalnızca test servisi ve test konteyneri izlemeye alındı. Her kaynağın ürettiği bir hata toplam iki ayrı alarm açtı. Sanal makinedeki ajan servisi yeniden başlatıldıktan sonra aynı iki olay iki alarmın da tekrar sayısını artırdı. Bu sayılar test görüntüsüne özgüdür.
+
+Ubuntu 22.04.5 ve systemd 249 ile ayrı bir denemede özel CA kullanılarak SSH üzerinden kurulan ajan 187 servis bildirdi. Takip açılınca test servisinin kayıtları merkeze ulaştı. Aynı ortamda TLS ile kurulan merkez de `/healthz` isteğine başarılı yanıt verdi. Bu sürümde özellikle `systemctl show logscope-agent.service -p Environment` çıktısında `SSL_CERT_FILE=/run/credentials/logscope-agent.service/agent-ca.pem` değerini doğrulayın.
+
+## Ayrı makinelerde kabul testi
+
+Yalnızca ayrılmış test makineleri kullanın. Kritik servislerin durumunu değiştirmeyin. Makinelerin saatlerini eşitleyin. Merkeze güvenilir bir TLS sertifikası kurun ve erişimi test ağıyla sınırlayın.
+
+| Adım | Beklenen sonuç |
+|---|---|
+| **Ajan kur** ile hedef IP ve portu girin. SSH parmak izini makine konsoluyla karşılaştırın. | İlk istekte yalnızca IP ve port bulunur. Onaydan önce kurulum veya oturum açma başlamaz. |
+| Kurulum sonrası ajan ekranına geçin. Aynı makinede tekrar kurulum deneyin. | Ekran ilk servisler geldikten sonra açılır. Yeniden kurulum mevcut ajana ve takiplere dokunmaz. |
+| Merkeze iki ajan bağlayın. Birini Docker olmadan kurun. | İki ayrı ajan, makine adı ve son bağlantı zamanı görünür. Docker olmayan makinede servisler listelenir. |
+| Her makinede test amaçlı bir kaynak hazırlayın. Takip açılmadan önce örnek satır yazın. | Takip öncesi satır merkezi arşivde görünmez. |
+| Bir test servisini ve bir konteyneri seçin. Her birine tek bilgi ve iki aynı hata satırı yazın. | Altı log, iki açık alarm ve her alarmda iki tekrar görülür. |
+| Bir alarmı çözün, aynı hatayı bir kez daha üretin. | Eski alarm çözülenlerde kalır ve yeni açık alarm oluşur. |
+| Bir bilgi satırındaki kelime için ek kural tanımlayın. | Sonraki eşleşme kural alarmı oluşturur. Geçmiş değişmez. |
+| Takibi bırakın. Bir satır yazın, yeniden başlatın ve bir satır daha yazın. | İkinci satır gelir. Takip dışındaki kayıt gelmez. Servis durmaz ve geçmiş korunur. |
+| Ajanı ve merkezi ayrı ayrı yeniden başlatın. | Tercihler ve geçmiş korunur. Tarayıcı tekrar giriş ister. |
+| Test ajanının merkeze erişimini 90 saniye kesin. Günlükleri kaynakta tutun. | Ajan çevrimdışı görünür. Bağlantı gelince kaynakta kalan test kayıtları tek kez aktarılır. |
+| Ajan anahtarını yenileyin. | Eski anahtarla `401` alınır. Yeni anahtarla aktarım sürer. |
+| Yedeği izole bir test dizininde açın. | Bütünlük kontrolü `ok` döner. Örnek log, tercih ve alarm sayıları eşleşir. |
+
+## Hacim ve yayın kararı
+
+Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.
+
+Ajanın okuyabileceği veri, journald ve Docker saklama ayarlarıyla sınırlıdır. Hedef kesinti süresi bu saklama penceresini aşarsa yerel kuyruk olmadan eksiksiz teslimat taahhüt etmeyin. Disk kotası, loglardaki sırlar, erişim yetkileri, geri yükleme süresi ve saklama politikası kararlaştırılmadan üretime geçmeyin.

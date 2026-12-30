@@ -1,0 +1,82 @@
+.ssh-fields:not([hidden]),
+.install-proof,
+.install-progress {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ssh-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 14px;
+}
+.ssh-target input[type='number'] {
+  appearance: textfield;
+}
+.ssh-target input::-webkit-inner-spin-button,
+.ssh-target input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.ssh-password {
+  position: relative;
+}
+.ssh-password input {
+  padding-right: 48px;
+}
+.ssh-password .icon {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.ssh-fields .muted,
+.ssh-center {
+  font-size: 0.82rem;
+}
+.ssh-docker {
+  min-height: 40px;
+  cursor: pointer;
+  width: fit-content;
+}
+.ssh-docker input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  margin: 0;
+  flex: none;
+}
+.ssh-center {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+  color: var(--muted);
+}
+.ssh-center strong {
+  font-weight: 500;
+  color: var(--secondary);
+}
+.ssh-footer {
+  flex-wrap: wrap;
+}
+.ssh-footer .primary {
+  margin-left: auto;
+}
+.install-proof pre {
+  user-select: all;
+}
+@media (max-width: 500px) {
+  .ssh-target {
+    grid-template-columns: minmax(0, 1fr) 84px;
+    gap: 10px;
+  }
+  .ssh-fields input {
+    font-size: 1rem;
+  }
+  .ssh-docker {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,242 @@
+package api
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schema string
+
+type Server struct {
+	db              *sql.DB
+	password        [32]byte
+	demo            bool
+	mu              sync.Mutex
+	sessions        map[string]time.Time
+	loginAttempts   map[string][]time.Time
+	publicURL       string
+	agentCA         []byte
+	jobs            map[string]installation
+	installRequests []time.Time
+}
+
+func Open(path, password string, demo bool) (*Server, error) {
+	if demo {
+		path = ":memory:"
+	} else if len(password) < 12 {
+		return nil, errors.New("LOGSCOPE_PASSWORD en az 12 bayt olmalı")
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if _, err = db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]time.Time{}, loginAttempts: map[string][]time.Time{}}
+	if demo {
+		if err = s.seed(); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	return s, nil
+}
+func (s *Server) Close() error { return s.db.Close() }
+func secret() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+func digest(v string) []byte { h := sha256.Sum256([]byte(v)); return h[:] }
+func now() int64             { return time.Now().UnixMilli() }
+
+type object = map[string]any
+
+func respond(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	json.NewEncoder(w).Encode(v)
+}
+func fail(w http.ResponseWriter, status int, reason string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(object{"error": reason})
+}
+func failed(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 404, "Kayıt bulunamadı.")
+	} else {
+		log.Printf("Veritabanı hatası: %v", err)
+		fail(w, 500, "Veritabanı işlemi tamamlanamadı.")
+	}
+	return true
+}
+func parse(w http.ResponseWriter, r *http.Request, out any) bool {
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if media != "application/json" {
+		fail(w, 415, "JSON gerekli.")
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	dec.DisallowUnknownFields()
+	if dec.Decode(out) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		fail(w, 400, "Geçersiz veya çok büyük JSON gövdesi.")
+		return false
+	}
+	return true
+}
+func number(v string) int64 { i, _ := strconv.ParseInt(v, 10, 64); return i }
+func (s *Server) Handler(ui fs.FS) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if !failed(w, s.db.PingContext(r.Context())) {
+			respond(w, object{"ok": true})
+		}
+	})
+	// A shared demo must never accept real credentials, inventories or logs.
+	if !s.demo {
+		mux.HandleFunc("POST /api/v1/login", s.login)
+		mux.HandleFunc("POST /api/v1/logout", s.logout)
+		mux.HandleFunc("POST /api/v1/agent/sync", s.syncAgent)
+		mux.HandleFunc("POST /api/v1/agent/batch", s.ingest)
+	}
+	for pattern, fn := range map[string]http.HandlerFunc{
+		"POST /api/v1/installs/host-key":   s.hostKey,
+		"POST /api/v1/installs":            s.install,
+		"GET /api/v1/installs/{id}":        s.installationStatus,
+		"GET /api/v1/overview":             s.overview,
+		"POST /api/v1/agents":              s.createAgent,
+		"POST /api/v1/agents/{id}/rotate":  s.rotate,
+		"GET /api/v1/agents/{id}/sources":  s.sources,
+		"PATCH /api/v1/sources/{id}":       s.changeWatch,
+		"GET /api/v1/logs":                 s.logs,
+		"GET /api/v1/alarms":               s.alarms,
+		"POST /api/v1/alarms/{id}/resolve": s.resolve,
+	} {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !s.authorized(r) {
+				fail(w, 401, "Yönetici oturumu gerekli.")
+				return
+			}
+			fn(w, r)
+		})
+	}
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Bilinmeyen API adresi.") })
+	if ui != nil {
+		mux.Handle("/", http.FileServerFS(ui))
+	}
+	protected := http.NewCrossOriginProtection().Handler(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.TLS == nil && !s.demo {
+			host, _, err := net.SplitHostPort(r.Host)
+			if err != nil {
+				host = r.Host
+			}
+			if host != "localhost" && !net.ParseIP(host).IsLoopback() {
+				fail(w, 403, "Uzak erişim için HTTPS gerekli.")
+				return
+			}
+		}
+		protected.ServeHTTP(w, r)
+	})
+}
+func (s *Server) authorized(r *http.Request) bool {
+	if s.demo {
+		return true
+	}
+	c, err := r.Cookie("logscope")
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Now().Before(s.sessions[c.Value])
+}
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password"`
+	}
+	if !parse(w, r, &req) {
+		return
+	}
+	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := time.Now()
+	for key, end := range s.sessions {
+		if t.After(end) {
+			delete(s.sessions, key)
+		}
+	}
+	for host, times := range s.loginAttempts {
+		for len(times) > 0 && t.Sub(times[0]) > time.Minute {
+			times = times[1:]
+		}
+		if len(times) == 0 {
+			delete(s.loginAttempts, host)
+		} else {
+			s.loginAttempts[host] = times
+		}
+	}
+	if len(s.loginAttempts[ip]) >= 8 {
+		fail(w, 429, "Bir dakika sonra tekrar deneyin.")
+		return
+	}
+	if subtle.ConstantTimeCompare(s.password[:], digest(req.Password)) != 1 {
+		s.loginAttempts[ip] = append(s.loginAttempts[ip], t)
+		fail(w, 401, "Yönetici parolası hatalı.")
+		return
+	}
+	delete(s.loginAttempts, ip)
+	key := secret()
+	s.sessions[key] = t.Add(8 * time.Hour)
+	http.SetCookie(w, &http.Cookie{Name: "logscope", Value: key, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 28800})
+	respond(w, object{"ok": true})
+}
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, e := r.Cookie("logscope"); e == nil {
+		s.mu.Lock()
+		delete(s.sessions, c.Value)
+		s.mu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{Name: "logscope", Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
+	respond(w, object{"ok": true})
+}
+func (s *Server) agentID(w http.ResponseWriter, r *http.Request) int64 {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var id int64
+	if !ok || len(token) != 43 || s.db.QueryRowContext(r.Context(), "SELECT id FROM agents WHERE token_hash=?", digest(token)).Scan(&id) != nil {
+		fail(w, 401, "Ajan anahtarı geçersiz.")
+		return 0
+	}
+	return id
+}

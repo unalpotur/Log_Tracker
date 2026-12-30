@@ -1,0 +1,29 @@
+[Unit]
+Description=Logscope Linux log collector
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=logscope-agent
+Group=logscope-agent
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/logscope/agent.env
+ExecStart=/usr/local/bin/logscope-agent
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

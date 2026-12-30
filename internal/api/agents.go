@@ -1,0 +1,164 @@
+package api
+
+import (
+	"database/sql"
+	"net/http"
+	"strings"
+	"time"
+
+	"logscope/internal/model"
+)
+
+func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !parse(w, r, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" || len(name) > 100 || strings.ContainsAny(name, "\r\n\x00") {
+		fail(w, 400, "Geçerli bir ajan adı girin.")
+		return
+	}
+	key := secret()
+	var id int64
+	err := s.db.QueryRowContext(r.Context(), "INSERT INTO agents(name,token_hash) VALUES(?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key)).Scan(&id)
+	if err == sql.ErrNoRows {
+		fail(w, 409, "Bu ad daha önce kullanılmış.")
+		return
+	}
+	if !failed(w, err) {
+		respond(w, object{"id": id, "token": key})
+	}
+}
+
+func (s *Server) rotate(w http.ResponseWriter, r *http.Request) {
+	id := number(r.PathValue("id"))
+	key := secret()
+	err := s.db.QueryRowContext(r.Context(), "UPDATE agents SET token_hash=?,last_seen=0 WHERE id=? RETURNING id", digest(key), id).Scan(&id)
+	if !failed(w, err) {
+		respond(w, object{"id": id, "token": key})
+	}
+}
+
+func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
+	id := s.agentID(w, r)
+	if id == 0 {
+		return
+	}
+	var req model.Inventory
+	if !parse(w, r, &req) {
+		return
+	}
+	if len(req.Sources) > 10000 || len(req.Host) > 255 || req.Host == "" || len(req.IP) > 64 || len(req.Issue) > 2048 {
+		fail(w, 400, "Geçersiz makine bilgisi.")
+		return
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec("UPDATE agents SET host=?,ip=?,last_seen=?,issue=? WHERE id=?", req.Host, req.IP, now(), req.Issue, id)
+	if failed(w, err) {
+		return
+	}
+	// A missing source remains addressable for historical queries and retains its selection.
+	_, err = tx.Exec("UPDATE sources SET present=0 WHERE agent_id=?", id)
+	if failed(w, err) {
+		return
+	}
+	stmt, err := tx.Prepare(`INSERT INTO sources(agent_id,kind,key,name,detail,state,issue) VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(agent_id,kind,key) DO UPDATE SET present=1,name=excluded.name, detail=excluded.detail,
+        state=excluded.state, issue=CASE WHEN tracked=1 THEN excluded.issue ELSE '' END`)
+	if failed(w, err) {
+		return
+	}
+	defer stmt.Close()
+	for _, src := range req.Sources {
+		issue := req.Errors[src.Kind+":"+src.Key]
+		if (src.Kind != "service" && src.Kind != "docker") || src.Key == "" || len(src.Key) > 512 || src.Name == "" || len(src.Name) > 512 || len(src.Detail) > 1024 || len(src.State) > 50 || len(issue) > 2048 {
+			fail(w, 400, "Geçersiz kaynak bilgisi.")
+			return
+		}
+		_, err = stmt.Exec(id, src.Kind, src.Key, src.Name, src.Detail, src.State, issue)
+		if failed(w, err) {
+			return
+		}
+	}
+	rows, err := tx.Query("SELECT id,kind,key,cursor FROM sources WHERE agent_id=? AND tracked=1 AND present=1 ORDER BY id", id)
+	if failed(w, err) {
+		return
+	}
+	defer rows.Close()
+	watches := []model.Watch{}
+	for rows.Next() {
+		var item model.Watch
+		if failed(w, rows.Scan(&item.ID, &item.Kind, &item.Key, &item.From)) {
+			return
+		}
+		watches = append(watches, item)
+	}
+	if failed(w, rows.Err()) || failed(w, tx.Commit()) {
+		return
+	}
+	respond(w, watches)
+}
+
+func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Tracked *bool   `json:"tracked"`
+		Rule    *string `json:"rule"`
+	}
+	if !parse(w, r, &req) {
+		return
+	}
+	if (req.Tracked == nil) == (req.Rule == nil) {
+		fail(w, 400, "Tek bir ayar gönderin.")
+		return
+	}
+	id := number(r.PathValue("id"))
+	var err error
+	if req.Rule != nil {
+		rule := strings.TrimSpace(*req.Rule)
+		if len(rule) > 200 {
+			fail(w, 400, "Kural en fazla 200 bayt olabilir.")
+			return
+		}
+		err = s.db.QueryRowContext(r.Context(), "UPDATE sources SET rule=? WHERE id=? RETURNING id", rule, id).Scan(&id)
+	} else {
+		t := time.Now().UnixMilli()
+		err = s.db.QueryRowContext(r.Context(), `UPDATE sources SET tracked=?,
+        since=CASE WHEN tracked=0 AND ? THEN ? ELSE since END,
+        cursor=CASE WHEN tracked=0 AND ? THEN ? ELSE cursor END,
+        issue=CASE WHEN ? THEN issue ELSE '' END
+        WHERE id=? AND (present=1 OR NOT ?) RETURNING id`, *req.Tracked, *req.Tracked, t, *req.Tracked, t, *req.Tracked, id, *req.Tracked).Scan(&id)
+	}
+	if !failed(w, err) {
+		respond(w, object{"ok": true})
+	}
+}
+
+func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
+        (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL)
+        FROM sources s WHERE agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, number(r.PathValue("id")))
+	if failed(w, err) {
+		return
+	}
+	defer rows.Close()
+	result := []object{}
+	for rows.Next() {
+		var id, since, cursor, alarms int64
+		var kind, key, name, detail, state, issue, rule string
+		var present, tracked bool
+		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &alarms)) {
+			return
+		}
+		result = append(result, object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "alarms": alarms})
+	}
+	if !failed(w, rows.Err()) {
+		respond(w, result)
+	}
+}

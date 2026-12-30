@@ -1,0 +1,99 @@
+"""Smoke-test a built Linux package using a disposable local TLS identity."""
+import contextlib
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import sqlite3
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+
+def check(binary_dir, root):
+    cert = root / "local.pem"
+    key = root / "key.pem"
+    db = root / "central.db"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+         "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost",
+         "-addext", "subjectAltName=IP:127.0.0.1"],
+        check=True, stderr=subprocess.PIPE,
+    )
+    password = secrets.token_urlsafe(32)
+    client = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(cert))),
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+    )
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        addr = "127.0.0.1:" + str(listener.getsockname()[1])
+    base = "https://" + addr
+
+    def request(path, data=None):
+        payload = json.dumps(data).encode() if data is not None else None
+        req = urllib.request.Request(base + path, data=payload,
+                                     headers={"Content-Type": "application/json"})
+        with client.open(req, timeout=5) as result:
+            return json.load(result)
+
+    @contextlib.contextmanager
+    def running():
+        server = subprocess.Popen(
+            [binary_dir / "logscope-server", "-addr", addr, "-tls-cert", cert,
+             "-tls-key", key, "-db", db], cwd=root,
+            env=dict(os.environ, LOGSCOPE_PASSWORD=password),
+        )
+        try:
+            for _ in range(50):
+                if server.poll() is not None:
+                    raise RuntimeError("Server stopped unexpectedly")
+                try:
+                    if request("/healthz")["ok"]:
+                        break
+                except urllib.error.URLError:
+                    time.sleep(0.1)
+            else:
+                raise TimeoutError("Local server did not respond")
+            try:
+                request("/api/v1/overview")
+            except urllib.error.HTTPError as error:
+                assert error.code == 401
+            else:
+                raise AssertionError("Anonymous or stale cookie accepted")
+            request("/api/v1/login", {"password": password})
+            yield
+        finally:
+            server.terminate()
+            server.wait(timeout=8)
+
+    with running():
+        agent = request("/api/v1/agents", {"name": "tls-pilot"})
+        subprocess.run(
+            [binary_dir / "logscope-agent", "-once", "-user", "-no-docker",
+             "-server", base], check=True, timeout=35,
+            env=dict(os.environ, LOGSCOPE_TOKEN=agent["token"], SSL_CERT_FILE=str(cert)),
+        )
+        actual = request("/api/v1/overview")["agents"][0]
+        assert actual["online"] and actual["services"] > 0 and actual["dockers"] == 0
+        assert actual["tracked"] == 0 and not actual["issue"]
+    with running():
+        assert request("/api/v1/overview")["agents"][0]["id"] == agent["id"]
+        with contextlib.closing(sqlite3.connect(db)) as original:
+            with contextlib.closing(sqlite3.connect(root / "backup.db")) as copy:
+                original.backup(copy)
+                assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                assert copy.execute("SELECT name FROM agents").fetchone()[0] == "tls-pilot"
+    print("HTTPS, agent registration, session expiry, restart and SQLite backup OK")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="logscope-test-") as tmp:
+        check(Path(sys.argv[1] if len(sys.argv) > 1 else "bin").resolve(), Path(tmp))
