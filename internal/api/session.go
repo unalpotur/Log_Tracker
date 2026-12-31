@@ -67,7 +67,7 @@ func (u identity) allows(pattern string) bool {
 		"GET /api/v1/agents/{id}/sources", "GET /api/v1/agents/{id}/metrics", "GET /api/v1/sources/{id}/replacements":
 		return u.Role == "operator" || u.Role == "viewer"
 	case "PATCH /api/v1/sources/{id}", "POST /api/v1/rules/preview",
-		"POST /api/v1/logs/{id}/analyze", "POST /api/v1/alarms/{id}/analyze", "POST /api/v1/alarms/{id}/resolve":
+		"POST /api/v1/logs/{id}/analyze", "POST /api/v1/alarms/{id}/analyze", "POST /api/v1/alarms/{id}/resolve", "POST /api/v1/alarms/resolve":
 		return u.Role == "operator"
 	}
 	return false

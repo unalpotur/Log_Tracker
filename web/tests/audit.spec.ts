@@ -55,7 +55,9 @@ test('Yönetici işlem geçmişini süzer, ayrıntıya klavyeyle erişir ve eski
   await expect(rows.first()).toContainText('Reddedildi')
   await expect(page.locator('main')).not.toContainText(password)
   const scan = async () => {
-    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze()
     expect(result.violations.map((v) => v.id)).toEqual([])
   }
   await scan()

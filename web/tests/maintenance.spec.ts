@@ -87,7 +87,9 @@ test('SSH kimliği, kaldırma onayı ve arşivdeki ajanın işlem geçmişi', as
       expect(await d.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBeTruthy()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
       if (width === 375) {
-        const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+        const axe = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze()
         expect(axe.violations.map((v) => v.id)).toEqual([])
       }
     }

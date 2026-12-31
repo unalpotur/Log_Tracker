@@ -129,6 +129,12 @@ func TestGroupIsolationAndRoles(t *testing.T) {
 		}
 	}
 	viewer.call("PATCH", "sources/1", object{"tracked": true}, "", 403, nil)
+	viewer.call("POST", "alarms/resolve", object{"ids": []int{1}}, "", 403, nil)
+	operator.call("POST", "alarms/resolve", object{"ids": []int{1, 3}}, "", 409, nil)
+	operator.call("POST", "alarms/resolve", object{"ids": []int{1, 2}}, "", 409, nil)
+	if f.n("SELECT count(*) FROM alarms WHERE resolved IS NOT NULL") != 0 {
+		t.Fatal("mixed bulk selection changed alarms")
+	}
 	for _, path := range []string{"rules/preview", "alarms/1/resolve", "alarms/1/analyze", "logs/1/analyze"} {
 		viewer.call("POST", path, object{}, "", 403, nil)
 	}

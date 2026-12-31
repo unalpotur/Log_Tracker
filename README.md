@@ -265,7 +265,7 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 | Makine yükünü inceleme | **Ajanlar → Sistem ölçümleri** ile karşılaştırın. Makineyi açıp **CPU**, **RAM**, **Disk** veya **GPU** seçin. |
 | Docker takibini ayarlama | **Ajanlar → makine → Docker** bölümünde konteyner adına tıklayın. Takip biçimini ve kimlik değişikliklerini görebilirsiniz. |
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
-| Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
+| Arşivde arama | **Log arşivi** son 24 saati açar. **Dönem → Tarih seç** ile yerel tarih ve saatleri girin. Başlangıç dahil, bitiş hariçtir. Seçimler sayfa adresinde saklanır. Arama metnindeki özel bilgileri bağlantı paylaşmadan önce temizleyin. Satıra dokunarak tam mesajı açın. |
 | Saklama ve maskeleme | **Log arşivi → Veri koruma** ekranından temizliği önizleyin ve yeni loglarda hangi değerlerin gizleneceğini seçin. |
 | Canlı izleme | **Canlı loglar** ekranını açın veya takip edilen servis ya da konteynerin satırından **Canlı izle** simgesini seçin. |
 | Kural ekleme | Kaynağın **Alarm kuralı** simgesinden **Genel** bölümünü açın. Örneğin `connection refused` yazın. Birden fazla koşul ve istisna için **Koşullar** bölümünü kullanın. |
@@ -411,6 +411,10 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 **Devam satırlarını birleştir** seçeneği yeni ajanda, aynı okuma aralığında en fazla iki saniye arayla gelen girintili satırları ve hata izlerini birleştirir. Bir grup en fazla 128 satır ve 512 KiB olur. Kubernetes olayları, farklı konteynerler ve yeniden başlayan konteynerin önceki akışı ayrı kalır. İki seçenek de başlangıçta kapalıdır.
 
 Kaynağın bildirdiği seviye önceliklidir. Merkez JSON (`levelname`, `log.level` ve sayısal Pino seviyeleri dahil), logfmt, klog ve satır başındaki seviye etiketlerini tanır. Açık seviye yoksa HTTP erişim kayıtları ve Türkçe dahil hata ifadeleri değerlendirilir. Arama, metin kuralları ve yerel analiz `I İ ı i` harflerini eşdeğer kabul eder.
+
+### Alarmları inceleme ve çözme
+
+Liste en son tekrarlanan alarmı üstte gösterir. Seviye, durum, tür, ajan, kaynak ve metinle süzebilirsiniz. **Alarm seç** ile birden fazla açık log alarmını işaretleyip **Seçilenleri çöz** düğmesine basın. Onaydan önce sayıyı kontrol edin. Kullanıcı yetkisi veya seçimdeki bir alarmın durumu değişirse hiçbir alarm çözülmez. Her çözüm ayrı denetim kaydı oluşturur. Sağlık alarmları iyileşme ölçümünü bekler.
 
 ### Koşul grupları ve istisnalar
 

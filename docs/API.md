@@ -116,16 +116,17 @@ Günlükte oturum açma ve kapatma, parola değişiklikleri, yetki retleri ve pa
 | `GET /logs` | `agent`, `source`, `level`, `events`, `q`, `from`, `to`, `before`, `id` filtreleri. Pozitif `id` tek bir tam kaydı seçer. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
 | `GET /logs/stream` | Canlı loglar için `text/event-stream`. Ajan, kaynak, seviye, mesaj ve yeniden bağlantı konumu desteklenir. |
 | `POST /logs/{id}/analyze` | `{}` ile tek bir arşiv kaydının olası nedenini ve kontrol listesini getirir. |
-| `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
+| `GET /alarms` | `agent`, `source`, `level`, `state`, `category`, `id`, `q`, `before`, `beforeLast` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
 | `POST /alarms/{id}/analyze` | `{}` ile açık veya kapanmış log ya da sağlık alarmını inceler. |
 | `GET /analysis/settings` | Yerel modeller, kayıtlı tercih ve merkezdeki gerçek aygıt ile bellek durumu. |
 | `PUT /analysis/settings` | Yönetici oturumunda çalışma modu ve model tercihini kaydeder. |
 | `POST /analysis/test` | `{}` ile sabit örnek üzerinde kayıtlı ayarı dener. Arşiv kullanılmaz. |
+| `POST /alarms/resolve` | Yönetici ve operatör, `{"ids":[12,15]}` ile 1–100 açık log alarmını tek işlemde çözer. Geçersiz liste 400, kapsam dışı veya kapanmış alarm 409 döner. |
 | `POST /alarms/{id}/resolve` | Açık log alarmını çözüldü olarak işaretler. Açık sağlık alarmının elle kapatılması `409` döndürür. |
 
-`agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
+`agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. Arama Türkçe harf büyüklüğünü yok sayar ve `i İ ı I` harflerini eşdeğer kabul eder.
 
-Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır döndürür. `{"rows":[...],"more":true}` alırsanız son satırın `id` değerini `before` parametresine geçin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
+Log ve alarm listeleri en çok 100 satır döndürür. `more=true` ise sonraki sayfa için son satırın `id` değerini `before` ile gönderin. Loglar arşive ekleme sırasıyla, alarmlar son tespit zamanı ve kimlik azalan sırada listelenir. Alarmlarda aynı satırın `last` değerini de `beforeLast` olarak verin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
 
 ## Hata analizi
 

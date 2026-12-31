@@ -91,7 +91,7 @@ test('Duyarlı düzen, azaltılmış hareket ve erişilebilirlik', async ({ page
       expect.soft(dimensions[0], path + ' at ' + width).toBeLessThanOrEqual(dimensions[1])
       if (width === 375 || width === 1440) {
         const results = await new AxeBuilder({ page })
-          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
           .analyze()
         expect
           .soft(

@@ -68,7 +68,9 @@ test('SSH kurulumu, makine kimliği ve ilk envanter', async ({ page, baseURL }) 
       await page.setViewportSize({ width, height: 760 })
       expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBeTruthy()
       if (width === 375) {
-        const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+        const axe = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze()
         expect(axe.violations.map((v) => v.id)).toEqual([])
       }
     }

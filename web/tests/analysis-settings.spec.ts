@@ -93,8 +93,9 @@ test('Çalışma modu, yerel model, bellek ve CPU geçiş nedeni klavyeyle izlen
     await page.setViewportSize({ width, height: 760 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   }
-  const issues = (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
-    .violations
+  const issues = (
+    await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  ).violations
   expect(issues.map((v) => v.id)).toEqual([])
   await page.getByRole('radio', { name: 'CPU' }).press('Space')
   await page.getByRole('button', { name: 'Geri al' }).click()

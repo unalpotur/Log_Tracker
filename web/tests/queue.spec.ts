@@ -48,7 +48,9 @@ test('Yerel log kuyruğu, kapasite uyarısı ve eski ajan desteği', async ({ pa
       ),
     ).toBeTruthy()
   }
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  const result = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
   expect(result.violations.map((v) => v.id)).toEqual([])
   await sync({ ...report, full: false })
   await page.reload()

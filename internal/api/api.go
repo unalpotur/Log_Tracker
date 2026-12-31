@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ import (
 var schema string
 
 type Server struct {
+	readers             *sql.DB
 	db                  *sql.DB
 	analyzer            *analysis.Analyzer
 	password            [32]byte
@@ -99,9 +101,44 @@ func Open(path, password string, demo bool) (*Server, error) {
 			return nil, err
 		}
 	}
+	if err = s.openReaders(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
 }
-func (s *Server) Close() error { return s.db.Close() }
+
+// A private in-memory database can only be read from its original connection.
+// Disk-backed installations use WAL snapshots without occupying the writer.
+func (s *Server) openReaders() error {
+	var file string
+	if err := s.db.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&file); err != nil {
+		return err
+	}
+	s.readers = s.db
+	if file == "" {
+		return nil
+	}
+	uri := url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro&_pragma=query_only(1)"}
+	pool, err := sql.Open("sqlite", sqliteDSN(uri.String()))
+	if err != nil {
+		return err
+	}
+	pool.SetMaxOpenConns(4)
+	pool.SetMaxIdleConns(4)
+	if err = pool.Ping(); err != nil {
+		pool.Close()
+		return err
+	}
+	s.readers = pool
+	return nil
+}
+func (s *Server) Close() error {
+	if s.readers != nil && s.readers != s.db {
+		return errors.Join(s.readers.Close(), s.db.Close())
+	}
+	return s.db.Close()
+}
 func secret() string {
 	b := make([]byte, 32)
 	rand.Read(b)
@@ -216,13 +253,14 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"POST /api/v1/analysis/test":             s.testAnalysis,
 		"POST /api/v1/logs/{id}/analyze":         s.analyzeLog,
 		"POST /api/v1/alarms/{id}/analyze":       s.analyzeAlarm,
+		"POST /api/v1/alarms/resolve":            s.resolveMany,
 		"POST /api/v1/alarms/{id}/resolve":       s.resolve,
 	} {
 		mux.HandleFunc(pattern, s.panelHandler(pattern, fn))
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Bilinmeyen API adresi.") })
 	if ui != nil {
-		mux.Handle("/", http.FileServerFS(ui))
+		mux.Handle("/", staticHandler(ui))
 	}
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -23,7 +23,7 @@ test('Çevrimdışı ajanı bul, sağlık alarmını klavyeyle incele ve makiney
     expect(await dialog.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
   }
   const violations = (
-    await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+    await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   ).violations
   expect(violations.map((v) => v.id)).toEqual([])
   await page.keyboard.press('Escape')

@@ -231,7 +231,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             <button
               className="icon account-switch"
               title={data.user.username + ' · ' + roles[data.user.role]}
-              aria-label="Hesabım"
+              aria-label={data.user.username + ' · ' + roles[data.user.role] + ' · Hesabım'}
               onClick={() => open('account')}
             >
               <CircleUserRound />

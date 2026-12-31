@@ -369,7 +369,14 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
                       report('')
                       route(item)
                     }}
-                    aria-label={name + ' yönlendirme'}
+                    aria-label={
+                      (item.routing.mode === 'filtered'
+                        ? item.routing.rules.length + ' kural'
+                        : 'Yönlendirme') +
+                      ' · ' +
+                      name +
+                      ' yönlendirme'
+                    }
                   >
                     <ListFilter />
                     {item.routing.mode === 'filtered'
@@ -382,7 +389,7 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
                     className="link"
                     disabled={!!busy}
                     onClick={() => test(kind)}
-                    aria-label={name + ' test gönder'}
+                    aria-label={'Test gönder · ' + name}
                   >
                     <Send />
                     Test gönder
@@ -397,7 +404,7 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
                     report('')
                     edit(item)
                   }}
-                  aria-label={name + ' ayarları'}
+                  aria-label={(item?.configured ? 'Düzenle' : 'Bağla') + ' · ' + name + ' ayarları'}
                 >
                   {item?.configured ? 'Düzenle' : 'Bağla'}
                 </button>

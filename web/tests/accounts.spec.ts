@@ -83,7 +83,7 @@ test('Müşteri grubuna göre izleyici ve operatör erişimi, parola değişimi 
   const scan = async () =>
     expect(
       (
-        await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+        await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
       ).violations.map((v) => v.id),
     ).toEqual([])
   await scan()

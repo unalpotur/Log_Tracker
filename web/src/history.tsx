@@ -1,5 +1,5 @@
 import { KubeOrigin } from './Kubernetes'
-import { useContext, useState } from 'react'
+import { useContext, useState, useEffect } from 'react'
 import {
   ArrowRight,
   Check,
@@ -15,8 +15,6 @@ import {
   RoleContext,
   api,
   useQuery,
-  sinceDate,
-  nextDay,
   when,
   clock,
   message,
@@ -261,6 +259,27 @@ type HistoryProps = {
   live?: { paused: boolean; toggle: () => void }
 }
 
+function localDate(raw: string | null) {
+  const date = new Date(Number(raw))
+  if (!raw || !Number.isFinite(date.getTime()) || date.getTime() < 1) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+function highlight(text: string, term: string) {
+  const q = term.trim()
+  if (!q) return text
+  const fold = (s: string) => s.replace(/[ıİ]/g, 'i').toLowerCase()
+  const i = fold(text).indexOf(fold(q))
+  if (i < 0) return text
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark>{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  )
+}
+
 export function History({ title, data, query, alarms, live }: HistoryProps) {
   const { reload } = useContext(Clock)
   const params = new URLSearchParams(query)
@@ -269,16 +288,31 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
     alarms && agentCategory(params.get('category') || '') ? '' : params.get('source') || '',
   )
   const [level, choose] = useState(alarms ? params.get('state') || 'open' : params.get('level') || '')
+  const [severity, setSeverity] = useState(alarms ? params.get('level') || '' : '')
   const [events, setEvents] = useState(!alarms && params.get('events') === '1')
   const [category, chooseCategory] = useState(params.get('category') || '')
   const at = Number(params.get('at'))
-  const [range, period] = useState(at ? 'around' : params.get('hours') || '')
-  const [from, start] = useState('')
-  const [to, end] = useState('')
+  const [range, period] = useState(
+    at
+      ? 'around'
+      : params.has('from') || params.has('to')
+        ? 'date'
+        : params.get('hours') === 'all'
+          ? ''
+          : (params.get('hours') ?? '24'),
+  )
+  const [from, start] = useState(localDate(params.get('from')))
+  const [to, end] = useState(localDate(params.get('to')))
   const [q, set] = useState(params.get('q') || '')
   const [paused, pause] = useState(false)
   const term = useDebounce(q)
-  const [stack, save] = useState<number[]>([])
+  const [stack, save] = useState<{ id: number; last?: number }[]>([])
+  const [picking, pick] = useState(false)
+  const [checklist, check] = useState<number[]>([])
+  const [confirm, ask] = useState(false)
+  const [busy, wait] = useState(false)
+  const [bulkError, fail] = useState('')
+  const [done, report] = useState('')
   const [selected, show] = useState<Log | Alarm>()
   const [anchor, freeze] = useState(data.end)
   const { data: sources, error: sourceErr } = useQuery<Source[]>(
@@ -298,28 +332,76 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
   else destination.delete('q')
   const switchView = (live ? '#logs' : '#live') + (destination.size ? '?' + destination : '')
   if (alarms && category) filter.set('category', category)
-  const isCustom = !live && range === 'date'
-  const invalid = isCustom && !!from && !!to && from > to
+  if (alarms && severity) filter.set('level', severity)
+  const isCustom = !live && !alarms && range === 'date'
+  const leftDate = from ? new Date(from).getTime() : 0
+  const rightDate = to ? new Date(to).getTime() : 0
+  const invalid = isCustom && !!from && !!to && leftDate >= rightDate
+  const urlParams = new URLSearchParams(filter)
+  for (const [k, v] of [...urlParams]) if (!v || (k === 'state' && v === 'open')) urlParams.delete(k)
+  if (!alarms && !live) {
+    if (range === 'around') urlParams.set('at', String(at))
+    else if (isCustom) {
+      urlParams.set('hours', 'date')
+      if (leftDate) urlParams.set('from', String(leftDate))
+      if (rightDate) urlParams.set('to', String(rightDate))
+    } else if (range !== '24') urlParams.set('hours', range || 'all')
+  }
+  const route = alarms ? '#alarms' : live ? '#live' : '#logs'
+  const address = route + (urlParams.size ? '?' + urlParams : '')
+  useEffect(() => {
+    if (location.hash.split('?')[0] === route && location.hash !== address)
+      history.replaceState(history.state, '', address)
+  }, [route, address])
   if (!alarms && !live) {
     const left =
       range === 'around'
         ? at - 300000
         : isCustom
-          ? sinceDate(from)
+          ? leftDate
           : Number(range)
             ? (stack.length ? anchor : data.end) - Number(range) * 3600000
             : 0
-    const right = range === 'around' ? at + 300001 : isCustom ? nextDay(to) : 0
+    const right = range === 'around' ? at + 300001 : isCustom ? rightDate : 0
     if (left) filter.set('from', String(left))
     if (right) filter.set('to', String(right))
   }
-  if (stack.length) filter.set('before', String(stack[stack.length - 1]))
-  const results = useQuery<Page<Log | Alarm>>(
-    live || invalid ? '' : (alarms ? 'alarms?' : 'logs?') + filter,
-    !stack.length,
-  )
+  const cursor = stack.at(-1)
+  if (cursor) {
+    filter.set('before', String(cursor.id))
+    if (cursor.last) filter.set('beforeLast', String(cursor.last))
+  }
+  const path = live || invalid ? '' : (alarms ? 'alarms?' : 'logs?') + filter
+  const results = useQuery<Page<Log | Alarm>>(path, !stack.length, path && !cursor ? address : path)
   const rows = results.data?.rows
-  const reset = () => save([])
+  const eligible =
+    rows
+      ?.filter((row) => 'last' in row && !row.resolved && row.category === 'log')
+      .map((row) => row.id) ?? []
+  const reset = () => {
+    save([])
+    check([])
+    report('')
+    fail('')
+    pick(false)
+  }
+  async function resolveSelected() {
+    if (busy) return
+    wait(true)
+    fail('')
+    try {
+      const result = await api<{ resolved: number }>('alarms/resolve', 'POST', { ids: checklist })
+      reset()
+      ask(false)
+      report(num(result.resolved) + ' alarm çözüldü.')
+      reload()
+    } catch (e) {
+      fail(message(e))
+      reload()
+    } finally {
+      wait(false)
+    }
+  }
   return (
     <>
       {!alarms && (
@@ -416,6 +498,21 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               <option value="log">Log alarmları</option>
             </Filter>
           )}
+          {alarms && (
+            <Filter
+              name="Alarm seviyesi"
+              value={severity}
+              onChange={(s) => {
+                setSeverity(s)
+                reset()
+              }}
+            >
+              <option value="">Tüm seviyeler</option>
+              <option value="critical">Kritik</option>
+              <option value="error">Hata</option>
+              <option value="custom">Özel</option>
+            </Filter>
+          )}
           {alarms ? (
             <Filter
               name="Alarm durumu"
@@ -468,7 +565,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
                   <label>
                     Başlangıç
                     <input
-                      type="date"
+                      type="datetime-local"
                       value={from}
                       onChange={(e) => {
                         start(e.target.value)
@@ -479,7 +576,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
                   <label>
                     Bitiş
                     <input
-                      type="date"
+                      type="datetime-local"
                       value={to}
                       onChange={(e) => {
                         end(e.target.value)
@@ -492,8 +589,69 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
             </>
           )}
         </div>
+        {alarms &&
+          data.user.role !== 'viewer' &&
+          level !== 'closed' &&
+          (eligible.length > 0 || picking) && (
+            <div className="bulk-actions inline wrap">
+              <button
+                className="link"
+                aria-pressed={picking}
+                onClick={() => {
+                  pick(!picking)
+                  check([])
+                  report('')
+                }}
+              >
+                {picking ? 'Seçimi iptal et' : 'Alarm seç'}
+              </button>
+              {picking && (
+                <>
+                  <button className="link" onClick={() => check(eligible)}>
+                    Sayfadaki açık log alarmlarını seç
+                  </button>
+                  <button
+                    className="primary"
+                    disabled={!checklist.length}
+                    onClick={() => {
+                      fail('')
+                      ask(true)
+                    }}
+                  >
+                    Seçilenleri çöz ({checklist.length})
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        {done && (
+          <p className="notice" role="status">
+            {done}
+          </p>
+        )}
+        {confirm && (
+          <Modal
+            title="Seçilen alarmları çöz"
+            close={() => {
+              if (!busy) ask(false)
+            }}
+          >
+            <p>
+              {checklist.length} açık log alarmı çözüldü olarak işaretlenecek. Geçmiş kayıtlar korunur.
+            </p>
+            <ErrorNote text={bulkError} />
+            <div className="inline wrap">
+              <button className="secondary" disabled={busy} onClick={() => ask(false)}>
+                Vazgeç
+              </button>
+              <button className="primary" disabled={busy} onClick={resolveSelected}>
+                Çözümü onayla
+              </button>
+            </div>
+          </Modal>
+        )}
         <ErrorNote
-          text={invalid ? 'Başlangıç tarihi bitişten sonra olamaz.' : results.error || sourceErr}
+          text={invalid ? 'Başlangıç zamanı bitişten önce olmalı.' : results.error || sourceErr}
           retry={invalid ? undefined : reload}
         />
         {live ? (
@@ -523,59 +681,77 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               const alarm = 'last' in row
               const health = alarm && row.category !== 'log'
               const timestamp = alarm ? row.last : row.time
+              const choice = picking && eligible.includes(row.id)
               return (
-                <button
-                  key={row.id}
-                  className={'history-row data-row ' + (alarms ? 'alarm-grid' : '')}
-                  onClick={() => show(row)}
-                >
-                  <span title={when(timestamp)} className="time">
-                    {clock(timestamp, true)}
-                    <small>{new Date(timestamp).toLocaleDateString('tr-TR')}</small>
-                  </span>
-                  <Level value={row.level} />
-                  <span className="cut">
-                    <b>{row.agent}</b>
-                    <small>{alarmSource(row)}</small>
-                  </span>
-                  {health ? (
-                    <span className="health-message">
-                      <HeartPulse size={17} aria-hidden="true" />
-                      <span>
-                        <span className="sr-only">Sağlık alarmı · </span>
-                        {row.message}
+                <div key={row.id} className={picking ? 'history-choice' : ''}>
+                  {choice && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label={'Alarm ' + row.id + ' seç · ' + row.message.slice(0, 64)}
+                        checked={checklist.includes(row.id)}
+                        onChange={(e) =>
+                          check(
+                            e.target.checked
+                              ? [...checklist, row.id]
+                              : checklist.filter((id) => id !== row.id),
+                          )
+                        }
+                      />
+                    </label>
+                  )}
+                  <button
+                    className={'history-row data-row ' + (alarms ? 'alarm-grid' : '')}
+                    onClick={() => show(row)}
+                  >
+                    <span title={when(timestamp)} className="time">
+                      {clock(timestamp, true)}
+                      <small>{new Date(timestamp).toLocaleDateString('tr-TR')}</small>
+                    </span>
+                    <Level value={row.level} />
+                    <span className="cut">
+                      <b>{row.agent}</b>
+                      <small>{alarmSource(row)}</small>
+                    </span>
+                    {health ? (
+                      <span className="health-message">
+                        <HeartPulse size={17} aria-hidden="true" />
+                        <span>
+                          <span className="sr-only">Sağlık alarmı · </span>
+                          {highlight(row.message, term)}
+                        </span>
                       </span>
-                    </span>
-                  ) : (
-                    <span className="log-text">
-                      {!alarm && <KubeOrigin row={row} />}
-                      {row.message}
-                    </span>
-                  )}
-                  {alarm && (
-                    <span className="repeats">
-                      {!!row.pauseUntil && (
-                        <small className="window-label" title={when(row.pauseUntil)}>
-                          Bakımda
-                        </small>
-                      )}
-                      {health ? (
-                        <>
-                          <span className={row.resolution === 'recovered' ? 'accent' : ''}>
-                            {row.resolution === 'monitoring_stopped' ? 'Kapandı' : healthState(row)}
-                          </span>
-                          <small>{duration((row.resolved ?? data.end) - row.first)}</small>
-                        </>
-                      ) : (
-                        <>
-                          {row.resolved ? 'Çözüldü' : 'Açık'}
-                          <small>{num(row.count)}×</small>
-                        </>
-                      )}
-                    </span>
-                  )}
-                  <ChevronRight size={15} />
-                </button>
+                    ) : (
+                      <span className="log-text">
+                        {!alarm && <KubeOrigin row={row} />}
+                        {highlight(row.message, term)}
+                      </span>
+                    )}
+                    {alarm && (
+                      <span className="repeats">
+                        {!!row.pauseUntil && (
+                          <small className="window-label" title={when(row.pauseUntil)}>
+                            Bakımda
+                          </small>
+                        )}
+                        {health ? (
+                          <>
+                            <span className={row.resolution === 'recovered' ? 'accent' : ''}>
+                              {row.resolution === 'monitoring_stopped' ? 'Kapandı' : healthState(row)}
+                            </span>
+                            <small>{duration((row.resolved ?? data.end) - row.first)}</small>
+                          </>
+                        ) : (
+                          <>
+                            {row.resolved ? 'Çözüldü' : 'Açık'}
+                            <small>{num(row.count)}×</small>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
               )
             })}
           </>
@@ -597,6 +773,8 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               className="link"
               disabled={!stack.length}
               onClick={() => {
+                check([])
+                pick(false)
                 save(stack.slice(0, -1))
                 window.scrollTo(0, 0)
               }}
@@ -611,7 +789,10 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               onClick={() => {
                 if (rows?.length) {
                   if (!stack.length) freeze(data.end)
-                  save([...stack, rows[rows.length - 1].id])
+                  const tail = rows[rows.length - 1]
+                  check([])
+                  pick(false)
+                  save([...stack, { id: tail.id, last: 'last' in tail ? tail.last : undefined }])
                   window.scrollTo(0, 0)
                 }
               }}

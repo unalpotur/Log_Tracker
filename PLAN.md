@@ -38,7 +38,7 @@
 | 21. Merkez ve veri koruma | Uygulandı | Eski merkezlerde maskeleme tercihlerini inceleme |
 | 22. Log toplama ve disk sağlığı | Uygulandı | Uzun satır, kuyruk, saat farkı, disk alarmı ve temizlik |
 | 23. Alarm kalitesi | Uygulandı | Gruplama, seviye ve Türkçe eşleşme |
-| 24. Panel ve sorgular | Planlandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
+| 24. Panel ve sorgular | Uygulandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
 | 25. Bildirim teslimi | Planlandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
 | 26. Oturum ve sunucu güvenliği | Planlandı | İki adımlı giriş, TLS ve systemd |
 | 27. Veri ömrü ve bakım | Planlandı | Saklama, yedekleme ve SSH anahtarı |
@@ -299,5 +299,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Seviye bildirimlerini öncele. Türkçe metin araması, kurallar ve yerel analizde aynı harf dönüşümünü kullan.
 - Değişken değerleri gruplamayı, hata izlerini birleştirmeyi ve mesajdan çıkarılan kritik kayıtları istisnalarla yönetmeyi kaynak başına seçilebilir yap.
 - 500 farklı sipariş numarasını tek alarm ve tek açılış bildirimiyle işle. Arşivde tüm kayıtları koru.
+
+## Faz 24 — Panel ve sorgular
+
+- Diskli merkezde güncel arşivi ayrı salt okunur havuzdan sorgula. Yenilemelerde süren aramayı koru.
+- Filtreleri sayfa adresine yaz. Saat aralığı, eşleşme vurgusu, son tespite göre sıralama, alarm seviyesi ve toplu çözüm sun.
+- Erişilebilir adları ve alan kenarlıklarını düzelt. Sürümlü panel dosyalarını önbelleğe al ve sıkıştır.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

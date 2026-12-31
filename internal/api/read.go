@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
-	"logscope/internal/logtext"
-	"modernc.org/sqlite"
 	"net/http"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"logscope/internal/logtext"
+	"modernc.org/sqlite"
 )
 
 func init() {
@@ -24,7 +25,7 @@ const hour = int64(3600000)
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	// Use one read transaction for mutually consistent machine, alarm and chart counts.
-	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	tx, err := s.readers.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if failed(w, err) {
 		return
 	}
@@ -118,6 +119,9 @@ func filter(r *http.Request) (string, []any) {
 	clause := agentScope(r.Context(), "a.id")
 	var args []any
 	for _, f := range [][2]string{{"agent", "a.id=?"}, {"source", "s.id=?"}, {"before", "x.id<?"}, {"from", "x.time>=?"}, {"to", "x.time<?"}} {
+		if f[0] == "before" && r.URL.Path == "/api/v1/alarms" {
+			continue
+		}
 		if v := number(q.Get(f[0])); v > 0 && (!strings.HasPrefix(f[1], "x.time") || r.URL.Path == "/api/v1/logs") {
 			clause += " AND " + f[1]
 			args = append(args, v)
@@ -189,7 +193,7 @@ func (s *Server) readLogs(ctx context.Context, clause string, args []any, previe
 	if preview {
 		message = "coalesce(substr(cast(x.message AS blob),1," + strconv.Itoa(previewBytes+1) + "),'')"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT x.id,x.time,x.level,`+message+`,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,''),coalesce((SELECT origin FROM kube_records WHERE log_id=x.id),'')
+	rows, err := s.readers.QueryContext(ctx, `SELECT x.id,x.time,x.level,`+message+`,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,''),coalesce((SELECT origin FROM kube_records WHERE log_id=x.id),'')
  FROM logs x JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id
  LEFT JOIN log_exclusions e ON e.log_id=x.id WHERE 1=1 `+clause+" LIMIT "+strconv.Itoa(pageSize+1), args...)
 	if err != nil {
@@ -244,6 +248,30 @@ func readAlarms(tx *sql.Tx, clause string, args ...any) ([]object, error) {
 }
 func (s *Server) alarms(w http.ResponseWriter, r *http.Request) {
 	where, args := filter(r)
+	q := r.URL.Query()
+	if level := q.Get("level"); level != "" {
+		if level != "critical" && level != "error" && level != "custom" && level != "warning" {
+			fail(w, 400, "Geçersiz alarm seviyesi.")
+			return
+		}
+		where += " AND x.severity=?"
+		args = append(args, level)
+	}
+	if q.Has("before") || q.Has("beforeLast") {
+		id, last := number(q.Get("before")), number(q.Get("beforeLast"))
+		if id < 1 || q.Has("beforeLast") && last < 1 {
+			fail(w, 400, "Geçersiz alarm sayfası.")
+			return
+		}
+		if last > 0 {
+			where += " AND (x.last_seen,x.id)<(?,?)"
+			args = append(args, last, id)
+		} else {
+			// Older clients sent only the last ID. Resolve its timestamp in scope.
+			where += " AND (x.last_seen,x.id)<(SELECT b.last_seen,b.id FROM alarms b LEFT JOIN sources bs ON b.source_id=bs.id WHERE b.id=?" + agentScope(r.Context(), "coalesce(b.agent_id,bs.agent_id)") + ")"
+			args = append(args, id)
+		}
+	}
 	if id := number(r.URL.Query().Get("id")); id > 0 {
 		where += " AND x.id=?"
 		args = append(args, id)
@@ -266,12 +294,12 @@ func (s *Server) alarms(w http.ResponseWriter, r *http.Request) {
 	default:
 		where += " AND x.resolved IS NULL"
 	}
-	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	tx, err := s.readers.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if failed(w, err) {
 		return
 	}
 	defer tx.Rollback()
-	alarms, err := readAlarms(tx, where+" ORDER BY x.id DESC LIMIT 101", args...)
+	alarms, err := readAlarms(tx, where+" ORDER BY x.last_seen DESC,x.id DESC LIMIT 101", args...)
 	if !failed(w, err) && !failed(w, tx.Commit()) {
 		page(w, alarms)
 	}
@@ -297,4 +325,52 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, object{"ok": true})
+}
+
+// A mixed or stale selection fails as one unit, including audit and delivery changes.
+func (s *Server) resolveMany(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !parse(w, r, &req) {
+		return
+	}
+	if len(req.IDs) < 1 || len(req.IDs) > 100 {
+		fail(w, 400, "1–100 açık log alarmı seçin.")
+		return
+	}
+	seen := map[int64]bool{}
+	for _, id := range req.IDs {
+		if id < 1 || seen[id] {
+			fail(w, 400, "Geçersiz veya yinelenen alarm seçimi.")
+			return
+		}
+		seen[id] = true
+	}
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	for _, id := range req.IDs {
+		var target string
+		err = tx.QueryRow(`SELECT a.name||' / '||s.name FROM alarms x JOIN sources s ON s.id=x.source_id
+   JOIN agents a ON a.id=s.agent_id WHERE x.id=? AND x.category='log' AND x.resolved IS NULL`+agentScope(r.Context(), "s.agent_id"), id).Scan(&target)
+		if err == sql.ErrNoRows {
+			fail(w, 409, "Seçilen açık log alarmlarından biri artık kullanılamıyor. Listeyi yenileyin.")
+			return
+		}
+		if failed(w, err) || failed(w, closeAlarm(tx, id, "resolved")) {
+			return
+		}
+		if !s.demo {
+			_, err = changeEvent(r, id, target, "Toplu çözüm").insert(tx)
+			if failed(w, err) {
+				return
+			}
+		}
+	}
+	if !failed(w, tx.Commit()) {
+		respond(w, object{"resolved": len(req.IDs)})
+	}
 }

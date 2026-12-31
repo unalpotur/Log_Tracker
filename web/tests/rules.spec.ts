@@ -14,7 +14,7 @@ async function checkEditor(page: Page) {
     expect(await dlg.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
   }
   const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze()
   expect.soft(violations.map((v) => [v.id, v.nodes.slice(0, 2).map((n) => n.target)])).toEqual([])
 }

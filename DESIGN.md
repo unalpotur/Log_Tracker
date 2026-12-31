@@ -37,3 +37,5 @@ Operatörün ilk sorusu hangi Linux makinesinin müdahale gerektirdiğidir. Ajan
 Genel bakışta toplam log ile grafiğin Tümü sayısı aynı dilimlerden, açık alarm sayısı aynı envanter sorgusundan gelir. Ajan kalmadığında eylem alanı kurulum adımını gösterir. Yatay ölçekte saatler, yedi günlük görünümde günler kullanılır. İki çizgi üst üste bindirilmez. Geniş ekranda grafik ve son alarmlar aynı hizada biter. Dar ekranda gezinme alta taşınır.
 
 Kaynak taramasındaki iki biçim uyarısı bilinçli olarak korundu. Ham log satırları eş aralıklı yazılır, henüz bilinmeyen değerler uzun çizgiyle gösterilir. Tarayıcıda ölçülen son genel bakışta hata veya uyarı çıkmadı. Örnek ajanlar ve örnek kayıtlar yalnızca `internal/api/demo.go` içindedir. Kalıcı sunucuda kurulumdan sonra bunları temizlemek gerekmez.
+
+- Log ve alarm filtreleri adresle paylaşılabilir. Arama eşleşmesi koyu metin ve açık vurgu zeminiyle gösterilir. Toplu seçim yalnızca açık log alarmlarında görünür. Form alanlarının kenar rengi `#6b6f78` olur. Ölçüm kartlarının erişilebilir adı görünen değerleri kapsar.

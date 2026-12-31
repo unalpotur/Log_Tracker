@@ -24,7 +24,6 @@ export function DockerSource({ source, open }: { source: Source; open: () => voi
       type="button"
       className="machine docker-settings"
       onClick={open}
-      aria-label={source.name + ' takip ayarları'}
       aria-haspopup="dialog"
       title={'Takip ayarları ve değişiklik geçmişi · ' + source.key}
     >
@@ -43,6 +42,7 @@ export function DockerSource({ source, open }: { source: Source; open: () => voi
           </span>
         </small>
       </span>
+      <span className="sr-only">Takip ayarları</span>
     </button>
   )
 }

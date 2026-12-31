@@ -142,7 +142,12 @@ def check(binary_dir, root):
             "note": "pilot-private-note",
         })
     with running():
-        assert request("/api/v1/protection") == settings
+        # Live filesystem usage and WAL size change during the pilot.
+        restored = request("/api/v1/protection")
+        for current in (settings, restored):
+            usage = current.pop("storage")
+            assert 0 <= usage["available"] <= usage["total"] and usage["database"] > 0
+        assert restored == settings
         assert len(request("/api/v1/overview")["agents"]) == 2
         schedule = request("/api/v1/maintenance-windows")
         assert schedule["windows"][0]["id"] == window["id"]

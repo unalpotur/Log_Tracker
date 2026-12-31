@@ -475,7 +475,6 @@ export function SystemMetrics({
               className="readout"
               key={k}
               aria-pressed={kind === k}
-              aria-label={k + ' geçmişi, ' + percent(value) + ', ' + hints[k]}
               onClick={() => select(kind === k ? undefined : k)}
             >
               <span className="inline">
@@ -486,6 +485,7 @@ export function SystemMetrics({
               <span className="readout-hint" title={hints[k]}>
                 {hints[k]}
               </span>
+              <span className="sr-only">Ölçüm geçmişi</span>
             </button>
           )
         })}

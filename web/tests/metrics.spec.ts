@@ -7,7 +7,9 @@ async function checkWidth(page: Page) {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow, 'overflow at ' + width).toBeLessThanOrEqual(0)
     if (width === 1440 || width === 390) {
-      const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+      const report = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze()
       expect(report.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
     }
   }
@@ -95,10 +97,10 @@ test('Gerçek API ile eski ajan, çoklu GPU, erişim kaybı ve sıfır kullanım
   expect((await r.post(api + 'agent/metrics', { headers, data: sample })).ok()).toBeTruthy()
   await page.reload()
   const panel = page.getByRole('region', { name: 'Sistem ölçümleri' })
-  await expect(panel.getByRole('button', { name: /^CPU geçmişi/ })).toContainText('%0')
-  await expect(panel.getByRole('button', { name: /^RAM geçmişi/ })).toContainText('%25')
-  await expect(panel.getByRole('button', { name: /^Disk geçmişi/ })).toContainText('%95')
-  await panel.getByRole('button', { name: /^Disk geçmişi/ }).click()
+  await expect(panel.getByRole('button', { name: /^CPU .*Ölçüm geçmişi/ })).toContainText('%0')
+  await expect(panel.getByRole('button', { name: /^RAM .*Ölçüm geçmişi/ })).toContainText('%25')
+  await expect(panel.getByRole('button', { name: /^Disk .*Ölçüm geçmişi/ })).toContainText('%95')
+  await panel.getByRole('button', { name: /^Disk .*Ölçüm geçmişi/ }).click()
   await panel.getByText('Disk doluluğu alarmı · Kapalı').click()
   await panel.getByLabel('Disk alarmını etkinleştir').check()
   await panel.getByLabel('Açılış (%)').fill('80')
@@ -106,7 +108,7 @@ test('Gerçek API ile eski ajan, çoklu GPU, erişim kaybı ve sıfır kullanım
   await panel.getByLabel('Açılış (%)').fill('92')
   await panel.getByRole('button', { name: 'Disk alarmını kaydet' }).click()
   await expect(panel.getByText('Disk doluluğu alarmı · %92 ve üzeri · 10 dk')).toBeVisible()
-  const gpu = panel.getByRole('button', { name: /^GPU geçmişi/ })
+  const gpu = panel.getByRole('button', { name: /^GPU .*Ölçüm geçmişi/ })
   await expect(gpu).toContainText('%85')
   await panel.getByLabel('Ekran kartı').selectOption('0')
   await expect(gpu).toContainText('%0')
@@ -148,6 +150,6 @@ test('Grafik kayıp zaman aralığını çizgiyle birleştirmez', async ({ page 
     }),
   )
   await page.goto('/#agents/1')
-  await page.getByRole('button', { name: /^CPU geçmişi/ }).click()
+  await page.getByRole('button', { name: /^CPU .*Ölçüm geçmişi/ }).click()
   await expect(page.getByRole('slider').locator('path')).toHaveAttribute('d', /^M[^M]*L[^M]*M[^M]*L/)
 })

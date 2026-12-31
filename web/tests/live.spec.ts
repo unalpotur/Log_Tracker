@@ -140,7 +140,7 @@ test('Sabit ID seçilince aynı adlı yeni konteynerin logları eski takiple kar
   const { url, agent, send } = await createSource(page)
   await send('önceki konteyner')
   await page.goto(base + '#agents/' + agent.id)
-  const settings = page.getByRole('button', { name: 'queue takip ayarları' })
+  const settings = page.getByRole('button', { name: /^queue .*takip ayarları/i })
   await expect(settings).toContainText('Ada göre')
   await settings.press('Enter')
   const toggle = page.getByRole('switch', { name: 'Konteyner yeniden oluşturulduğunda takibe devam et' })
@@ -206,7 +206,7 @@ test('Compose değişikliği aynı canlı akışta, arşivde ve takip geçmişin
   await expect(page.locator('.history-row.data-row')).toHaveCount(2)
   await page.goto(base + '#agents/' + agent.id)
   await page.getByRole('searchbox').fill(compose.project)
-  const button = page.getByRole('button', { name: 'worker takip ayarları', exact: true })
+  const button = page.getByRole('button', { name: /^worker .*takip ayarları/i })
   await expect(button).toContainText('Compose')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   for (const width of [1440, 390, 320]) {
@@ -228,7 +228,7 @@ test('Compose değişikliği aynı canlı akışta, arşivde ve takip geçmişin
     ).toBeTruthy()
     if (width === 390) {
       const results = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
         .analyze()
       expect(results.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
     }
@@ -267,7 +267,9 @@ test('Canlı log ekranı, klavye, ekran boyutları ve erişilebilirlik', async (
     ])
     expect.soft(Math.max(...sizes), String(w)).toBeLessThanOrEqual(w)
     if (w === 1440 || w === 390) {
-      const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+      const scan = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze()
       expect.soft(scan.violations.map((v) => [v.id, v.nodes[0].target])).toEqual([])
     }
   }

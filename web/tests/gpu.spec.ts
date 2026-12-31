@@ -53,7 +53,7 @@ test('GPU sürüm farkı, ölçüm devam ederken bakım uyarısı ve doğrulanm�
   await expect(panel).toContainText('Diskteki modül 580.196.07')
   await expect(panel).toContainText('Kurulu NVML 580.196.07')
   await expect(panel).toContainText('Ölçüm yöntemi NVML')
-  await expect(panel.getByRole('button', { name: /^GPU geçmişi/ })).toContainText('%42')
+  await expect(panel.getByRole('button', { name: /^GPU .*Ölçüm geçmişi/ })).toContainText('%42')
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 850 })
     expect(
@@ -62,7 +62,9 @@ test('GPU sürüm farkı, ölçüm devam ederken bakım uyarısı ve doğrulanm�
     if (width === 390 || width === 1440) {
       await panel.evaluate((node) => node.scrollIntoView({ block: 'center' }))
       await panel.screenshot({ path: info.outputPath('gpu-' + width + '.png') })
-      const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+      const axe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze()
       expect(axe.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
     }
   }
@@ -71,7 +73,7 @@ test('GPU sürüm farkı, ölçüm devam ederken bakım uyarısı ve doğrulanm�
   await expect(panel).toContainText('GPU okunamadı')
   await expect(panel).not.toContainText('GPU ölçümleri sürüyor')
   const link = panel.getByRole('link', { name: 'GPU alarmları' })
-  await panel.getByRole('button', { name: /^GPU geçmişi/ }).focus()
+  await panel.getByRole('button', { name: /^GPU .*Ölçüm geçmişi/ }).focus()
   await page.keyboard.press('Tab')
   await expect(link).toBeFocused()
   expect(
@@ -100,5 +102,5 @@ test('GPU sürüm farkı, ölçüm devam ederken bakım uyarısı ve doğrulanm�
   await dialog.getByRole('link', { name: 'Ajanı gör' }).click()
   await expect(panel).toContainText('Çalışan sürücü 580.196.07')
   await expect(panel).not.toContainText('NVIDIA sürüm uyuşmazlığı')
-  await expect(panel.getByRole('button', { name: /^GPU geçmişi/ })).toContainText('%42')
+  await expect(panel.getByRole('button', { name: /^GPU .*Ölçüm geçmişi/ })).toContainText('%42')
 })

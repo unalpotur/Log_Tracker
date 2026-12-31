@@ -48,7 +48,9 @@ test('Planlı bakım yalnızca seçili kaynağı etkiler, çakışma, geçmiş v
         ),
       ).toBeTruthy()
     }
-    const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze()
     expect(axe.violations.map((v) => v.id)).toEqual([])
   }
   await expect(open).toBeEnabled()

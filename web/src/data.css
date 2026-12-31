@@ -1125,3 +1125,53 @@ dt {
 .docker-history small {
   font-size: 0.77rem;
 }
+
+.history .dates input {
+  width: min(100%, 215px);
+  min-width: 0;
+  min-height: 44px;
+}
+.history .dates label {
+  min-width: 0;
+  max-width: 100%;
+}
+.history mark {
+  background: #55dfc0;
+  color: #121315;
+  border-radius: 2px;
+}
+.bulk-actions {
+  padding: 4px 20px 12px;
+  gap: 14px;
+}
+.bulk-actions button {
+  min-height: 44px;
+}
+.history-choice {
+  display: flex;
+  align-items: stretch;
+}
+.history-choice > label {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  cursor: pointer;
+}
+.history-choice > button {
+  min-width: 0;
+  flex: 1;
+}
+.history-choice input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+@media (max-width: 480px) {
+  .history-choice > button {
+    padding-inline: 6px;
+  }
+  .bulk-actions {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+}

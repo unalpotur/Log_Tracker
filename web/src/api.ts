@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 
 type Memory = { used: number; total: number }
 export type Disk = Memory & { mount: string; available: number }
@@ -252,30 +252,43 @@ export function sessionChanged() {
   sessionChannel?.postMessage('changed')
 }
 export const Clock = createContext({ tick: 0, reload: () => {} })
-export function useQuery<T>(path: string, live = true) {
+export function useQuery<T>(path: string, live = true, key = path) {
   const { tick } = useContext(Clock)
   const [snapshot, setSnapshot] = useState<{ path: string; data?: T; error?: string }>({ path: '' })
+  const active = useRef<AbortController | null>(null)
   const refresh = live ? tick : 0
+  // A rolling time window keeps its identity between refreshes. Changing
+  // filters still cancels the old request and discards its eventual result.
+  useEffect(
+    () => () => {
+      active.current?.abort()
+      active.current = null
+    },
+    [key],
+  )
   useEffect(() => {
-    if (!path) return
+    if (!path || active.current) return
     const control = new AbortController()
+    active.current = control
     api<T>(path, 'GET', undefined, control.signal)
       .then((data) => {
-        if (!control.signal.aborted) setSnapshot({ path, data })
+        if (!control.signal.aborted) setSnapshot({ path: key, data })
       })
       .catch((e) => {
         if (!control.signal.aborted)
           setSnapshot((old) => ({
-            path,
+            path: key,
             error: message(e),
-            data: old.path === path ? old.data : undefined,
+            data: old.path === key ? old.data : undefined,
           }))
       })
-    return () => control.abort()
-  }, [path, refresh])
-  return path === snapshot.path || path.startsWith('overview?')
+      .finally(() => {
+        if (active.current === control) active.current = null
+      })
+  }, [key, path, refresh])
+  return key === snapshot.path || path.startsWith('overview?')
     ? snapshot
-    : { path, data: undefined, error: undefined }
+    : { path: key, data: undefined, error: undefined }
 }
 
 export function message(e: unknown) {

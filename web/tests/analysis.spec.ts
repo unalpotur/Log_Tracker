@@ -39,7 +39,7 @@ test('Alarm analizi istekle başlar ve kural tabanlı sonucu klavyeyle gösterir
       await dialog.screenshot({ path: info.outputPath('analysis-' + width + '.png') })
   }
   const violations = (
-    await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+    await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   ).violations
   expect(violations.map((v) => v.id)).toEqual([])
   await area.getByRole('button', { name: 'Gizle' }).press('Space')
