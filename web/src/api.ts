@@ -44,6 +44,8 @@ export type Source = {
   cursor: number
   rule: string
   rules: RuleSet | null
+  compose?: { project: string; service: string; oneOff?: boolean }
+  followReplacements?: boolean
   healthEnabled: boolean
   policy: Policy
   alarms: number

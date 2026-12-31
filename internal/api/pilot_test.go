@@ -44,7 +44,7 @@ sleep 45`
 	f.login()
 	key := f.register(name)
 	run("docker", "run", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "-d", "--name", name, "--entrypoint", "/bin/sh", image, "-c", script)
-	defer exec.Command("docker", "rm", "-f", name).Run()
+	defer exec.Command("docker", "rm", "-fv", name).Run()
 	// An explicit description keeps systemd from echoing the probe's ERROR
 	// command into its own unit start/stop messages.
 	run("systemd-run", "--user", "--collect", "--description=Logscope sample", "--unit="+name, "/bin/sh", "-c", script)
@@ -160,4 +160,96 @@ sleep 45`
 		t.Fatalf("outages must recover separately from log alarms, recoveries=%d, probes=%d, %s", recovered, probes, states)
 	}
 	t.Log("systemd + Docker: two outages, two recoveries, existing log alarms preserved")
+}
+
+// Verify actual Compose labels, a changed physical ID and startup log capture.
+// No existing service or project is selected. Both the server and DB are private.
+func TestDockerReplacementPilot(t *testing.T) {
+	if os.Getenv("LOGSCOPE_PILOT") != "1" {
+		t.Skip("set LOGSCOPE_PILOT=1 to run the isolated Compose pilot")
+	}
+	dir := t.TempDir()
+	project := fmt.Sprintf("logscope-replace-%d", time.Now().UnixNano())
+	image := os.Getenv("LOGSCOPE_TEST_IMAGE")
+	if image == "" {
+		image = "postgres:16-alpine"
+	}
+	file := filepath.Join(dir, "compose.yml")
+	compose := func(args ...string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "docker", append([]string{"--host=unix:///var/run/docker.sock", "compose", "-p", project, "-f", file}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("docker compose: %s (%w)", out, err)
+		}
+		return nil
+	}
+	up := func(script string) {
+		t.Helper()
+		content := fmt.Sprintf(`services:
+  worker:
+    image: %q
+    pull_policy: never
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 1s
+    entrypoint: ["/bin/sh", "-c", %q]
+`, image, script)
+		if err := os.WriteFile(file, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := compose("up", "-d", "--no-build", "--force-recreate"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := start(t, filepath.Join(dir, "probe.db"))
+	f.login()
+	c, err := collector.New(f.h.URL, f.register(project), collector.Local{User: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sync := func() {
+		t.Helper()
+		if err := c.Once(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		if err := compose("down", "--volumes", "--timeout", "1"); err != nil {
+			t.Error(err)
+		}
+	}()
+	up("sleep 3; echo 'ERROR before-recreate'; sleep 60")
+	sync()
+	var id int64
+	var key string
+	if err = f.s.db.QueryRow(`SELECT s.id,s.key FROM sources s JOIN docker_tracking d ON s.id=d.source_id
+ WHERE d.project=? AND d.service='worker' AND d.one_off=0`, project).Scan(&id, &key); err != nil {
+		t.Fatal(err)
+	}
+	f.call("PATCH", fmt.Sprintf("sources/%d", id), object{"tracked": true}, "", 200, nil)
+	time.Sleep(6 * time.Second)
+	sync()
+	if f.n("SELECT count(*) FROM logs WHERE message='ERROR before-recreate'") != 1 {
+		t.Fatal("original log missing")
+	}
+	up("echo 'ERROR after-recreate'; sleep 60")
+	time.Sleep(3 * time.Second)
+	sync()
+	sync()
+	var next string
+	if err = f.s.db.QueryRow(`SELECT s.key FROM sources s JOIN docker_replacements r ON s.id=r.source_id
+ WHERE s.id=? AND s.present=1 AND s.tracked=1 AND r.old_key=? AND r.new_key=s.key AND r.method='compose'`, id, key).Scan(&next); err != nil {
+		t.Fatal(err)
+	}
+	if next == key || f.n("SELECT count(*) FROM docker_replacements") != 1 ||
+		f.n("SELECT count(*) FROM logs WHERE message='ERROR after-recreate'") != 1 ||
+		f.n("SELECT count(DISTINCT source_id) FROM logs") != 1 || f.n("SELECT count(*) FROM alarms WHERE category='log'") != 2 ||
+		f.n("SELECT count(*) FROM alarms WHERE category='container_down'") != 0 {
+		t.Fatal("unexpected Compose history or alarms")
+	}
+	t.Log("Compose force-recreate: changed ID, one watch, both logs and alarms, no false outage")
 }

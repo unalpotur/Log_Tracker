@@ -328,7 +328,7 @@ func TestHealthUncertainDiscovery(t *testing.T) {
 	inv := model.Inventory{Host: "linux", Sources: []model.Source{unit, container}}
 	sync := func() { f.call("POST", "agent/sync", inv, token, 200, nil) }
 	sync()
-	f.call("PATCH", "sources/2", object{"tracked": true}, "", 200, nil)
+	f.call("PATCH", "sources/2", object{"tracked": true, "followReplacements": false}, "", 200, nil)
 	inv.Sources = inv.Sources[:1]
 	inv.Issue = model.DockerInventoryIssue + " timeout"
 	sync()

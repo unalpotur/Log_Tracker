@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"logscope/internal/model"
@@ -95,10 +96,13 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var rule string
-	var cursor, since int64
-	err = tx.QueryRow("SELECT rule,cursor,since FROM sources WHERE id=? AND agent_id=? AND tracked=1 AND present=1", b.SourceID, id).Scan(&rule, &cursor, &since)
-	if err == sql.ErrNoRows || err == nil && cursor != b.From {
+	var rule, kind, key string
+	var cursor, since, replacement int64
+	err = tx.QueryRow(`SELECT rule,cursor,since,kind,key,
+ coalesce((SELECT max(id) FROM docker_replacements WHERE source_id=sources.id),0)
+ FROM sources WHERE id=? AND agent_id=? AND tracked=1 AND present=1`, b.SourceID, id).Scan(&rule, &cursor, &since, &kind, &key, &replacement)
+	// Legacy agents omit dockerKey. Updated agents also bind retries to the physical ID.
+	if err == sql.ErrNoRows || err == nil && (cursor != b.From || b.DockerKey != "" && (kind != "docker" || b.DockerKey != key)) {
 		fail(w, 409, "Takip ayarlarını veya okuma konumunu yenileyin.")
 		return
 	}
@@ -116,11 +120,16 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	prefix := ""
+	if replacement != 0 {
+		prefix = "docker:" + strconv.FormatInt(replacement, 10) + ":"
+	}
 	for _, event := range b.Events {
 		if event.UID == "" || len(event.UID) > 1024 || event.At < b.From || event.At >= b.To || len(event.Level) > 32 {
 			fail(w, 400, "Geçersiz log kaydı.")
 			return
 		}
+		event.UID = prefix + event.UID
 		if failed(w, store(tx, b.SourceID, rules, p, event)) {
 			return
 		}

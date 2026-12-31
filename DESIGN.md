@@ -9,6 +9,7 @@ Operatörün ilk sorusu hangi Linux makinesinin müdahale gerektirdiğidir. Ajan
 - Bilgisayarda dar gezinme şeridi ve geniş veri alanı, telefonda etiketli alt gezinme ve tek sütun. Klavye odağı görünür, iletişim pencereleri Escape ile kapanır.
 - Emil Kowalski'nin sık işlemde anlık yanıt ilkesiyle log satırları ve filtreler hareket etmez. Jakub Krehel'in kısa geri bildirim yaklaşımı yalnızca seyrek kullanılan pencerelere uygulanır. Klavyede ve azaltılmış hareket tercihinde geçiş yoktur.
 - Canlı loglarda saat, seviye, ajan, kaynak ve mesaj tek satırda başlar. Telefonda mesaj alt satıra geçer. Son kayıt altta kalır. Yukarı kaydırmak ve ok tuşlarıyla gezinmek listeyi sabitler. Bağlantı ve bekleyen kayıt sayısı metinle gösterilir. Ekran okuyucu bağlantı durumunu duyurur, her yeni mesajı seslendirmez.
+- Docker satırında adın altındaki ayar simgesi ve metin, takip biçimini gösterir. Dar telefonda kısa kimlik gizlenir. Konteyner adına tıklanınca tam kimlik, varsa Compose bilgisi, otomatik takip tercihi ve değişiklik geçmişi açılır.
 
 ## Kontrol notları
 

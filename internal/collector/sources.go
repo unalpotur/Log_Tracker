@@ -23,6 +23,34 @@ import (
 
 const dockerSocket = "--host=unix:///var/run/docker.sock"
 
+// Only request the identity labels. JSON quoting keeps tabs and newlines
+// in label values out of the row framing.
+const dockerFormat = "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t" +
+	`{{json (.Label "com.docker.compose.project")}}` + "\t" +
+	`{{json (.Label "com.docker.compose.service")}}` + "\t" +
+	`{{json (.Label "com.docker.compose.oneoff")}}`
+
+func dockerSource(line string) (model.Source, bool) {
+	f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+	if len(f) != 7 || !dockerID.MatchString(f[0]) || f[1] == "" {
+		return model.Source{}, false
+	}
+	src := model.Source{Kind: "docker", Key: f[0], Name: f[1], Detail: f[2], State: f[3]}
+	var labels [3]string
+	for i := range labels {
+		if json.Unmarshal([]byte(f[i+4]), &labels[i]) != nil {
+			return model.Source{}, false
+		}
+	}
+	if (labels[0] != "" && labels[1] != "") || strings.EqualFold(labels[2], "true") {
+		src.Compose = &model.Compose{Project: labels[0], Service: labels[1], OneOff: strings.EqualFold(labels[2], "true")}
+		if !src.Compose.Valid() {
+			return model.Source{}, false
+		}
+	}
+	return src, true
+}
+
 var dockerID = regexp.MustCompile("^[0-9a-f]{64}$")
 
 type Local struct {
@@ -95,16 +123,21 @@ func (l Local) Discover(ctx context.Context) model.Inventory {
 		result.Sources = append(result.Sources, u)
 	}
 	if !l.NoDocker {
-		out, err := output(ctx, "docker", dockerSocket, "ps", "--all", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}")
+		out, err := output(ctx, "docker", dockerSocket, "ps", "--all", "--no-trunc", "--format", dockerFormat)
 		if err != nil {
 			issues = append(issues, model.DockerInventoryIssue+" "+err.Error())
 		} else {
+			incomplete := false
 			for line := range strings.Lines(out) {
-				f := strings.Split(strings.TrimSpace(line), "\t")
-				if len(f) != 4 || !dockerID.MatchString(f[0]) {
+				src, ok := dockerSource(line)
+				if !ok {
+					incomplete = true
 					continue
 				}
-				result.Sources = append(result.Sources, model.Source{Kind: "docker", Key: f[0], Name: f[1], Detail: f[2], State: f[3]})
+				result.Sources = append(result.Sources, src)
+			}
+			if incomplete {
+				issues = append(issues, model.DockerInventoryIssue+" Geçersiz konteyner satırı.")
 			}
 		}
 	}

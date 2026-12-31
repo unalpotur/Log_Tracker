@@ -136,9 +136,21 @@ test('Kesintide imleçten devam, kaydırırken sabit görünüm ve sınırlı pe
   await expect(page.getByText('Sonraki')).toBeVisible()
 })
 
-test('Aynı adlı yeni konteynerin logları eski takiple karışmaz', async ({ page }) => {
+test('Sabit ID seçilince aynı adlı yeni konteynerin logları eski takiple karışmaz', async ({ page }) => {
   const { url, agent, send } = await createSource(page)
   await send('önceki konteyner')
+  await page.goto(base + '#agents/' + agent.id)
+  const settings = page.getByRole('button', { name: 'queue takip ayarları' })
+  await expect(settings).toContainText('Ada göre')
+  await settings.press('Enter')
+  const toggle = page.getByRole('switch', { name: 'Konteyner yeniden oluşturulduğunda takibe devam et' })
+  await expect(toggle).toBeChecked()
+  await toggle.press('Space')
+  await expect(toggle).not.toBeChecked()
+  await page.getByRole('button', { name: 'Kaydet' }).click()
+  await expect(settings).toContainText('Sabit ID')
+  await page.reload()
+  await expect(settings).toContainText('Sabit ID')
   const updated = await page.request.post(api + 'agent/sync', {
     headers: { Authorization: 'Bearer ' + agent.token },
     data: {
@@ -149,12 +161,80 @@ test('Aynı adlı yeni konteynerin logları eski takiple karışmaz', async ({ p
   expect(await updated.json()).toEqual([])
   await page.goto(url)
   await expect(page.getByText(/Bu kaynak son envanterde yok/)).toBeVisible()
+  await expect(page.getByText(/sabitlenmiş/)).toBeVisible()
   await expect(page.locator('.live-row')).toContainText('önceki konteyner')
   const source = page.getByLabel('Kaynak', { exact: true })
   await expect(source.locator('option:checked')).toHaveText('queue (envanterde yok)')
   await source.selectOption({ label: 'queue' })
   await expect(page.getByText(/Bu kaynağın takibi kapalı/)).toBeVisible()
   await expect(page.locator('.live-row')).toHaveCount(0)
+})
+
+test('Compose değişikliği aynı canlı akışta, arşivde ve takip geçmişinde görünür', async ({ page }) => {
+  const { url, agent, source, send } = await createSource(page)
+  const compose = { project: 'corvo-identify', service: 'face-engine' }
+  const sync = async (...containers: { key: string; name: string }[]) => {
+    const reply = await page.request.post(api + 'agent/sync', {
+      headers: { Authorization: 'Bearer ' + agent.token },
+      data: {
+        host: 'live',
+        sources: containers.map((item) => ({
+          ...item,
+          kind: 'docker',
+          state: 'running',
+          detail: 'registry.local/example/app:1.0',
+          compose,
+        })),
+      },
+    })
+    expect(reply.ok()).toBeTruthy()
+    return reply.json()
+  }
+  await sync({ key: 'queue', name: 'queue' })
+  await send('INFO önce')
+  await page.goto(url)
+  const rows = page.locator('.live-row')
+  await expect(rows).toHaveCount(1)
+  const replacement = { key: 'a'.repeat(64), name: 'worker' }
+  expect(await sync(replacement, { key: 'b'.repeat(64), name: 'worker-2' })).toEqual([])
+  await expect(page.getByText(/Birden fazla konteyner eşleşti/)).toBeVisible({ timeout: 10000 })
+  expect(await sync(replacement)).toMatchObject([{ id: source.id, key: replacement.key }])
+  await send('INFO sonra')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.last()).toContainText('sonra')
+  await page.getByRole('link', { name: 'Arşivde aç' }).click()
+  await expect(page.locator('.history-row.data-row')).toHaveCount(2)
+  await page.goto(base + '#agents/' + agent.id)
+  await page.getByRole('searchbox').fill(compose.project)
+  const button = page.getByRole('button', { name: 'worker takip ayarları', exact: true })
+  await expect(button).toContainText('Compose')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 780 })
+    await button.press('Enter')
+    const dlg = page.getByRole('dialog')
+    await expect(dlg.getByRole('switch')).toBeChecked()
+    await expect(dlg.getByText('corvo-identify')).toBeVisible()
+    await expect(dlg.getByText('face-engine', { exact: true })).toBeVisible()
+    const changes = dlg.getByRole('region', { name: 'Konteyner değişiklikleri' })
+    await expect(changes.getByRole('listitem')).toHaveCount(1)
+    await expect(changes).toContainText('queue → worker')
+    await expect(changes).toContainText('aaaaaaaaaaaa')
+    expect(
+      await dlg.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= window.innerWidth,
+      ),
+    ).toBeTruthy()
+    if (width === 390) {
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze()
+      expect(results.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([])
+    }
+    await page.keyboard.press('Escape')
+    await expect(button).toBeFocused()
+  }
 })
 
 test('Canlı log ekranı, klavye, ekran boyutları ve erişilebilirlik', async ({ page }) => {

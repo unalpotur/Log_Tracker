@@ -3,7 +3,6 @@ import {
   ArrowRight,
   ChevronRight,
   Server,
-  Container,
   Settings2,
   ScrollText,
   SquareTerminal,
@@ -30,6 +29,7 @@ import {
 import { ErrorNote, SearchBox, Status, Filter, FaultIcon } from './ui'
 import { AlarmDetail } from './history'
 import { RuleEditor } from './RuleEditor'
+import { DockerSettings, DockerSource } from './DockerSettings'
 
 type AgentProps = { data: Overview; add: () => void }
 type Period = { hours: string; setHours: (s: string) => void }
@@ -351,12 +351,19 @@ export function Sources({ agent }: { agent: Agent }) {
   const [type, select] = useState('')
   const [term, set] = useState('')
   const [edit, show] = useState<Source>()
+  const [trackingId, setTrackingId] = useState<number>()
+  const docker = sources?.find((s) => s.id === trackingId)
   const [busy, wait] = useState<number>()
   const [failure, report] = useState('')
   const [limit, more] = useState(50)
   const group = (s: Source, t: string) => (t === 'tracking' ? s.tracked : !t || s.kind === t)
   const filtered = sources?.filter(
-    (s) => group(s, type) && (s.name + ' ' + s.detail).toLowerCase().includes(term.toLowerCase()),
+    (s) =>
+      group(s, type) &&
+      [s.name, s.detail, s.key, s.compose?.project, s.compose?.service]
+        .join(' ')
+        .toLowerCase()
+        .includes(term.toLowerCase()),
   )
   async function save(id: number, tracked: boolean) {
     wait(id)
@@ -432,15 +439,17 @@ export function Sources({ agent }: { agent: Agent }) {
             </div>
             {filtered.slice(0, limit).map((s) => (
               <div key={s.id} className="source-row data-row">
-                <div className="machine">
-                  {s.kind === 'docker' ? <Container /> : <Settings2 />}
-                  <div className="cut">
-                    <b>{s.name}</b>
-                    <small title={s.detail}>
-                      {s.kind === 'docker' ? 'Docker' : 'systemd'} · {s.detail || s.key}
-                    </small>
+                {s.kind === 'docker' ? (
+                  <DockerSource source={s} open={() => setTrackingId(s.id)} />
+                ) : (
+                  <div className="machine">
+                    <Settings2 />
+                    <div className="cut">
+                      <b>{s.name}</b>
+                      <small title={s.detail}>systemd · {s.detail || s.key}</small>
+                    </div>
                   </div>
-                </div>
+                )}
                 <span className={'status ' + (s.present && s.state === 'running' ? 'online' : '')}>
                   <i />
                   {s.present
@@ -534,6 +543,9 @@ export function Sources({ agent }: { agent: Agent }) {
         )}
       </section>
       {edit && <RuleEditor source={edit} close={() => show(undefined)} />}
+      {docker && (
+        <DockerSettings key={docker.id} source={docker} close={() => setTrackingId(undefined)} />
+      )}
     </>
   )
 }

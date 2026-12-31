@@ -157,6 +157,7 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 | İşlem | Panelde izlenecek yol |
 |---|---|
 | İzlemeye başlama | **Ajanlar → makine → Servisler / Docker → Takip et** |
+| Docker takibini ayarlama | **Ajanlar → makine → Docker** bölümünde konteyner adına tıklayın. Takip biçimini ve kimlik değişikliklerini görebilirsiniz. |
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
 | Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
 | Canlı izleme | **Canlı loglar** ekranını açın veya takip edilen servis ya da konteynerin satırından **Canlı izle** simgesini seçin. |
@@ -178,10 +179,37 @@ Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journ
 - Ajanı seçtikten sonra kaynağı, log seviyesini veya mesajı süzün. **Arşivde aç** ve **Canlı izle** arasında geçerken bu dört filtre korunur. Tarih aralığı arşive özgüdür.
 - **Duraklat** ile veya yukarı kaydırarak görüntüyü sabitleyin. Yeni eşleşmeler sayılır, arşiv ve alarmlar çalışmaya devam eder. **Devam et** sizi en sona götürür. Arada 100'den fazla kayıt geldiyse daha eskilerine arşivden ulaşabilirsiniz.
 - **Satırları sar** uzun metinleri alt satıra geçirir. Bir kayda tıklayarak tam metni açabilir ve kopyalayabilirsiniz. Klavyede ok tuşları kayıtlar arasında, **Home** ve **End** listenin başı ve sonu arasında geçiş yapar. **Enter** ayrıntıyı açar, **Escape** kapatır.
-- **Bağlı** ifadesi tarayıcının merkezle bağlantısını gösterir. Ajan çevrimdışıysa veya seçilen kaynak artık envanterde yoksa ekran ayrıca uyarır. Aynı isimde yeni bir konteyner oluşturulduğunda yeni kimlik ayrı takip edilir.
+- **Bağlı** ifadesi tarayıcının merkezle bağlantısını gösterir. Ajan çevrimdışıysa veya seçilen kaynak artık envanterde yoksa ekran ayrıca uyarır. Otomatik Docker geçişinde açık ekran aynı kaynağı izlemeyi sürdürür.
 - Sekme arka plana geçtiğinde bağlantı kapanır. Tekrar görünür olduğunda veya ağ geri geldiğinde akış son alınan konumdan devam eder. Sunucu yeniden başlarsa yönetici oturumu yenilenmelidir.
 
-Mevcut Linux ajanlarının güncellenmesi gerekmez. Ters vekil kullanıyorsanız `/api/v1/logs/stream` için yanıt tamponlamasını kapatın ve okuma zaman aşımını 10 saniyelik bağlantı kontrolünden uzun tutun.
+Canlı log akışı mevcut Linux ajanlarıyla çalışır. Ters vekil kullanıyorsanız `/api/v1/logs/stream` için yanıt tamponlamasını kapatın ve okuma zaman aşımını 10 saniyelik bağlantı kontrolünden uzun tutun.
+
+### Kalıcı Docker takibi
+
+**Ajanlar → makine → Docker** bölümünde konteyner adına tıklayın. **Konteyner yeniden oluşturulduğunda takibe devam et** seçeneği varsayılan olarak açıktır. İlk kez log toplamak için yine **Takip et** düğmesine basın. Takibi bıraktığınız kaynaklar kendiliğinden açılmaz.
+
+![Docker takip ayarları ve aynı servisin kimlik değişikliği](docs/docker-tracking.png)
+
+| Satırdaki takip biçimi | Eski kimlik envanterden kaybolduğunda |
+|---|---|
+| **Compose** | Aynı ajanda proje ve servis adı birlikte eşleşmelidir. Örneğin `corvo-identify` projesinin `face-engine` servisi yeni bir adla oluşturulsa da takip sürebilir. |
+| **Ada göre** | Compose kimliği bilinmiyorsa merkez aynı ajanda konteyner adını tam olarak arar. Aynı adı farklı işler için kullanıyorsanız otomatik geçişi kapatın. |
+| **Sabit ID** | Otomatik geçiş kapalıdır. Yeni konteyneri ayrıca seçin. Tek seferlik Compose görevleri de bu şekilde izlenir. |
+
+Merkez, mevcut kimlik hâlâ envanterdeyse onu izler. Eksik envanterde, birden fazla eşleşmede veya yeni kaynağın kendi takibi, ayarları ya da geçmişi varsa geçişi bekletir. Bilinen Compose kimliği doğrulanamazsa yalnızca ada dayanarak geçiş yapmaz. Başka ajandaki aynı adlı konteynerler birbirinden bağımsızdır.
+
+Başarılı geçişte kaynak numarası, son okuma konumu, arşiv, alarm kuralları ve bildirim tercihleri korunur. **Değişiklik geçmişi** eski ve yeni kimliği, varsa ad değişikliğini, zamanı ve eşleşme yöntemini gösterir. Yeni konteynerde son okuma konumundan itibaren erişilebilen loglar toplanır. Silinen konteynerden merkeze henüz aktarılmamış loglar geri getirilemez.
+
+**Yükseltme sırası** — Önce merkezi güncelleyin. Mevcut takipler de otomatik geçişten yararlanır. Eski ajanlar Compose etiketi göndermez. Compose ile izlemek için ilgili Linux makinesinde mimariye uygun yeni paketin dizininden aşağıdaki adımları uygulayın. Bu işlem mevcut ajan kaydını, anahtarı ve systemd ayarlarını korur.
+
+```bash
+sudo install -m 0755 logscope-agent /usr/local/bin/logscope-agent.new
+sudo mv /usr/local/bin/logscope-agent.new /usr/local/bin/logscope-agent
+sudo systemctl restart logscope-agent
+sudo systemctl is-active logscope-agent
+```
+
+Sonraki eşitlemede panelde **Compose** yazısını, proje ve servis adlarını doğrulayın. Ajan kurulumu için tekrar SSH parolası girmeniz gerekmez.
 
 ### Akıllı alarm kuralı
 
@@ -229,9 +257,9 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 |---|---|---|
 | Ajan bağlantısı | Daha önce bağlanan ajandan 60 saniye boyunca geçerli envanter veya log paketi alınmazsa | İlk geçerli envanter ya da log paketi geldiğinde |
 | systemd servisi | İzlenen servis iki ardışık kontrolde durmuş, başarısız veya envanterden kaybolmuşsa | Aynı birim yeniden etkin olduğunda |
-| Docker konteyneri | İzlenen konteyner iki ardışık kontrolde çalışmıyorsa veya envanterde yoksa | Aynı konteyner kimliği yeniden çalıştığında |
+| Docker konteyneri | İzlenen konteyner iki ardışık kontrolde çalışmıyorsa veya envanterde yoksa | Mevcut veya otomatik eşleşen yeni konteyner çalıştığında |
 
-Merkez ilk açılışta ajanlara 60 saniye tanır ve ardından bağlantıları beş saniyede bir denetler. İlk bağlantıyı bekleyen ajanlar için alarm açılmaz. Ajan çevrimdışı kaldığında altındaki kaynakların son durumu korunur. Erişilemeyen envanter tek başına kaynak kesintisi sayılmaz. Aralarında en az bir dakika olan iki ölçüm birleştirilmez. systemd'nin etkin kabul ettiği `exited` durumundaki tek seferlik servisler çalışmasını tamamlamış sayılır. Docker yeniden oluşturulup kimliği değişirse yeni konteyneri ayrıca takip edin.
+Merkez ilk açılışta ajanlara 60 saniye tanır ve ardından bağlantıları beş saniyede bir denetler. İlk bağlantıyı bekleyen ajanlar için alarm açılmaz. Ajan çevrimdışı kaldığında altındaki kaynakların son durumu korunur. Erişilemeyen envanter tek başına kaynak kesintisi sayılmaz. Aralarında en az bir dakika olan iki ölçüm birleştirilmez. systemd'nin etkin kabul ettiği `exited` durumundaki tek seferlik servisler çalışmasını tamamlamış sayılır.
 
 Kaynak sağlığı takiple birlikte varsayılan olarak açılır. Zamanlanmış işler gibi sürekli çalışması gerekmeyen kaynaklar için **Alarm kuralı** içindeki **Servis durduğunda alarm aç** veya **Konteyner durduğunda alarm aç** seçeneğini kapatın. Bu ayar log aktarımını etkilemez. Takibi veya sağlık denetimini kapatmak mevcut kesintiyi **İzleme durduruldu** olarak arşivler ve bekleyen kesinti bildirimlerini iptal eder.
 
@@ -259,7 +287,7 @@ Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderi
 - Loglarda parola veya kişisel bilgi bulunabilir. Bu sürüm otomatik maskeleme yapmaz. Kaynak seçimini buna göre yapın ve veritabanını, yedekleri, paneli ve yönetici hesabını koruyun.
 - Okuma konumu sunucunun başarılı yazımıyla ilerler. Bağlantı geri döndüğünde ajan, kaynakta kalan kayıtları tekrar okur. Merkez ve ajan saatlerini eşitleyin. Kaynakta silinmiş veya rotasyona uğramış veriler kurtarılamaz. Ajanın ayrı bir kalıcı kuyruğu yoktur. Takip hemen kapatılırsa henüz aktarılmamış son kayıtlar alınmayabilir.
 - Ajan bir kaynağı tur başına en çok bir saatlik aralıklarla ve iki saniyelik gecikme payıyla okur. Okunamayan veya 2 MiB tarayıcı sınırını aşan satır ilgili kaynağın ilerlemesini durdurabilir. Hata sonraki eşitlemede panelde gösterilir.
-- Yalnızca dosyaya yazan uygulamalar ve `docker logs` üzerinden okunamayan [log sürücüleri](https://docs.docker.com/engine/logging/) ek yapılandırma gerektirir. Yeniden oluşturulan konteynerin kimliği değişirse yeni kaynağı ayrıca seçin.
+- Yalnızca dosyaya yazan uygulamalar ve `docker logs` üzerinden okunamayan [log sürücüleri](https://docs.docker.com/engine/logging/) ek yapılandırma gerektirir.
 - Tek yönetici ve tek veritabanı kullanan bir pilot sürümdür. Büyük hacimdeki arama süresi ve yazma kapasitesi hedef ortamda ölçülmelidir.
 
 ### Yedek ve anahtar yenileme

@@ -96,6 +96,9 @@ func (c *Client) collect(ctx context.Context, w model.Watch, to int64) error {
 	// Flush intermediate chunks without advancing the durable cursor. Retries
 	// start at the original boundary and skip already committed UIDs.
 	b := model.Batch{SourceID: w.ID, From: w.From, To: to, Partial: true}
+	if w.Kind == "docker" {
+		b.DockerKey = w.Key
+	}
 	size := 0
 	send := func() error {
 		if err := c.post(ctx, "batch", b, nil); err != nil {

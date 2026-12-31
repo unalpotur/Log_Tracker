@@ -32,7 +32,8 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `POST /agents` | `{"name":"api-prod-01"}` ile bekleyen ajan oluşturur. Dönen `id` ve `token` alanlarından anahtar sadece bu yanıtta görülür. |
 | `POST /agents/{id}/rotate` | Yeni anahtar üretir ve eskisini geçersiz kılar. |
 | `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu, `rule`, `rules` ve `policy`. Gelişmiş kural yoksa `rules` alanı `null` döner. `present=false` son envanterde bulunmayan kaynaktır. |
-| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. Takip isteği tek başına gönderilir. `rule`, `rules`, `policy` ve `healthEnabled` ayrı veya birlikte kaydedilebilir. |
+| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `rule`, `rules`, `policy` ve `healthEnabled` takip durumundan ayrı gönderilir. Docker için `followReplacements` tek başına veya bu iki istek türünden biriyle kullanılabilir. |
+| `GET /sources/{id}/replacements` | Docker kaynağının en son 20 kimlik değişikliğini döndürür. Daha eski kayıtlar için son satırın `id` değerini `before` ile gönderin. |
 | `POST /rules/preview` | Bir kural taslağıyla tek örneği değerlendirir. Yönetici oturumu gerekir. Kaynak ayarı, log, alarm veya bildirim oluşturmaz. |
 | `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before`, `id` filtreleri. Pozitif `id` tek bir tam kaydı seçer. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
 | `GET /logs/stream` | Canlı loglar için `text/event-stream`. Ajan, kaynak, seviye, mesaj ve yeniden bağlantı konumu desteklenir. |
@@ -42,6 +43,20 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
 
 Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır döndürür. `{"rows":[...],"more":true}` alırsanız son satırın `id` değerini `before` parametresine geçin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
+
+## Kalıcı Docker takibi
+
+Docker kaynaklarında `id` merkezdeki kalıcı kaynak numarası, `key` güncel konteyner kimliğidir. `GET /agents/{id}/sources` yanıtında `followReplacements` ve biliniyorsa `compose` da bulunur. Mevcut ve yeni Docker takiplerinde varsayılan otomatik eşleştirmedir. Tek seferlik Compose görevleri sabit kimlik kullanır.
+
+- `PATCH /sources/7` için `{"tracked":true,"followReplacements":false}` yalnızca o kimliği izler. `{"followReplacements":true}` aynı kaynakta otomatik geçişi etkinleştirir. Tek başına bu ayar log toplamayı başlatmaz. systemd için gönderilirse `400` döner.
+- Merkez yalnızca aynı ajanın tam envanterinde eski kimlik kaybolduğunda eşleştirme yapar. Kayıtlı Compose projesi ve servisi varsa ikisi de eşleşmelidir. Bu bilgi yoksa ad birebir eşleşmelidir. Yeni bir Compose kimliği öğrenildiğinde daha sonraki geçişlerde korunur.
+- Birden fazla aday, rakip takipler, aynı servisin kalan başka bir kopyası veya hedefte geçmiş ya da ayar varsa geçiş bekler. Kaynaktaki `issue` nedeni gösterir. Geçişte yalnızca hiç kullanılmamış hedef envanter kaydı birleştirilir. Önceki `id`, `since`, `cursor`, arşiv, alarmlar, kurallar ve bildirimler korunur.
+
+`GET /sources/7/replacements` örneğinde kimlikler okunabilirlik için kısaltılmıştır. API tam değeri döndürür. `method` değeri `compose` veya `name` olur. `at` merkezin değişikliği kaydettiği zamandır.
+
+```json
+{"rows":[{"id":1,"at":1798700000000,"oldKey":"2d2e4e830035","newKey":"b38b1ae0f388","oldName":"gateway-api-1","newName":"api-gateway","method":"compose"}],"more":false}
+```
 
 ## Canlı akış
 
@@ -144,7 +159,7 @@ Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı
 |---|---|
 | `agent_offline` | İlk bağlantıdan sonra 60 saniye boyunca geçerli paket alınmazsa açılır. Bir sonraki geçerli `sync` veya `batch` kapatır. Seviyesi `critical`, `kind` değeri `agent`, `sourceId` sıfır ve `source` boştur. |
 | `service_down` | İzlenen servisin durumu iki ardışık ölçümde `dead`, `failed`, `stopped`, `auto-restart` veya `inactive` ise açılır. `running`, `active` veya etkin birimin `exited` durumu kapatır. |
-| `container_down` | İzlenen konteyner iki ardışık ölçümde `exited`, `dead`, `stopped`, `restarting`, `paused`, `created` veya `removing` durumundaysa açılır. Aynı kimliğin `running` durumu kapatır. |
+| `container_down` | İzlenen konteyner iki ardışık ölçümde bulunamazsa ya da `exited`, `dead`, `stopped`, `restarting`, `paused`, `created` veya `removing` durumundaysa açılır. Mevcut veya eşleşen yeni konteynerin `running` durumu kapatır. |
 | `log` | Log eşleşmesi, özel metin veya zaman penceresi kuralı. Önceki sürümdeki tüm alarmlar bu gruptadır. |
 
 Kaynağın iki geçerli envanterde bulunmaması da kesinti sayılır. İki ölçüm arasında 60 saniye veya daha uzun süre varsa doğrulama yeniden başlar. Bilinmeyen durum iyileşme sayılmaz. `first` ilk tespiti, `last` alarmı doğrulayan ölçümü gösterir. Aynı kesintide `count` 1 kalır. `resolved` kapanış zamanıdır. `resolution` açık ve eski sürümden gelen kayıtlarda boştur. Yeni kayıtlarda `recovered` otomatik kapanış, `resolved` elle çözüm ve `monitoring_stopped` izlemenin durdurulması anlamına gelir.
@@ -201,13 +216,16 @@ Ajanlar yalnızca aşağıdaki iki uca `Authorization: Bearer <ajan anahtarı>` 
 
 Ajan makine bilgisini ve tam envanteri gönderir. `service` anahtarı gerçek birim adı, `docker` anahtarı konteynerin 64 haneli kimliğidir. `errors` alanında birim veya konteyner için son turdaki okuma hatası bildirilebilir.
 
+Docker kaynağında isteğe bağlı `compose` nesnesi `com.docker.compose.project`, `com.docker.compose.service` ve `com.docker.compose.oneoff` etiketlerinden üretilir. `oneOff` yoksa `false` kabul edilir. Aynı tür ve anahtar iki kez bildirilemez. Eksik envanterde `issue` doldurulur ve otomatik geçiş yapılmaz. Yeni ajanı devreye almadan önce merkezi güncelleyin.
+
 ```json
 {
   "host": "api-prod-01",
   "ip": "10.20.0.11",
   "issue": "",
   "sources": [
-    {"kind":"service","key":"nginx.service","name":"nginx.service","detail":"HTTP server","state":"running"}
+    {"kind":"service","key":"nginx.service","name":"nginx.service","detail":"HTTP server","state":"running"},
+    {"kind":"docker","key":"b38b1ae0f3881712daff86fd2953739deb0965e6b4ec98d339b56502e9fb27ca","name":"api-gateway","detail":"gateway:2.8","state":"running","compose":{"project":"gateway","service":"api","oneOff":false}}
   ],
   "errors": {}
 }
@@ -222,6 +240,8 @@ Yanıt izlenmesi gereken ve son envanterde bulunan kaynaklardan oluşur. Henüz 
 ### POST /agent/batch
 
 Her istek yalnızca tek kaynağa aittir. `from` eşitleme yanıtındaki değeri taşımalıdır. Örnekteki zamanları mevcut okuma konumuna göre değiştirin.
+
+Yeni ajan Docker paketlerinde `dockerKey` alanına eşitlemede alınan tam `key` değerini yazar. Yanlış veya eski kimlikte merkez paketi yazmadan `409` döndürür. Bu alanı göndermeyen eski ajanlar desteklenir. Konteyner değişince aynı `uid` yeni konteynerde yeniden kullanılabilir. Aynı konteynerin tekrarlanan paketleri tek kez işlenir.
 
 ```json
 {

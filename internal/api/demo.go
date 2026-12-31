@@ -42,7 +42,7 @@ func (s *Server) seed() error {
 			kind, key, state := "service", srcNames[j], "running"
 			if j >= 8 {
 				kind = "docker"
-				key = fmt.Sprintf("%064x", 100*i+j)
+				key = fmt.Sprintf("%x", digest(name+"/"+srcNames[j]))
 			}
 			if j == n-1 {
 				state = "exited"
@@ -55,6 +55,16 @@ func (s *Server) seed() error {
 			}
 			if !tracked {
 				continue
+			}
+			if srcNames[j] == "api-gateway" {
+				if err = rememberCompose(tx, sid, model.Compose{Project: "gateway", Service: "api"}); err != nil {
+					return err
+				}
+				_, err = tx.Exec(`INSERT INTO docker_replacements(source_id,old_key,new_key,old_name,new_name,method,changed_at)
+ VALUES(?,?,?,?,?,'compose',?)`, sid, fmt.Sprintf("%x", digest(name+"/previous")), key, "gateway-api-1", srcNames[j], t-2*hour)
+				if err != nil {
+					return err
+				}
 			}
 			for k := range 96 {
 				freq := 2 + int(1.5*math.Sin(float64(k)*.18)+rng.Float64()*1.5+4*math.Exp(-math.Pow((float64(k)-63)/4, 2))+2*math.Exp(-math.Pow((float64(k)-26)/3, 2)))

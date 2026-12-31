@@ -72,6 +72,14 @@ Yalnızca ayrılmış test makineleri kullanın. Kritik servislerin durumunu de�
 3. Yukarıdaki `TestLocalPilot` sırasında canlı bağlantı ilk aktarımdan önce açılır. Geçici systemd ve Docker kaynaklarındaki altı `logscope-probe` kaydının kimlikleri canlı akışta ve arşivde ters sırayla aynı olmalıdır.
 4. Gerçek ağda yoğun bir kaynağı izleyin. Tarayıcı bağlantısını kesip tekrar açın. Ajanın aktardığı yeni kayıtların ekrana geldiğini ve önceki satırların çoğalmadığını denetleyin. Ters vekil varsa boş akışın bir dakikadan uzun süre açık kaldığını ve kontrol iletilerinin toplu gelmediğini doğrulayın.
 
+## Faz 10.1 kabul kontrolleri
+
+1. `go test -race -count=1 -run 'Docker' ./internal/api ./internal/collector` ile eski ajan envanterini, başka ajandaki aynı adı, Compose önceliğini, çakışmaları, kapalı takibi, yinelenen ve gecikmiş paketleri, yeniden başlatma sonrasında geçmişi denetleyin.
+2. `npm --prefix web test -- live.spec.ts` ile sabit ID tercihini, aynı canlı akışta devam etmeyi, bekleyen geçiş uyarısını, arşivi, değişiklik geçmişini ve telefonda klavye erişimini doğrulayın.
+3. Docker Compose v2 ve yukarıdaki yerel test görüntüsüyle `LOGSCOPE_PILOT=1 go test -count=1 -v -run '^TestDockerReplacementPilot$' ./internal/api` çalıştırın. Test geçici bir `logscope-replace-` projesi açar, yalnızca bu projenin servisini yeniden oluşturur ve proje kaynaklarını kaldırır.
+
+Linux amd64 üzerinde gerçek Compose denemesinde iki farklı konteyner kimliği için tek kaynak ve tek değişiklik kaydedildi. Yeniden oluşturma öncesi hata ile yeni konteynerin ilk hatası arşivlendi. İki log alarmı oluştu, kesinti alarmı açılmadı.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.

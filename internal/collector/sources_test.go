@@ -43,3 +43,28 @@ func TestLocalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestDockerSource(t *testing.T) {
+	base := strings.Repeat("a", 64) + "\tface-engine\trepo/app:42\trunning\t"
+	for _, test := range []struct {
+		labels   string
+		expected model.Compose
+	}{
+		{"\"\"\t\"\"\t\"\"", model.Compose{}},
+		{"\"project\"\t\"worker\"\t\"True\"", model.Compose{Project: "project", Service: "worker", OneOff: true}},
+		{"\"project\"\t\"worker\"\t\"False\"", model.Compose{Project: "project", Service: "worker"}},
+	} {
+		src, ok := dockerSource(base + test.labels + "\n")
+		if !ok || src.Name != "face-engine" || src.State != "running" || src.Detail != "repo/app:42" {
+			t.Fatal(src)
+		}
+		if test.expected == (model.Compose{}) && src.Compose != nil || test.expected != (model.Compose{}) && (src.Compose == nil || *src.Compose != test.expected) {
+			t.Fatal(src.Compose)
+		}
+	}
+	for _, bad := range []string{base, base + "a\tb\tc", base[1:] + "\"\"\t\"\"\t\"\""} {
+		if _, ok := dockerSource(bad); ok {
+			t.Fatal("accepted malformed docker list")
+		}
+	}
+}

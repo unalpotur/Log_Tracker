@@ -19,6 +19,7 @@
 | 8. Ajan ve servis sağlığı | Uygulandı | Gerçek ağda kesinti ve iyileşme bildirimleri |
 | 9. Gelişmiş kurallar | Uygulandı | Gerçek log örnekleriyle istisnaları ve yanlış alarm oranını değerlendirme |
 | 10. Canlı log ekranı | Uygulandı | Yoğun kaynaklarda ve ters vekil arkasında akış gecikmesini ölçme |
+| 10.1. Kalıcı Docker takibi | Uygulandı, gerçek Compose yeniden oluşturma testi geçti | Diğer makinelerde ajan sürümünü ve Compose etiketlerini doğrulama |
 | 11. Sistem ölçümleri | Başlatılmadı | CPU, RAM, disk ve GPU |
 | 12. Veri koruma | Başlatılmadı | Saklama, temizleme ve maskeleme |
 | 13. Ajan yönetimi | Başlatılmadı | Güncelleme, onarım ve kaldırma |
@@ -80,7 +81,7 @@
 Öncelik pilot ölçümleriyle belirlenecek.
 
 - Yerel kalıcı kuyruk, journald okuma imleçleri, hızlı log rotasyonuna dayanıklılık ve uzun kesinti testleri.
-- Dosyaya yazan uygulamalar, özel günlük dizinleri ve yeniden oluşturulan konteynerler için açık kimlik politikası.
+- Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
 - Bakım pencereleri ve yönlendirme politikaları. Eşikler, kaynak sessize alma ve bildirim kanalları Faz 7 kapsamındadır.
 - Rol tabanlı yetki, denetim izi ve imzalı ajan güncellemeleri.
 - Hacim gerektirirse PostgreSQL veya Loki için karşılaştırmalı yük testi, veri aktarımı ve geri dönüş provası.
@@ -120,5 +121,13 @@
 - Bağlantı geri geldiğinde son kayıt kimliğinden devam etme. Arka plandaki sekmenin bağlantısını bırakma ve oturumu biten kullanıcıya veri göndermeyi durdurma.
 
 **Kabul ölçütü** — Gerçek systemd ve Docker kayıtlarının kimlikleri arşivle eşleşir. Başarısız veya tekrarlanan paketten fazladan satır gelmez. Kesinti sırasında 100'den fazla kayıt biriktiğinde tüm ara sayfalar sırayla okunur. Duraklatma alarm üretimini etkilemez. Uzun mesajın tamamı ayrıntı penceresinden kopyalanabilir.
+
+## Faz 10.1 — Kalıcı Docker takibi
+
+- Mevcut Docker kimliği kaybolduğunda aynı ajanda Compose projesi ve servisiyle eşleştirme. Bu bilgiler bilinmiyorsa tam konteyner adına göre eşleştirme. Panelden sabit kimlikle takip seçeneği.
+- Kaynak numarasını, logları, okuma konumunu, alarm ayarlarını ve bildirimleri koruma. Eski ve yeni konteyner kimliklerini, zamanı ve eşleşme yöntemini geçmişte gösterme.
+- Eksik envanterde, çakışan takiplerde, birden fazla adayda ve başka bir kaynağın geçmişi veya ayarları varsa otomatik geçişi engelleme.
+
+**Kabul ölçütü** — Gerçek Compose yeniden oluşturma işleminde iki farklı konteynerin logları tek takipte görünür. Eski kimlikle gelen yeni sürüm paketleri reddedilir. Aynı adlı farklı ajanlar ayrıdır. Sabit kimlikle takipte yeni konteyner devralınmaz. Çalışan yeni konteynerin kesin eşleşmesi önceki kesinti alarmını kapatır.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

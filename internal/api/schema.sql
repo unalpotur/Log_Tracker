@@ -11,6 +11,22 @@ CREATE TABLE IF NOT EXISTS sources (
  issue TEXT NOT NULL DEFAULT '', rule TEXT NOT NULL DEFAULT '',
  UNIQUE(agent_id,kind,key)
 );
+-- Older installations have no tracking row. They follow by exact name
+-- until their agent supplies a Compose identity for the current ID.
+CREATE TABLE IF NOT EXISTS docker_tracking (
+ source_id INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+ automatic INTEGER NOT NULL DEFAULT 1, project TEXT NOT NULL DEFAULT '',
+ service TEXT NOT NULL DEFAULT '', one_off INTEGER NOT NULL DEFAULT 0,
+ shared INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS docker_replacements (
+ id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL REFERENCES sources(id),
+ old_key TEXT NOT NULL, new_key TEXT NOT NULL, old_name TEXT NOT NULL, new_name TEXT NOT NULL,
+ method TEXT NOT NULL CHECK(method IN ('compose','name')), changed_at INTEGER NOT NULL,
+ retired_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS replacements_by_source ON docker_replacements(source_id,id);
+CREATE INDEX IF NOT EXISTS replacements_retired ON docker_replacements(retired_id);
 CREATE TABLE IF NOT EXISTS logs (
  id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL REFERENCES sources(id),
  uid TEXT NOT NULL, time INTEGER NOT NULL, level TEXT NOT NULL, message TEXT NOT NULL,

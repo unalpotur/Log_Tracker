@@ -136,8 +136,13 @@ function filterError(filter: URLSearchParams) {
 }
 
 function sourceNotice(agent?: Agent, source?: Source) {
-  if (source && !source.present)
-    return 'Bu kaynak son envanterde yok. Aynı adı taşıyan yeni bir kaynak ayrı takip edilir.'
+  if (source && !source.present) {
+    const missing = 'Bu kaynak son envanterde yok.'
+    if (source.kind !== 'docker' || !source.tracked) return missing
+    if (!source.followReplacements || source.compose?.oneOff)
+      return missing + ' Takip bu konteynerin kimliğine sabitlenmiş.'
+    return missing + ' ' + (source.issue || 'Aynı ajanda tek bir eşleşme bekleniyor.')
+  }
   if (source && !source.tracked) return 'Bu kaynağın takibi kapalı. Arşivdeki son kayıtlar gösteriliyor.'
   if (agent && !agent.online)
     return agent.lastSeen
