@@ -41,6 +41,8 @@ test('Müşteri grubuna göre izleyici ve operatör erişimi, parola değişimi 
   await page.getByRole('button', { name: 'Yenile', exact: true }).click()
   await expect(page.getByText('ankara-01', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Erişim yönetimi' }).click()
+  const heading = page.locator('#user-heading')
+  await expect(heading).toHaveCSS('overflow-wrap', 'normal')
   const dialog = page.getByRole('dialog')
   const add = page.getByRole('button', { name: 'Grup ekle' })
   await add.focus()
@@ -67,6 +69,12 @@ test('Müşteri grubuna göre izleyici ve operatör erişimi, parola değişimi 
   await expect(dialog.getByRole('combobox')).toHaveValue('viewer')
   for (const width of [1360, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 795 })
+    // Firefox can wrap the final letter inside the flex heading without overflowing the page.
+    expect(
+      await heading.evaluate(
+        (el) => el.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)),
+      ),
+    ).toBeTruthy()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
     expect(await dialog.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')

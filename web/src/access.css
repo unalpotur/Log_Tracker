@@ -21,9 +21,6 @@
 .access-feedback:empty {
   display: none;
 }
-.access-section {
-  overflow-wrap: anywhere;
-}
 .access-section > .spread {
   flex-wrap: wrap;
   padding: 16px 21px;
@@ -43,6 +40,7 @@
 }
 .directory-row,
 .unassigned {
+  overflow-wrap: anywhere;
   font-size: 0.86rem;
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(90px, 0.8fr) minmax(0, 1.65fr) minmax(90px, 0.7fr) 82px;
