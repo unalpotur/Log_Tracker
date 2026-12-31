@@ -35,6 +35,9 @@ func main() {
 		}
 		return
 	}
+	if !*once {
+		go c.RunMetrics(ctx, false)
+	}
 	for {
 		err = c.Once(ctx)
 		if ctx.Err() != nil {
@@ -47,6 +50,7 @@ func main() {
 			log.Printf("Eşitleme başarısız: %v", err)
 		}
 		if *once {
+			c.RunMetrics(ctx, true)
 			return
 		}
 		select {

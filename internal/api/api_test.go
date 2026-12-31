@@ -221,7 +221,7 @@ func TestNetworkDemoAndPrivateServer(t *testing.T) {
 		}
 		defer s.Close()
 		handler := s.Handler(nil)
-		for _, path := range []string{"overview", "agent/sync", "agent/batch", "login"} {
+		for _, path := range []string{"overview", "agent/sync", "agent/batch", "agent/metrics", "login"} {
 			method := "POST"
 			if path == "overview" {
 				method = "GET"

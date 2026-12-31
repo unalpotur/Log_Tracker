@@ -240,7 +240,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               (!id ? (
                 <AgentList data={data} add={() => open('add')} />
               ) : agent ? (
-                <Sources key={id} agent={agent} />
+                <Sources key={id} agent={agent} end={data.end} />
               ) : (
                 <p>Ajan bulunamadı.</p>
               ))}

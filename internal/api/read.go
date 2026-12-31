@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -33,9 +34,10 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
       count(CASE WHEN present=1 AND kind='docker' THEN 1 END),
       count(CASE WHEN tracked=1 THEN 1 END),
       count(CASE WHEN tracked=1 AND (present=0 OR s.issue!='') THEN 1 END),
-      coalesce(active.total,0),coalesce(active.health,0)
+      coalesce(active.total,0),coalesce(active.health,0),
+      coalesce((SELECT payload FROM agent_metrics WHERE agent_id=a.id AND bucket>=? ORDER BY bucket DESC LIMIT 1),'null')
       FROM agents a LEFT JOIN sources s ON a.id=s.agent_id LEFT JOIN active ON active.machine=a.id
-      GROUP BY a.id ORDER BY a.name COLLATE NOCASE`)
+      GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, at/minute-1440)
 	if failed(w, err) {
 		return
 	}
@@ -44,12 +46,12 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	var open, healthOpen int64
 	for rows.Next() {
 		var id, last, services, dockers, tracked, issues, alarms, health int64
-		var name, host, ip, issue string
-		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &services, &dockers, &tracked, &issues, &alarms, &health)) {
+		var name, host, ip, issue, sample string
+		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
 			return
 		}
 		agents = append(agents, object{"id": id, "name": name, "host": host, "ip": ip, "lastSeen": last, "issue": issue, "services": services,
-			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "online": last > 0 && at-last < offlineAfter})
+			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "metrics": json.RawMessage(sample), "online": last > 0 && at-last < offlineAfter})
 		open += alarms
 		healthOpen += health
 	}

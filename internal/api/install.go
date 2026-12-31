@@ -182,7 +182,7 @@ func (s *Server) runInstall(job installation, req provision.Request) {
 	defer remote.Close()
 	stage("preparing", "")
 	key := secret()
-	bundle, err := deploy.Bundle(remote.Arch, s.publicURL, key, s.agentCA, req.Docker)
+	bundle, err := deploy.Bundle(remote.Arch, s.publicURL, key, s.agentCA, req.Docker, req.Nvidia)
 	if err != nil {
 		stage("failed", "Linux ajan paketi hazırlanamadı.")
 		return

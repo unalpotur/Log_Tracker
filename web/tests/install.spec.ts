@@ -22,6 +22,7 @@ test('SSH kurulumu, makine kimliği ve ilk envanter', async ({ page, baseURL }) 
         username: 'operator',
         password: 'test-only',
         docker: true,
+        nvidia: true,
         fingerprint,
       })
       await route.fulfill({ status: 202, json: { id: 'mock', stage: 'connecting' } })
@@ -55,8 +56,12 @@ test('SSH kurulumu, makine kimliği ve ilk envanter', async ({ page, baseURL }) 
   await expect(password).toHaveAttribute('type', 'text')
   await page.getByLabel('Parolayı gizle').click()
   await expect(password).toHaveAttribute('type', 'password')
-  await expect(page.getByRole('checkbox')).not.toBeChecked()
-  await page.getByRole('checkbox').check()
+  const docker = page.getByRole('checkbox', { name: /Docker/ })
+  const gpu = page.getByRole('checkbox', { name: /NVIDIA/ })
+  await expect(docker).not.toBeChecked()
+  await expect(gpu).not.toBeChecked()
+  await docker.check()
+  await gpu.check()
   await expect(dialog).toContainText('root düzeyinde')
   const checkLayout = async () => {
     for (const width of [1440, 375, 320]) {

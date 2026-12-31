@@ -24,7 +24,7 @@ func Available() bool {
 
 // Bundle contains only release artifacts and the new machine's scoped token.
 // SSH credentials are never part of the archive.
-func Bundle(arch, server, token string, ca []byte, docker bool) (*bytes.Reader, error) {
+func Bundle(arch, server, token string, ca []byte, docker, nvidia bool) (*bytes.Reader, error) {
 	if arch != "amd64" && arch != "arm64" {
 		return nil, errors.New("desteklenmeyen mimari")
 	}
@@ -56,6 +56,11 @@ func Bundle(arch, server, token string, ca []byte, docker bool) (*bytes.Reader, 
 	}
 	if docker {
 		if err := add("docker", nil, 0600); err != nil {
+			return nil, err
+		}
+	}
+	if nvidia {
+		if err := add("nvidia", nil, 0600); err != nil {
 			return nil, err
 		}
 	}

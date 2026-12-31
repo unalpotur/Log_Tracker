@@ -42,6 +42,7 @@ type Request struct {
 	Password    string `json:"password"`
 	Fingerprint string `json:"fingerprint"`
 	Docker      bool   `json:"docker"`
+	Nvidia      bool   `json:"nvidia"`
 }
 
 var (
@@ -224,7 +225,7 @@ set -eu
 umask 077
 work=$(mktemp -d /var/tmp/logscope.XXXXXXXX)
 cleanup() {
-  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker input; do
+  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input; do
     if test -f "$work/$file"; then unlink "$work/$file"; fi
   done
   rmdir "$work"
@@ -235,6 +236,7 @@ printf "LOGSCOPE_READY\n"
 tar -xf -
 set --
 if test -f docker; then set -- --docker; fi
+if test -f nvidia; then set -- "$@" --nvidia; fi
 LOGSCOPE_REMOTE_INSTALL=1 /bin/bash ./install-agent.sh "$@" <input
 ' 2>&1
 `

@@ -10,6 +10,28 @@ import (
 	"logscope/internal/model"
 )
 
+func demoMetrics(agent, at int64) model.Metrics {
+	const gib = 1 << 30
+	x := float64(at)/60000 + float64(agent)*7
+	cpu := math.Round(38 + 18*math.Sin(x/4) + 11*math.Cos(x*1.7) + 9*math.Sin(x*3.2))
+	ram := int64((15 + float64(agent) + 2*math.Sin(x/13)) * gib)
+	used := (260 + 32*agent) * gib
+	if agent == 2 {
+		used = 465 * gib
+	}
+	m := model.Metrics{CPU: &cpu, Memory: &model.Memory{Used: ram, Total: 32 * gib},
+		Disks: []model.Disk{{Mount: "/", Memory: model.Memory{Used: used, Total: 500 * gib}, Available: 490*gib - used}},
+		GPUs:  []model.GPU{}, GPUStatus: "unsupported"}
+	if agent == 1 || agent == 4 {
+		m.Disks = append(m.Disks, model.Disk{Mount: "/data", Memory: model.Memory{Used: 611 * gib, Total: 1024 * gib}, Available: 413 * gib})
+		busy := math.Round(51 + 25*math.Sin(x/2) + 14*math.Cos(x*1.9))
+		temp := math.Round(44 + busy/3)
+		m.GPUStatus = "ok"
+		m.GPUs = []model.GPU{{Index: 0, Name: "NVIDIA RTX A4000", Percent: &busy, Temperature: &temp, Memory: &model.Memory{Used: 9 * gib, Total: 16 * gib}}}
+	}
+	return m
+}
+
 // Demo identities and records only exist in a disposable in-memory database.
 func (s *Server) seed() error {
 	tx, err := s.db.Begin()
@@ -36,6 +58,16 @@ func (s *Server) seed() error {
 		_, err = tx.Exec("INSERT INTO agents(id,name,token_hash,host,ip,last_seen) VALUES(?,?,?,?,?,?)", i+1, name, digest(secret()), name, fmt.Sprintf("10.20.0.%d", 11+i), seen)
 		if err != nil {
 			return err
+		}
+		for ago := int64(1440); ago >= 0; ago-- {
+			if (ago > 360 && ago%15 != 0) || (ago > 60 && ago%5 != 0) {
+				continue
+			}
+			at := seen - ago*minute
+			id := int64(i + 1)
+			if err = saveMetrics(tx, id, at, demoMetrics(id, at)); err != nil {
+				return err
+			}
 		}
 		n := len(srcNames) - i%4
 		for j := 0; j < n; j++ {
@@ -121,6 +153,15 @@ func (s *Server) DemoTick(t time.Time) error {
 	}
 	defer tx.Rollback()
 	if _, err = tx.Exec("UPDATE agents SET last_seen=?-id*1000 WHERE id BETWEEN 1 AND 5", t.UnixMilli()); err != nil {
+		return err
+	}
+	for id := int64(1); id <= 5; id++ {
+		at := t.UnixMilli() - id*1000
+		if err = saveMetrics(tx, id, at, demoMetrics(id, at)); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec("DELETE FROM agent_metrics WHERE bucket<?", t.UnixMilli()/minute-1440); err != nil {
 		return err
 	}
 	if _, err = tx.Exec("UPDATE sources SET cursor=? WHERE tracked=1 AND agent_id BETWEEN 1 AND 5", t.UnixMilli()); err != nil {

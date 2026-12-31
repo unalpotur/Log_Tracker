@@ -80,6 +80,15 @@ Yalnızca ayrılmış test makineleri kullanın. Kritik servislerin durumunu de�
 
 Linux amd64 üzerinde gerçek Compose denemesinde iki farklı konteyner kimliği için tek kaynak ve tek değişiklik kaydedildi. Yeniden oluşturma öncesi hata ile yeni konteynerin ilk hatası arşivlendi. İki log alarmı oluştu, kesinti alarmı açılmadı.
 
+## Faz 11 kabul kontrolleri
+
+1. `go test -race -count=1 -run 'Metric|BundleDeviceAccess' ./...` ile CPU farkı, kullanılabilir RAM, yerel disk seçimi, GPU ayrıştırma, kimlik doğrulaması, envanter kesintisi ve zaman aralığı testlerini çalıştırın. Paket içindeki izinleri sınamak için önce `./scripts/build.sh` çalıştırın.
+2. `python3 scripts/check-tls.py` gerçek ajanın gönderdiği ölçümleri HTTPS üzerinden okur. Sunucu yeniden açıldığında aynı ölçümün geçmişte bulunduğunu doğrular.
+3. `npm --prefix web test -- metrics.spec.ts install.spec.ts` ile izin seçeneklerini, ajan karşılaştırmasını, %0 kullanım ile eksik veri ayrımını, çoklu GPU seçimini, grafikteki kesintileri, klavyeyi ve 320–1440 piksel ekranları kontrol edin.
+4. NVIDIA bulunan test makinesinde `nvidia-smi`, `free -b` ve `df -B1 /` ile panel değerlerini karşılaştırın. Örnekleme anları farklı olabileceği için kapasite ve aygıt numaralarını birebir, değişken kullanımı yakın zamanlı örneklerle kontrol edin.
+
+Linux amd64 denemesinde iki geçici systemd servisi aynı ajanın farklı aygıt izinlerini sınadı. GPU erişimi yokken CPU, RAM ve kök disk okundu. NVIDIA aygıtları açıldığında RTX 3050 üzerinde kullanım, sıcaklık ve 6 GiB toplam GPU belleği de ölçüldü. Çoklu GPU senaryosu örnek verilerle sınandı.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.

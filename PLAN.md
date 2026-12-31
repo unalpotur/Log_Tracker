@@ -20,7 +20,7 @@
 | 9. Gelişmiş kurallar | Uygulandı | Gerçek log örnekleriyle istisnaları ve yanlış alarm oranını değerlendirme |
 | 10. Canlı log ekranı | Uygulandı | Yoğun kaynaklarda ve ters vekil arkasında akış gecikmesini ölçme |
 | 10.1. Kalıcı Docker takibi | Uygulandı, gerçek Compose yeniden oluşturma testi geçti | Diğer makinelerde ajan sürümünü ve Compose etiketlerini doğrulama |
-| 11. Sistem ölçümleri | Başlatılmadı | CPU, RAM, disk ve GPU |
+| 11. Sistem ölçümleri | Uygulandı, Linux amd64 ve NVIDIA GPU ile denendi | Diğer makinelerde ajan yükseltme ve arm64 donanım denemesi |
 | 12. Veri koruma | Başlatılmadı | Saklama, temizleme ve maskeleme |
 | 13. Ajan yönetimi | Başlatılmadı | Güncelleme, onarım ve kaldırma |
 | 14. Hata analizi | Başlatılmadı | Yapay zekâ ile açıklama ve çözüm önerileri |
@@ -129,5 +129,13 @@
 - Eksik envanterde, çakışan takiplerde, birden fazla adayda ve başka bir kaynağın geçmişi veya ayarları varsa otomatik geçişi engelleme.
 
 **Kabul ölçütü** — Gerçek Compose yeniden oluşturma işleminde iki farklı konteynerin logları tek takipte görünür. Eski kimlikle gelen yeni sürüm paketleri reddedilir. Aynı adlı farklı ajanlar ayrıdır. Sabit kimlikle takipte yeni konteyner devralınmaz. Çalışan yeni konteynerin kesin eşleşmesi önceki kesinti alarmını kapatır.
+
+## Faz 11 — Sistem ölçümleri
+
+- Ajan başına CPU, RAM, yerel disk doluluğu ve kullanılabilir alan. NVIDIA kartları için kullanım yüzdesi, sıcaklık ve GPU belleği. Docker erişiminden bağımsız, isteğe bağlı GPU izni.
+- Log aktarımından ayrı ölçüm gönderimi, merkez zamanına göre dakika başına son örnek ve 24 saatlik geçmiş. Ölçüm paketi ajan bağlantısı alarmını kapatmaz.
+- Ajan karşılaştırması, makine ayrıntısında disk ve kart seçimi, 1/6/24 saatlik grafik, klavyeyle gezinme ve ölçüm tablosu. Eski veya eksik veri açıkça işaretlenir.
+
+**Kabul ölçütü** — Ajanlar birbirinin ölçümüne yazamaz. Yeniden başlatmada geçmiş korunur. GPU izni verilmediğinde CPU, RAM ve disk okunur. Kullanımın sıfır olması, ölçüm yokluğu ve ayrılmış GPU belleği ayırt edilir. Eski ajanlar log takibini sürdürebilir. Ölçüm geçmişinin sınırı log arşivini değiştirmez.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

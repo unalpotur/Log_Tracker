@@ -2,6 +2,23 @@
 set -euo pipefail
 umask 077
 cd -- "$(dirname -- "$0")"
+# Preserve PrivateDevices. NVML opens the control node and each adapter
+# O_RDWR. Do not expose unrelated devices, modeset or UVM to the agent.
+nvidia_config() {
+  if ! command -v nvidia-smi >/dev/null || [[ ! -c /dev/nvidiactl ]]; then return 0; fi
+  local device
+  local nodes=()
+  for device in /dev/nvidia[0-9]*; do
+    if [[ $device =~ ^/dev/nvidia[0-9]+$ && -c $device && ! -L $device ]]; then nodes+=("$device"); fi
+  done
+  if (( ${#nodes[@]} )); then
+    echo '[Service]'
+    for device in /dev/nvidiactl "${nodes[@]}"; do
+      printf 'BindReadOnlyPaths=-%s\nDeviceAllow=%s rw\n' "$device" "$device"
+    done
+  fi
+}
+if [[ $# == 1 && $1 == --print-nvidia-config ]]; then nvidia_config; exit 0; fi
 if (( EUID != 0 )); then echo "Yönetici yetkisi gerekli." >&2; exit 1; fi
 if [[ ! -x ./logscope-agent || ! -f ./logscope-agent.service ]]; then echo "Açılmış Linux paketinin içinden çalıştırın." >&2; exit 1; fi
 exec 9>/run/logscope-agent-install.lock
@@ -14,13 +31,20 @@ if getent passwd logscope-agent >/dev/null || getent group logscope-agent >/dev/
   echo "logscope-agent hesabı veya grubu zaten var. Mevcut hesaba dokunulmadı." >&2; exit 43
 fi
 docker=0
-if [[ $# == 1 && $1 == --docker ]]; then
+nvidia=0
+for option in "$@"; do
+  case "$option" in
+    --docker) docker=1 ;;
+    --nvidia) nvidia=1 ;;
+    *) echo "Kullanım: sudo ./install-agent.sh [--docker] [--nvidia]" >&2; exit 1 ;;
+  esac
+done
+if (( docker )); then
   if ! command -v docker >/dev/null || ! getent group docker >/dev/null || [[ ! -S /var/run/docker.sock ]]; then
     echo "Docker CLI, docker grubu ve /var/run/docker.sock gerekli." >&2; exit 1
   fi
   echo "Docker grubuna erişim bu makinede root düzeyinde yetki verir."
-  docker=1
-elif (( $# != 0 )); then echo "Kullanım: sudo ./install-agent.sh [--docker]" >&2; exit 1; fi
+fi
 read -rp "Merkez adresi (https://sunucu:8443): " server
 if [[ ! $server =~ ^https://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(:[0-9]{1,5})?/?$ && ! $server =~ ^http://127\.0\.0\.1(:[0-9]{1,5})?/?$ ]]; then
   echo "Bir HTTPS adresi veya aynı makine için http://127.0.0.1:8080 girin." >&2; exit 1
@@ -36,7 +60,7 @@ install -d -m 0700 /etc/logscope
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin logscope-agent
 rollback_new_agent() {
   systemctl disable --now logscope-agent.service >/dev/null 2>&1 || true
-  for item in /etc/systemd/system/logscope-agent.service.d/{docker,ca}.conf /etc/logscope/{agent.env,agent-ca.pem} /usr/local/bin/logscope-agent /etc/systemd/system/logscope-agent.service; do
+  for item in /etc/systemd/system/logscope-agent.service.d/{docker,ca,nvidia}.conf /etc/logscope/{agent.env,agent-ca.pem} /usr/local/bin/logscope-agent /etc/systemd/system/logscope-agent.service; do
     if [[ -f "$item" ]]; then unlink "$item"; fi
   done
   rmdir /etc/systemd/system/logscope-agent.service.d 2>/dev/null || true
@@ -62,6 +86,13 @@ fi
 if (( docker )); then
   install -d -m 0755 /etc/systemd/system/logscope-agent.service.d
   printf '[Service]\nSupplementaryGroups=docker\n' > /etc/systemd/system/logscope-agent.service.d/docker.conf
+fi
+if (( nvidia )); then
+  gpu_config=$(nvidia_config)
+  if [[ -n $gpu_config ]]; then
+    install -d -m 0755 /etc/systemd/system/logscope-agent.service.d
+    printf '%s\n' "$gpu_config" >/etc/systemd/system/logscope-agent.service.d/nvidia.conf
+  fi
 fi
 systemctl daemon-reload
 if [[ ${LOGSCOPE_REMOTE_INSTALL:-0} == 1 && -s ./agent-ca.pem ]]; then

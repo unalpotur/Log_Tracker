@@ -32,6 +32,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `POST /agents` | `{"name":"api-prod-01"}` ile bekleyen ajan oluşturur. Dönen `id` ve `token` alanlarından anahtar sadece bu yanıtta görülür. |
 | `POST /agents/{id}/rotate` | Yeni anahtar üretir ve eskisini geçersiz kılar. |
 | `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu, `rule`, `rules` ve `policy`. Gelişmiş kural yoksa `rules` alanı `null` döner. `present=false` son envanterde bulunmayan kaynaktır. |
+| `GET /agents/{id}/metrics?hours=1` | Tek ajanın sistem ölçümleri. `hours` için 1, 6 veya 24. Varsayılan 1 saattir. |
 | `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `rule`, `rules`, `policy` ve `healthEnabled` takip durumundan ayrı gönderilir. Docker için `followReplacements` tek başına veya bu iki istek türünden biriyle kullanılabilir. |
 | `GET /sources/{id}/replacements` | Docker kaynağının en son 20 kimlik değişikliğini döndürür. Daha eski kayıtlar için son satırın `id` değerini `before` ile gönderin. |
 | `POST /rules/preview` | Bir kural taslağıyla tek örneği değerlendirir. Yönetici oturumu gerekir. Kaynak ayarı, log, alarm veya bildirim oluşturmaz. |
@@ -43,6 +44,12 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
 
 Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır döndürür. `{"rows":[...],"more":true}` alırsanız son satırın `id` değerini `before` parametresine geçin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
+
+## Sistem ölçümleri
+
+`GET /overview` içindeki her ajanın `metrics` alanı merkeze ulaşan son örnektir. Örnek yoksa `null` döner. Örnek, aşağıdaki `POST /agent/metrics` gövdesine merkezin eklediği `at` zamanını da taşır. Çevrimdışı ajanlarda veya 35 saniyeden eski örneklerde panel güncellik uyarısı gösterir.
+
+`GET /agents/{id}/metrics?hours=6` yanıtında `agentId`, `start`, `end`, `interval` ve eskiden yeniye sıralı `samples` bulunur. Süreler milisaniyedir. Merkez 1, 6 ve 24 saatlik görünümlerde sırasıyla 1, 5 ve 15 dakikalık UTC aralıklarının son geçerli örneğini döndürür. Zaman eksenindeki boşluklar doldurulmaz. Ajan kayıtlı fakat verisi yoksa `samples: []`, kayıtlı değilse `404`, geçersiz aralıkta `400` döner.
 
 ## Kalıcı Docker takibi
 
@@ -199,7 +206,7 @@ Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örne
 | Yöntem ve yol | Girdi ve yanıt |
 |---|---|
 | `POST /installs/host-key` | `{"ip":"192.0.2.15","port":22}` gönderin. `algorithm` ve `fingerprint` döner. Bu adımda kullanıcı bilgisi gönderilmez. |
-| `POST /installs` | `ip`, sayısal `port`, `username`, `password`, doğrulanmış `fingerprint` ve tercihe bağlı `docker` (boolean, varsayılan `false`). `202` ile `id` ve `stage` döner. |
+| `POST /installs` | `ip`, sayısal `port`, `username`, `password`, doğrulanmış `fingerprint` ve tercihe bağlı `docker`, `nvidia` (boolean, varsayılan `false`). NVIDIA izni yalnız ilgili aygıtlar ve `nvidia-smi` mevcutsa eklenir. `202` ile `id` ve `stage` döner. |
 | `GET /installs/{id}` | Kurulum durumu, varsa `agentId`, `services`, `dockers` ve `error`. Servis ve konteyner sayısı sıfır olduğunda ilgili alan yer almayabilir. |
 
 Tek IPv4 veya IPv6 adresi gönderin. SSH portu belirtilmezse 22 kullanılır. İstek gövdesi en fazla 8 KiB olabilir. SSH parolasını sadece onaylanan kurulumun HTTPS istek gövdesinde kullanın. İstek gövdesi kaydını ara sunucularda da kapatın.
@@ -210,7 +217,29 @@ Kurulum kayıtları bellekte tutulur. Merkez yeniden başladığında sonuçlar�
 
 ## Ajan protokolü
 
-Ajanlar yalnızca aşağıdaki iki uca `Authorization: Bearer <ajan anahtarı>` ile bağlanır. Anahtarlar sunucuda özet olarak tutulur. Anahtarı sorgu dizgesine yazmayın.
+Ajanlar aşağıdaki üç uca `Authorization: Bearer <ajan anahtarı>` ile bağlanır. Anahtarlar sunucuda özet olarak tutulur. Anahtarı sorgu dizgesine yazmayın.
+
+### POST /agent/metrics
+
+Ölçümler log aktarımından bağımsız gönderilir. Ajan numarası anahtardan, zaman merkez saatinden alınır. İstek gövdesinde `agentId` ve `at` bulunmaz. Örnek paket aşağıdadır.
+
+```json
+{
+  "cpuPercent": 21.5,
+  "memory": {"used": 4294967296, "total": 17179869184},
+  "disks": [{"mount": "/", "used": 32212254720, "total": 107374182400, "available": 73014444032}],
+  "gpuStatus": "ok",
+  "gpus": [
+    {"index": 0, "name": "NVIDIA RTX A4000", "percent": 0, "temperature": 44,
+     "memory": {"used": 2147483648, "total": 17179869184}}
+  ]
+}
+```
+
+- Boyutlar bayt, sıcaklık °C, kullanım değerleri 0–100 arasındadır. Okunamayan CPU, RAM, kart kullanımı, sıcaklık veya kart belleği `null` olabilir. Sıfır geçerli bir ölçümdür.
+- `gpuStatus` kartlar okunabiliyorsa `ok`, araç yoksa `unsupported`, aygıt erişimi veya sorgu başarısızsa `unavailable` olur. Son iki durumda `gpus` boştur.
+- En az bir ölçüm gerekir. Gövde en fazla 64 KiB, liste başına sınır 32 aygıttır. Yinelenen bağlama noktaları ve GPU numaraları, kapasiteyi aşan değerler ve bilinmeyen alanlar reddedilir.
+- Başarılı istekte `{"ok":true}` döner. Her dakika aynı ajanın önceki örneği yenilenir. Yeni kayıt geldiğinde 24 saatlik pencerenin öncesindeki dakika kayıtları temizlenir. Loglar ve alarmlar bu işlemden etkilenmez. Ölçüm paketi envanter bağlantı zamanını yenilemez.
 
 ### POST /agent/sync
 

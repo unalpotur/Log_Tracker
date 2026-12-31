@@ -2,6 +2,8 @@
 
 Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimleri isteğe bağlıdır.
 
+**Ajanlar → Sistem ölçümleri** ekranında CPU, RAM, disk ve NVIDIA GPU kullanımını makineler arasında karşılaştırabilirsiniz. Bir makineyi açarak son 24 saatin grafiğini ve ölçüm tablosunu inceleyebilirsiniz.
+
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
 
 [Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)
@@ -85,12 +87,12 @@ Bu modda sadece aynı makinedeki tarayıcı ve ajanlar bağlanır. İki kurulum 
 
 ### Panelden SSH ile kurulum
 
-![Linux ajanı için SSH bağlantısı ve isteğe bağlı Docker erişimi](docs/ssh-install.png)
+![Linux ajanı için SSH bağlantısı ve isteğe bağlı Docker ve NVIDIA erişimi](docs/ssh-install.png)
 
 Hedefte Linux amd64 veya arm64, systemd, journald, SSH ile parola girişi, Bash, tar, flock, useradd ve `systemd-journal` grubu gerekir. Merkez hedefin SSH portuna, hedef de merkezin HTTPS portuna erişebilmelidir. SSH hesabı root olmalı veya aynı parolayla ya da parolasız olarak terminal gerektirmeden [sudo](https://manpages.debian.org/trixie/sudo/sudo.8.en.html) çalıştırabilmelidir. SSH anahtarı veya ikinci faktör gerektiren makineler için elle kurulum yolunu kullanın.
 
 1. HTTPS yönetici panelinde **Ajan kur** seçin. Hedef IP adresini, SSH portunu (varsayılan `22`), kullanıcı adını ve SSH parolasını girin. **Merkez API** adresini kontrol edin.
-2. Konteynerlere de erişim gerekiyorsa **Docker konteynerlerini de getir** seçeneğini açın. Bunun için Docker CLI, standart soket ve `docker` grubu gerekir. Bu seçenek varsayılan olarak kapalıdır ve ajana root düzeyinde yetki verir.
+2. **Docker konteynerlerini de getir** için Docker CLI, standart soket ve `docker` grubu gerekir. Bu seçenek ajana root düzeyinde yetki verir. NVIDIA sürücüsü ve `nvidia-smi` kuruluysa **NVIDIA GPU ölçümlerini etkinleştir** seçeneğiyle GPU aygıtlarına erişim verebilirsiniz. İki izin birbirinden bağımsızdır ve varsayılan olarak kapalıdır. CPU, RAM ve disk ölçümleri otomatik başlar.
 3. **SSH kimliğini al** ile yalnızca IP ve port merkeze gönderilir. Gösterilen SHA-256 parmak izini güvenilir bir kanaldan doğrulayın. Örneğin hedef sistemin konsolunda aşağıdaki komutla kayıtlı sunucu anahtarlarını listeleyin.
 4. Eşleşiyorsa **Doğrula ve kur** seçin. Merkez [sunucu anahtarını](https://pkg.go.dev/golang.org/x/crypto/ssh#HostKeyCallback) tekrar kontrol eder. Anahtar değiştiyse makineye parola göndermeden durur. Merkez SSH parolasını veritabanına veya uygulama günlüklerine yazmaz.
 5. Merkez mimariye uygun ajanı kendi paketinden aktarır, hedefin HTTPS erişimini sınar ve `logscope-agent.service` birimini etkinleştirir. IP adresini ajan adı olarak kullanır. Aynı makinedeki mevcut kurulumu değiştirmez.
@@ -121,6 +123,8 @@ Servislerle birlikte Docker izlenecekse aşağıdaki komutu kullanın. Docker CL
 ```bash
 sudo ./install-agent.sh --docker
 ```
+
+Yeni kurulumda NVIDIA ölçümleri için `sudo ./install-agent.sh --nvidia` kullanın. İki seçenek birlikte verilebilir. Mevcut ajanlarda [sistem ölçümleri](#sistem-ölçümleri) bölümündeki yükseltme adımlarını izleyin.
 
 **Yetki sınırı** — Ajan `systemd-journal` grubuyla günlükleri okuyabilir. `--docker` seçeneği ajana Docker grubunu da verir. [Docker belgelerine göre](https://docs.docker.com/engine/install/linux-postinstall/) bu grup standart kurulumda root düzeyinde yetkilidir. Ajan yalnızca envanter ve log komutları kullanır. Soketin verdiği yetki daha geniştir. Docker erişimini yalnızca buna izin verilen makinelerde etkinleştirin.
 
@@ -157,6 +161,7 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 | İşlem | Panelde izlenecek yol |
 |---|---|
 | İzlemeye başlama | **Ajanlar → makine → Servisler / Docker → Takip et** |
+| Makine yükünü inceleme | **Ajanlar → Sistem ölçümleri** ile karşılaştırın. Makineyi açıp **CPU**, **RAM**, **Disk** veya **GPU** seçin. |
 | Docker takibini ayarlama | **Ajanlar → makine → Docker** bölümünde konteyner adına tıklayın. Takip biçimini ve kimlik değişikliklerini görebilirsiniz. |
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
 | Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
@@ -169,6 +174,50 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 İlk takip anından sonraki **tüm seviyeler** merkezi arşive kaydedilir. Önceden birikmiş günlükler taranmaz. İzlemeyi durdurup yeniden başlatınca yeni bir başlangıç zamanı kaydedilir. Envanter ve genel bakış beş saniyede bir yenilenir. Panel kapalıyken de loglar işlenir.
 
 Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) ile birime ait kayıtları ve [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) ile konteynerin standart çıktı ve hata akışını okur. Önce journald önceliklerini, ardından JSON `level` veya `severity` bilgisini ve düz metin eşleşmelerini kullanır. Örnek tetikleyiciler `ERROR`, `FATAL`, `panic` ve `OutOfMemory`. Aynı kaynak, önem derecesi ve mesaj için tekrarlar tek açık alarmda sayılır. Çözülen hata yinelenirse yeni alarm açılır. Yeni sürümde aşağıdaki ayarlarla bu davranışı kaynak başına değiştirebilirsiniz.
+
+### Sistem ölçümleri
+
+Yeni Linux ajanı, log seçiminden bağımsız olarak yaklaşık 10 saniyede bir makine ölçümlerini merkeze yollar. **Ajanlar → Sistem ölçümleri** görünümünde birden fazla disk veya GPU varsa en yüksek kullanım gösterilir. Bir makineyi seçerek disk bölümünü veya GPU’yu değiştirebilirsiniz.
+
+![Örnek ajanların kaynak kullanımını karşılaştırma](docs/metrics-list.png)
+
+| Ölçüm | Nasıl okunur? |
+|---|---|
+| CPU | Tüm mantıksal işlemcilerin iki örnek arasındaki kullanım yüzdesi. Boşta geçen süre ve G/Ç beklemesi kullanım dışında kalır. |
+| RAM | [Linux çekirdeğinin](https://docs.kernel.org/filesystems/proc.html) bildirdiği toplam bellekten `MemAvailable` çıkarılır. Kullanım ve toplam kapasite birlikte görünür. |
+| Disk | Kök dizin ve desteklenen yerel bölümler. Kullanılan alanın kullanılan ve kullanıcıya açık boş alan toplamına oranı, `df` gibi yukarı yuvarlanır. Ayrılmış bloklar nedeniyle kullanılan ve boş alanın toplamı kapasiteden küçük olabilir. %90 ve üzeri panelde vurgulanır. Bu uyarı bildirim göndermez. |
+| NVIDIA GPU | [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) ile GPU kullanım yüzdesi, sıcaklık ve kullanılan/toplam GPU belleği ayrı ayrı okunur. Kullanımın sıfır olduğu bir anda bellekte hâlâ model bulunabilir. Desteklenmeyen ölçümler boş gösterilir. |
+
+**Geçmiş** görünümünde son 1, 6 veya 24 saati seçin. Merkez her UTC dakikasındaki son örneği saklar. Grafikte sırasıyla 1, 5 ve 15 dakikalık aralıkların son değerleri gösterilir. Anlık zirveler örnekler arasında kalabilir. Grafikte bir noktayı seçerek, klavyede yön tuşlarını kullanarak veya **Ölçüm tablosu** bölümünü açarak zamanı ve değeri okuyabilirsiniz.
+
+![Makinedeki ölçümler ve işlemci kullanım geçmişi](docs/metrics.png)
+
+Ajan çevrimdışıysa veya 35 saniyedir ölçüm gelmediyse panel son veriyi **Güncel değil** olarak işaretler. Eksik aralıklar grafikte boş kalır. GPU okunamadığında diğer ölçümler ve log takibi sürer. Eski ajanlar log toplamaya devam eder. Sistem ölçümleri için önce merkezi, sonra ilgili makinedeki [ajan ikili dosyasını](#kalıcı-docker-takibi) güncelleyin.
+
+**Mevcut ajanda NVIDIA erişimi** — `nvidia-smi` ile kartların göründüğünü kontrol edin. Yeni paketin dizininden aşağıdaki betikle izin listesini inceleyin. [systemd aygıt kuralları](https://man7.org/linux/man-pages/man5/systemd.resource-control.5.html) ile yalnızca `/dev/nvidiactl` ve mevcut numaralı NVIDIA kartlarına okuma/yazma izni verilir. Ajan yalnızca ölçüm sorgular. `PrivateDevices=yes` korunur. Yeni kart eklendiğinde listeyi yeniden kontrol edin.
+
+```bash
+./install-agent.sh --print-nvidia-config
+```
+
+Listelenen aygıtlara izin vermek için aşağıdaki komutları çalıştırın. Çıktı boşsa veya önceden oluşturulmuş bir `nvidia.conf` varsa işlem durur.
+
+```bash
+(
+  set -eu
+  config=$(./install-agent.sh --print-nvidia-config)
+  test -n "$config"
+  dir=/etc/systemd/system/logscope-agent.service.d
+  sudo install -d -m 0755 "$dir"
+  sudo test ! -e "$dir/nvidia.conf"
+  printf '%s\n' "$config" | sudo tee "$dir/nvidia.conf" >/dev/null
+  sudo systemctl daemon-reload
+  sudo systemctl restart logscope-agent
+  sudo systemctl is-active logscope-agent
+)
+```
+
+Son olarak panelde **GPU** satırında kartı ve güncel ölçüm zamanını doğrulayın. GPU erişimi için Docker izni gerekmez.
 
 ### Canlı loglar
 

@@ -1,7 +1,26 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 
+type Memory = { used: number; total: number }
+export type Disk = Memory & { mount: string; available: number }
+export type GPU = {
+  index: number
+  name: string
+  percent: number | null
+  temperature: number | null
+  memory: Memory | null
+}
+export type Metrics = {
+  at: number
+  cpuPercent: number | null
+  memory: Memory | null
+  disks: Disk[]
+  gpus: GPU[]
+  gpuStatus: 'ok' | 'unsupported' | 'unavailable'
+}
+
 export type Agent = {
   id: number
+  metrics: Metrics | null
   name: string
   host: string
   ip: string

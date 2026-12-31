@@ -56,6 +56,7 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
   const [port, setPort] = useState('22')
   const [username, setUsername] = useState('')
   const [docker, setDocker] = useState(false)
+  const [nvidia, setNvidia] = useState(false)
   const [show, setShow] = useState(false)
   const [key, setKey] = useState<HostKey>()
   const [busy, setBusy] = useState(false)
@@ -122,6 +123,7 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
           username: username.trim(),
           password: password.current.value,
           docker,
+          nvidia,
           fingerprint: key.fingerprint,
         })
         password.current.value = ''
@@ -259,6 +261,21 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
                 Docker grubuna erişim ajana bu makinede root düzeyinde yetki verir.
               </p>
             )}
+            <label className="inline ssh-docker">
+              <input
+                type="checkbox"
+                checked={nvidia}
+                onChange={(e) => setNvidia(e.target.checked)}
+                disabled={busy}
+              />
+              NVIDIA GPU ölçümlerini etkinleştir
+            </label>
+            {nvidia && (
+              <p className="notice">
+                nvidia-smi kuruluysa ajana NVIDIA aygıtlarını okuma ve yazma izni verilir. Ajan yalnızca
+                ölçümleri sorgular.
+              </p>
+            )}
           </div>
           <div className="ssh-center">
             <span>Merkez API</span> <strong>{url}</strong>
@@ -282,8 +299,8 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
             </div>
             <pre>{key.fingerprint}</pre>
             <p>
-              {docker ? 'Servisler ve Docker konteynerleri' : 'Servisler'} <b>{url}</b> adresine
-              gönderilecek. Log takibi seçim yaptığınızda başlar.
+              {docker ? 'Servisler, Docker konteynerleri' : 'Servisler'} ve sistem ölçümleri <b>{url}</b>{' '}
+              adresine gönderilecek. Log takibi seçim yaptığınızda başlar.
             </p>
           </div>
         )}

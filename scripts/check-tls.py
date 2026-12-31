@@ -84,14 +84,20 @@ def check(binary_dir, root):
         actual = request("/api/v1/overview")["agents"][0]
         assert actual["online"] and actual["services"] > 0 and actual["dockers"] == 0
         assert actual["tracked"] == 0 and not actual["issue"]
+        sample = actual["metrics"]
+        assert 0 <= sample["cpuPercent"] <= 100
+        assert sample["memory"]["total"] > 0 and sample["disks"][0]["mount"] == "/"
+        assert sample["gpuStatus"] in ("ok", "unsupported", "unavailable")
     with running():
         assert request("/api/v1/overview")["agents"][0]["id"] == agent["id"]
+        metrics = request(f"/api/v1/agents/{agent['id']}/metrics?hours=24")
+        assert metrics["samples"] == [sample]
         with contextlib.closing(sqlite3.connect(db)) as original:
             with contextlib.closing(sqlite3.connect(root / "backup.db")) as copy:
                 original.backup(copy)
                 assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
                 assert copy.execute("SELECT name FROM agents").fetchone()[0] == "tls-pilot"
-    print("HTTPS, agent registration, session expiry, restart and SQLite backup OK")
+    print("HTTPS, agent registration, metrics, session expiry, restart and SQLite backup OK")
 
 
 if __name__ == "__main__":

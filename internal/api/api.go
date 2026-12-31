@@ -137,6 +137,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		mux.HandleFunc("POST /api/v1/logout", s.logout)
 		mux.HandleFunc("POST /api/v1/agent/sync", s.syncAgent)
 		mux.HandleFunc("POST /api/v1/agent/batch", s.ingest)
+		mux.HandleFunc("POST /api/v1/agent/metrics", s.ingestMetrics)
 	}
 	for pattern, fn := range map[string]http.HandlerFunc{
 		"GET /api/v1/notifications":              s.notifications,
@@ -150,6 +151,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"POST /api/v1/agents":                    s.createAgent,
 		"POST /api/v1/agents/{id}/rotate":        s.rotate,
 		"GET /api/v1/agents/{id}/sources":        s.sources,
+		"GET /api/v1/agents/{id}/metrics":        s.metrics,
 		"PATCH /api/v1/sources/{id}":             s.changeWatch,
 		"GET /api/v1/sources/{id}/replacements":  s.replacements,
 		"POST /api/v1/rules/preview":             s.previewRule,

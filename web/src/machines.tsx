@@ -30,6 +30,7 @@ import { ErrorNote, SearchBox, Status, Filter, FaultIcon } from './ui'
 import { AlarmDetail } from './history'
 import { RuleEditor } from './RuleEditor'
 import { DockerSettings, DockerSource } from './DockerSettings'
+import { MetricList, SystemMetrics } from './SystemMetrics'
 
 type AgentProps = { data: Overview; add: () => void }
 type Period = { hours: string; setHours: (s: string) => void }
@@ -249,6 +250,7 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
 }
 export function AgentList({ data, compact, add }: AgentProps & { compact?: boolean }) {
   const [search, set] = useState('')
+  const [metrics, compare] = useState(false)
   const [status, filter] = useState('')
   const agents = data.agents.filter(
     (a) =>
@@ -258,9 +260,20 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
   return (
     <section className="panel list">
       <div className="panel-head spread">
-        <h2>
-          {compact ? 'Ajanlar' : 'Ajan listesi'} <span className="num">{agents.length}</span>
-        </h2>
+        {compact ? (
+          <h2>
+            Ajanlar <span className="num">{agents.length}</span>
+          </h2>
+        ) : (
+          <div className="tabs machine-view">
+            <button aria-pressed={!metrics} onClick={() => compare(false)}>
+              Ajan listesi <span>{agents.length}</span>
+            </button>
+            <button aria-pressed={metrics} onClick={() => compare(true)}>
+              Sistem ölçümleri
+            </button>
+          </div>
+        )}
         <div className="tools">
           <SearchBox value={search} set={set} hint="Ajan veya IP ara" />
           {!compact && (
@@ -277,7 +290,8 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
           )}
         </div>
       </div>
-      {agents.length > 0 && (
+      {metrics && agents.length > 0 && <MetricList agents={agents} end={data.end} />}
+      {!metrics && agents.length > 0 && (
         <div className="agent-row labels" aria-hidden="true">
           <span>Ajan adı</span>
           <span>Durum</span>
@@ -289,37 +303,38 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
           <span>Son bağlantı</span>
         </div>
       )}
-      {agents.slice(0, compact ? 6 : undefined).map((a) => (
-        <a href={'#agents/' + a.id} key={a.id} className="agent-row data-row">
-          <span className="machine">
-            <Server size={17} />
-            <b>{a.name}</b>
-            {!!(a.issue || a.issues) && (
-              <CircleAlert className="warning-text" aria-label="Kaynak erişim sorunu" size={15} />
-            )}
-          </span>
-          <Status agent={a} />
-          <span className="ip">{a.ip || '—'}</span>
-          <span>
-            {a.host ? a.services : '—'}
-            <small> servis</small>
-          </span>
-          <span>
-            {a.host ? a.dockers : '—'}
-            <small> Docker</small>
-          </span>
-          <span>
-            {a.tracked}
-            <small> takipte</small>
-          </span>
-          <span className={a.alarms ? 'count-danger' : ''}>
-            {a.alarms}
-            <small> alarm</small>
-          </span>
-          <span title={when(a.lastSeen)}>{relative(a.lastSeen, data.end)}</span>
-          <ChevronRight size={16} />
-        </a>
-      ))}
+      {!metrics &&
+        agents.slice(0, compact ? 6 : undefined).map((a) => (
+          <a href={'#agents/' + a.id} key={a.id} className="agent-row data-row">
+            <span className="machine">
+              <Server size={17} />
+              <b>{a.name}</b>
+              {!!(a.issue || a.issues) && (
+                <CircleAlert className="warning-text" aria-label="Kaynak erişim sorunu" size={15} />
+              )}
+            </span>
+            <Status agent={a} />
+            <span className="ip">{a.ip || '—'}</span>
+            <span>
+              {a.host ? a.services : '—'}
+              <small> servis</small>
+            </span>
+            <span>
+              {a.host ? a.dockers : '—'}
+              <small> Docker</small>
+            </span>
+            <span>
+              {a.tracked}
+              <small> takipte</small>
+            </span>
+            <span className={a.alarms ? 'count-danger' : ''}>
+              {a.alarms}
+              <small> alarm</small>
+            </span>
+            <span title={when(a.lastSeen)}>{relative(a.lastSeen, data.end)}</span>
+            <ChevronRight size={16} />
+          </a>
+        ))}
       {!agents.length &&
         (data.agents.length ? (
           <p className="empty">Aramanızla eşleşen ajan yok.</p>
@@ -345,7 +360,7 @@ const states: Record<string, string> = {
   stopped: 'Durduruldu',
   active: 'Etkin',
 }
-export function Sources({ agent }: { agent: Agent }) {
+export function Sources({ agent, end }: { agent: Agent; end: number }) {
   const { reload } = useContext(Clock)
   const { data: sources, error } = useQuery<Source[]>('agents/' + agent.id + '/sources')
   const [type, select] = useState('')
@@ -404,6 +419,7 @@ export function Sources({ agent }: { agent: Agent }) {
           <HeartPulse /> {num(agent.healthOpen)} açık sağlık alarmı <ArrowRight />
         </a>
       )}
+      <SystemMetrics agent={agent} end={end} />
       <section className="panel list sources">
         <div className="panel-head spread">
           <div className="tabs">
