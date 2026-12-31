@@ -26,6 +26,7 @@
 | 12.2. Akıllı GPU sağlık yönetimi | Uygulandı, amd64 üzerinde NVML ve alarm döngüsü doğrulandı | Planlı sürücü güncellemesi sonrası kontrol ve fiziksel arm64 testi |
 | 13. Ajan yönetimi | Uygulandı, Ubuntu 22.04 amd64 sanal makinesinde doğrulandı | Diğer dağıtımlarda ve arm64 donanımda bakım denemesi |
 | 14. Hata analizi | Uygulandı, Linux amd64 üzerinde yerel modelle doğrulandı | Farklı servislerden etiketli olaylarla önerilerin doğruluğunu değerlendirme |
+| 14.1. GPU hızlandırma ve model seçimi | Uygulandı, RTX 3050 üzerinde CUDA ve CPU geçişleri denendi | Farklı NVIDIA kartları, bellek yükleri ve büyük modellerde gecikme ölçümü |
 | 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
 
 ## Faz 1 — Merkezi API ve veri katmanı
@@ -179,5 +180,13 @@
 - Modeli isteğe bağlı olarak merkezde çalıştır. Demo, modelin kapalı olması, yoğunluk ve geçersiz yanıt gibi durumlarda kural tabanlı sonucu gerekçesiyle göster.
 
 **Kabul ölçütü** — Yönetici oturumu olmadan gerçek arşiv analiz edilemez. İstemci başka bir metin, model veya hedef gönderemez. Farklı kaynaklardan satırlar karışmaz. Analiz sürerken log alımı devam eder. Analiz alarmı kapatmaz, bildirim göndermez ve makinede komut çalıştırmaz. Model çıktısı ve kural tabanlı değerlendirme arayüzde ayırt edilebilir.
+
+## Faz 14.1 — GPU hızlandırma ve model seçimi
+
+- **Alarmlar → Analiz ayarları** ekranından merkezde kurulu GGUF modellerinden birini ve Otomatik, GPU veya CPU modunu seç. Kaydedilen ayarları yeniden başlatma sonrasında koru.
+- Uygun NVIDIA kartında CUDA kullan. GPU belleği yetersizse, kart yoksa veya CUDA başlatılamazsa CPU'ya geç. Her iki yol da kullanılamadığında kural tabanlı sonuç ver.
+- Gerçek işlemciyi, model sürecinin RAM ve GPU belleğini, karttaki boş alanı, son analiz süresini ve geçiş nedenini göster. Deneme için arşivden bağımsız sabit örnek kullan.
+
+**Kabul ölçütü** — Aynı anda tek model çalışır. Modelin GPU kullandığı kendi süreç kimliğiyle doğrulanır. Etkin bir analiz sırasında seçim değiştirilemez. Başka bir oturumun güncel seçimi eski bir istekle ezilemez. İstemci dosya yolu, komut veya model indirme adresi veremez. Doksan saniye kullanılmayan model bellekten çıkarılır. Model seçimi ajanlara ve takip edilen uygulamalara müdahale etmez.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

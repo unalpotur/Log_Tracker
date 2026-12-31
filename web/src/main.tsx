@@ -17,6 +17,7 @@ import {
   Wrench,
   ListFilter,
   Send,
+  Cpu,
 } from 'lucide-react'
 import '@fontsource-variable/public-sans'
 import './styles.css'
@@ -29,6 +30,7 @@ import { Maintenance } from './Maintenance'
 import { History } from './history'
 import { Notifications } from './notifications'
 import { Protection } from './Protection'
+import { AnalysisSettings } from './AnalysisSettings'
 
 const links = [
   { url: 'overview', title: 'Genel bakış', short: 'Özet', icon: PanelsTopLeft },
@@ -98,9 +100,11 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   const agent = screen === 'agents' && id ? data?.agents.find((a) => a.id === Number(id)) : undefined
   const logView = screen === 'live' || screen === 'logs'
   const current =
-    screen === 'protection'
-      ? { url: 'protection', title: 'Veri koruma' }
-      : links.find((l) => l.url === screen) || links[0]
+    screen === 'analysis'
+      ? { url: 'analysis', title: 'Analiz ayarları' }
+      : screen === 'protection'
+        ? { url: 'protection', title: 'Veri koruma' }
+        : links.find((l) => l.url === screen) || links[0]
   useEffect(() => {
     const change = () => {
       routeTo(location.hash.slice(1))
@@ -190,7 +194,8 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             aria-current={
               url === current.url
                 ? 'page'
-                : screen === 'protection' && url === 'logs'
+                : (screen === 'protection' && url === 'logs') ||
+                    (screen === 'analysis' && url === 'alarms')
                   ? 'location'
                   : undefined
             }
@@ -214,6 +219,11 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             {!logView && (
               <div className={'spread title-row' + (agent ? ' agent-title' : '')}>
                 <div className="inline title">
+                  {screen === 'analysis' && (
+                    <a href="#alarms" className="icon" aria-label="Alarmlara dön">
+                      <ArrowLeft />
+                    </a>
+                  )}
                   {screen === 'protection' && (
                     <a href="#logs" className="icon" aria-label="Log arşivine dön">
                       <ArrowLeft />
@@ -252,6 +262,16 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                 ) : screen === 'alarms' || screen === 'notifications' ? (
                   <div className="inline">
                     {screen === 'alarms' && (
+                      <a
+                        className="secondary"
+                        href="#analysis"
+                        aria-label="Analiz ayarları"
+                        title="Analiz ayarları"
+                      >
+                        <Cpu /> <span className="wide-label">Analiz ayarları</span>
+                      </a>
+                    )}
+                    {screen === 'alarms' && (
                       <a className="secondary" href="#notifications">
                         <Send /> Bildirimler
                       </a>
@@ -287,6 +307,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             )}
             {screen === 'notifications' && <Notifications demo={data.demo} url={data.installURL} />}
             {screen === 'protection' && <Protection demo={data.demo} />}
+            {screen === 'analysis' && <AnalysisSettings />}
             {dialog === 'add' && (
               <Install
                 demo={data.demo}
@@ -349,7 +370,8 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           <p>
             Alarmı veya log satırını açıp Analiz et düğmesine basın. Olası nedeni ve önerilen adımları
             kayıtlardan doğrulayın. Panel, yerel modelin mi yoksa kuralların mı kullanıldığını gösterir.
-            Öneriler otomatik uygulanmaz.
+            Öneriler otomatik uygulanmaz. Alarmlar ekranında Analiz ayarları bölümünden merkezde
+            çalışacak modeli ve işlemciyi seçebilirsiniz.
           </p>
           <h3>Sistem sağlığını izleyin</h3>
           <p>

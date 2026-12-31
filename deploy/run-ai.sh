@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Private, CPU-only llama.cpp for Logscope. No TCP listener or prompt logging.
+# Private Logscope model manager. The panel can only choose local GGUF files.
 set -euo pipefail
 umask 077
 ulimit -c 0
@@ -9,6 +9,16 @@ if [[ $# != 2 || ! -f $1 || ! -r $1 || $2 != /*.sock ]]; then
 fi
 socket=$2
 dir=$(dirname -- "$socket")
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+manager=${LOGSCOPE_AI_BIN:-$here/logscope-ai}
+if [[ ! -v LOGSCOPE_AI_BIN && ! -x $manager ]]; then
+  manager="$here/../bin/logscope-ai"
+fi
+if [[ ! -x $manager ]]; then
+  echo "logscope-ai bulunamadı. Güncel paketi açın veya scripts/build.sh çalıştırın." >&2
+  exit 1
+fi
+if [[ -L $1 ]]; then echo "Model normal bir GGUF dosyası olmalı." >&2; exit 1; fi
 if [[ ! -d $dir || -L $dir || ! -O $dir || $(stat -c '%a' -- "$dir") != 700 ]]; then
   echo "Soket için bu kullanıcıya ait, izinleri 0700 olan bir dizin seçin." >&2
   exit 1
@@ -43,7 +53,4 @@ with socket.socket(socket.AF_UNIX) as probe:
         sys.exit("Bu sokette çalışan bir sunucu var.")
 PY
 fi
-exec "${LLAMA_SERVER:-llama-server}" --model "$1" --alias logscope --host "$socket" \
-  --offline --no-webui --no-mmproj --device none --gpu-layers 0 --threads 4 \
-  --ctx-size 4096 --parallel 1 --reasoning off --sleep-idle-seconds 90 \
-  --no-cache-prompt --log-disable
+exec "$manager" -model "$(realpath -- "$1")" -socket "$socket" -state "${LOGSCOPE_AI_STATE:-$dir}"

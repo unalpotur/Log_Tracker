@@ -8,6 +8,9 @@ DynamicUser=yes
 User=logscope-server
 RuntimeDirectory=logscope-ai
 RuntimeDirectoryMode=0700
+StateDirectory=logscope-ai
+StateDirectoryMode=0700
+Environment=LOGSCOPE_AI_STATE=/var/lib/logscope-ai
 WorkingDirectory=/run/logscope-ai
 Environment=LLAMA_SERVER=/opt/logscope-ai/llama-server
 Environment=LD_LIBRARY_PATH=/opt/logscope-ai
@@ -21,7 +24,10 @@ NoNewPrivileges=yes
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 PrivateTmp=yes
-PrivateDevices=yes
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=char-nvidia rw
+DeviceAllow=char-nvidia-uvm rw
 ProtectHome=yes
 ProtectSystem=strict
 InaccessiblePaths=-/var/lib/logscope -/var/lib/private/logscope -/etc/logscope -/run/credentials

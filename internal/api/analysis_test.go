@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -204,5 +205,99 @@ func TestAnalysisRedaction(t *testing.T) {
 	v := redactAnalysis(m, raw, 180)
 	if !utf8.ValidString(v) || utf8.RuneCountInString(v) != 180 || strings.Contains(v, "abc") || strings.Contains(v, "def") || strings.Contains(v, "ghi") {
 		t.Fatal(v)
+	}
+}
+
+func TestAnalysisManagement(t *testing.T) {
+	var tests atomic.Int32
+	path := modelSocket(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			t.Error("credentials forwarded")
+		}
+		switch r.URL.Path {
+		case "/logscope/runtime":
+			pref := analysis.Selection{Mode: "auto", Model: "model.gguf", Version: 1}
+			if r.Method == "PUT" {
+				if err := json.NewDecoder(r.Body).Decode(&pref); err != nil {
+					t.Error(err)
+				}
+				if pref.Version != 1 {
+					w.WriteHeader(409)
+					return
+				}
+				if pref.Model != "model.gguf" {
+					w.WriteHeader(400)
+					return
+				}
+				pref.Version++
+			}
+			respond(w, analysis.Runtime{Selection: &pref, State: "idle", Models: []analysis.LocalModel{{Name: "model.gguf", Bytes: 12345}}})
+		case "/v1/chat/completions":
+			body, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(body), "Database connection limit exceeded") || strings.Contains(string(body), "secret-from-db") {
+				t.Error("unexpected model test data")
+			}
+			tests.Add(1)
+			w.Header().Set("X-Logscope-Device", "cpu")
+			w.Header().Set("X-Logscope-Model", "model.gguf")
+			w.Header().Set("X-Logscope-Fallback", "memory")
+			respond(w, object{"choices": []object{{"finish_reason": "stop", "message": object{"content": `{"topic":"db_pool","cause":"Bağlantı havuzu dolmuş olabilir."}`}}}})
+		default:
+			t.Error("unexpected model endpoint")
+		}
+	})
+	t.Setenv("LOGSCOPE_AI_SOCKET", path)
+	f := start(t, ":memory:")
+	pref := analysis.Selection{Mode: "cpu", Model: "model.gguf", Version: 1}
+	f.call("GET", "analysis/settings", nil, "", 401, nil)
+	f.call("PUT", "analysis/settings", pref, "wrong", 401, nil)
+	f.call("POST", "analysis/test", object{}, "", 401, nil)
+	watchForTest(t, f, now()-minute)
+	f.exec("INSERT INTO logs(source_id,uid,time,level,message) VALUES(1,'x',1,'info','secret-from-db')")
+	var status analysis.Runtime
+	f.call("GET", "analysis/settings", nil, "", 200, &status)
+	if status.Selection == nil || status.Selection.Mode != "auto" || len(status.Models) != 1 {
+		t.Fatal(status)
+	}
+	for _, body := range []any{object{"model": "model.gguf", "mode": "auto", "version": 1, "url": "https://remote"}, object{"mode": "other", "model": "model.gguf", "version": 1}, object{"mode": "cpu", "model": "../model.gguf", "version": 1}, object{"mode": "auto", "model": "missing.gguf", "version": 1}, nil} {
+		f.call("PUT", "analysis/settings", body, "", 400, nil)
+	}
+	f.call("PUT", "analysis/settings", pref, "", 200, &status)
+	if status.Selection.Version != 2 || status.Selection.Mode != "cpu" {
+		t.Fatal(status)
+	}
+	pref.Version = 7
+	f.call("PUT", "analysis/settings", pref, "", 409, nil)
+	f.call("POST", "analysis/test", object{"prompt": "arbitrary"}, "", 400, nil)
+	var out analysis.Result
+	f.call("POST", "analysis/test", object{}, "", 200, &out)
+	if out.Engine != "ai" || out.Execution == nil || out.Execution.Model != "model.gguf" || out.Execution.Device != "cpu" || out.Execution.Fallback != "memory" || tests.Load() != 1 {
+		t.Fatal(out)
+	}
+	if f.n("SELECT count(*) FROM alarms") != 0 || f.n("SELECT count(*) FROM logs") != 1 || f.n("SELECT count(*) FROM deliveries") != 0 {
+		t.Fatal("model test mutated history")
+	}
+}
+
+func TestAnalysisLegacyAndDisabled(t *testing.T) {
+	path := modelSocket(t, http.NotFound)
+	t.Setenv("LOGSCOPE_AI_SOCKET", path)
+	f := start(t, ":memory:")
+	f.login()
+	var r analysis.Runtime
+	f.call("GET", "analysis/settings", nil, "", 200, &r)
+	if r.State != "external" || r.Selection != nil {
+		t.Fatal(r)
+	}
+	f.call("PUT", "analysis/settings", analysis.Selection{Mode: "auto", Model: "model.gguf", Version: 1}, "", 503, nil)
+	f.s.analyzer = analysis.New("", false)
+	f.call("GET", "analysis/settings", nil, "", 200, &r)
+	if r.State != "disabled" {
+		t.Fatal(r)
+	}
+	f.s.analyzer = analysis.New(filepath.Join(t.TempDir(), "absent.sock"), false)
+	f.call("GET", "analysis/settings", nil, "", 200, &r)
+	if r.State != "unavailable" {
+		t.Fatal(r)
 	}
 }

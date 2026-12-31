@@ -14,7 +14,7 @@ func TestModelLauncher(t *testing.T) {
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "test.sock")
 	// Exercise the launcher without loading weights or starting another service.
-	t.Setenv("LLAMA_SERVER", "/bin/true")
+	t.Setenv("LOGSCOPE_AI_BIN", "/bin/true")
 	launch := func(want bool) {
 		t.Helper()
 		out, err := exec.Command("bash", "run-ai.sh", "run-ai.sh", socket).CombinedOutput()

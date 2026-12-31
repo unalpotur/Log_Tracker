@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"slices"
@@ -16,14 +17,68 @@ import (
 func (s *Server) analyzeLog(w http.ResponseWriter, r *http.Request)   { s.analyze(w, r, false) }
 func (s *Server) analyzeAlarm(w http.ResponseWriter, r *http.Request) { s.analyze(w, r, true) }
 
-func (s *Server) analyze(w http.ResponseWriter, r *http.Request, alarm bool) {
+func (s *Server) analysisSettings(w http.ResponseWriter, r *http.Request) {
+	var change *analysis.Selection
+	if r.Method == http.MethodPut {
+		if s.demo {
+			fail(w, 403, "Demoda model ayarları değiştirilemez.")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		change = new(analysis.Selection)
+		if !parse(w, r, change) {
+			return
+		}
+		if !change.Valid() {
+			fail(w, 400, "Geçerli bir çalışma modu, model ve ayar sürümü gerekli.")
+			return
+		}
+	}
+	status, err := s.analyzer.Runtime(r.Context(), change)
+	switch {
+	case err == nil:
+		respond(w, status)
+	case errors.Is(err, analysis.ErrConflict):
+		fail(w, 409, "Ayar değişti veya bir analiz sürüyor. Durumu yenileyip tekrar deneyin.")
+	case errors.Is(err, analysis.ErrSelection):
+		fail(w, 400, "Seçilen yerel model bulunamadı.")
+	case change == nil:
+		respond(w, analysis.Runtime{State: "unavailable"})
+	default:
+		fail(w, 503, "Model ayarları kaydedilemedi. Yerel model yöneticisini kontrol edin.")
+	}
+}
+
+func (s *Server) testAnalysis(w http.ResponseWriter, r *http.Request) {
+	if s.demo {
+		fail(w, 403, "Demoda model denemesi yapılamaz.")
+		return
+	}
+	if !emptyAnalysisRequest(w, r) {
+		return
+	}
+	// The test uses no archive, agent identifiers, user text or real credentials.
+	out := s.analyzer.Explain(r.Context(), analysis.Input{Category: "record", Kind: "service", Level: "error", Message: "Database connection limit exceeded", At: now(), Count: 1, Nearby: []analysis.Line{}})
+	if r.Context().Err() == nil {
+		respond(w, out)
+	}
+}
+
+func emptyAnalysisRequest(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 1024)
 	var input map[string]json.RawMessage
 	if !parse(w, r, &input) {
-		return
+		return false
 	}
 	if input == nil || len(input) != 0 {
-		fail(w, 400, "Analiz yalnızca seçilen arşiv kaydıyla çalışır.")
+		fail(w, 400, "Analiz için boş JSON nesnesi gerekli.")
+		return false
+	}
+	return true
+}
+
+func (s *Server) analyze(w http.ResponseWriter, r *http.Request, alarm bool) {
+	if !emptyAnalysisRequest(w, r) {
 		return
 	}
 	id := number(r.PathValue("id"))

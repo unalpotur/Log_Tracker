@@ -369,14 +369,32 @@ Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Lo
 ![Örnek veritabanı alarmı, yerel model açıklaması ve maskelenmiş iki kayıt](docs/analysis.png)
 
 - **Yerel yapay zekâ** olası nedeni açıklar. Belirgin bir hata kalıbı veya sağlık alarmı varsa ona ait kontrol listesi kullanılır. Diğer hatalarda model, yakın uyarı ve hataların desteklediği listeler arasından seçim yapabilir. Önce günlükleri ve ölçümleri karşılaştırın. Model yanılabilir.
-- **Kural tabanlı** sonuç model gerektirmez. Demo, olağan bilgi kayıtları, modelin kapalı veya meşgul olması, 25 saniyede yanıt vermemesi ya da yanıtın doğrulanamaması halinde panel sebebini belirtir.
+- **Kural tabanlı** sonuç model gerektirmez. Demo, olağan bilgi kayıtları, modelin kapalı veya meşgul olması, 35 saniyede yanıt vermemesi ya da yanıtın doğrulanamaması halinde panel sebebini belirtir.
 - Analiz komut çalıştırmaz, alarm durumunu değiştirmez ve bildirim göndermez. Adımlar uygulamadaki sabit kontrol listelerinden gelir. Sonuçlar veritabanına kaydedilmez.
 
 Merkez, seçili mesajdan en çok 640 karakter ve aynı kaynaktan önceki iki dakika ile sonraki bir dakika içinde en çok dört farklı satır kullanır. Her ek satır 180 karakterle sınırlıdır. Ajan bağlantısı ve GPU sürücüsü alarmlarında ek satır kullanılmaz. Analiz için parola, erişim anahtarı, e-posta, çerez ve özel alanlar yeniden maskelenir. Arşiv ayarları kapalıyken de bu kontrol uygulanır. Maskeleme her serbest metni tanıyamaz. Uygulamalarınızın loglara sır yazmasını önleyin.
 
+#### GPU ve model seçimi
+
+**Alarmlar → Analiz ayarları** ekranında çalışma modunu ve modeli seçip **Kaydet** düğmesine basın. Seçim tüm merkez için geçerlidir. **Denemeyi başlat** kayıtlı ayarla örnek bir veritabanı bağlantı hatasını inceler. Gerçek logları okumaz ve alarm açmaz. Model ilk istekte yüklenir. Yanıtta kullanılan işlemci, model ve geçen süre görünür.
+
+![Analiz ayarları ve merkezdeki modelin GPU belleği](docs/analysis-settings.png)
+
+| Mod | Çalışma biçimi |
+|---|---|
+| Otomatik | Varsayılan seçimdir. Model dosyasının boyutuna ek olarak en az 1,5 GiB boş GPU belleği varsa CUDA kullanır. |
+| GPU | CUDA'ya öncelik verir. Ek boş bellek eşiği 1 GiB olur. Paylaşılan kartlarda diğer işlere daha az alan kalabilir. |
+| CPU | Yalnızca işlemciyi ve sistem belleğini kullanır. |
+
+Eşikler yükleme öncesi tahmindir. Merkez görünür NVIDIA kartları arasından en fazla boş alanı olanı seçer. Kart yoksa veya alan yetersizse analizi CPU ile yapar. CUDA yüklenemezse ya da analiz başarısız olursa aynı istek kalan süre içinde bir kez CPU ile denenir. Yeni isteklerde bir dakika sonra CUDA tekrar denenebilir. CPU da çalışamazsa kurallara dönülür. Bu işlem hiçbir ajanı veya izlenen servisi yeniden başlatmaz.
+
+Bellek ekranında modelin RAM kullanımı süreçteki yerleşik bellektir (RSS). GPU değeri yalnızca model sürecine aittir. Kartın diğer kullanımı ve boş alanı ayrı gösterilir. Yüklü GPU modelinde boş alan 512 MiB altına düşerse sonraki istekte CPU'ya geçilir. Aynı anda tek model çalışır. Seçimi değiştirmek veya 90 saniye analiz yapmamak modeli bellekten çıkarır. İlk analiz yükleme nedeniyle daha uzun sürebilir.
+
 #### Yerel modeli etkinleştirme
 
-Yalnızca merkezde gereklidir. Ajanları güncellemeniz gerekmez. Model ve [llama.cpp sunucusu](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) pakete dahil değildir. Linux amd64 üzerinde `llama-server` b11684 ve Qwen3.5 2B Q4_K_M GGUF ile denendi. Başka bir model seçerseniz Türkçe yanıtlarını ve JSON şeması desteğini pilotta doğrulayın.
+Yalnızca merkezde gereklidir. Ajanları güncellemeniz gerekmez. Pakette `logscope-ai` yöneticisi bulunur. Model ve [llama.cpp sunucusu](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) ayrıca sağlanır. CUDA için uygun NVIDIA sürücüsü, `nvidia-smi`, CUDA destekli `llama-server` ve eşleşen kütüphaneler gerekir. Linux amd64 üzerinde b11684 ile Qwen3.5 2B Q4_K_M ve Gemma 4 E4B Q4_0 denendi. Her yeni modelin Türkçe yanıtlarını, JSON şeması desteğini, süre ve bellek ihtiyacını doğrulayın.
+
+Başka bir model eklemek için güvenilir GGUF dosyasını başlangıç modeliyle aynı dizine kopyalayın. Harf veya rakamla başlayan, ASCII harf, rakam, nokta, kısa çizgi veya alt çizgi içeren `.gguf` adları kullanın. Sembolik bağlantılar listelenmez. Varsayılan dosyayı koruyun. Dosya tamamen kopyalanınca paneli yenileyin. Listelenmesi modelin başarıyla yüklenebileceğini garanti etmez. Başka bir adla ekleyip **Denemeyi başlat** ile doğrulayın.
 
 Başlatma betiği `flock` ve eski bir soketi kontrol etmek için Python 3 kullanır. Model ile merkez aynı Linux kullanıcı hesabıyla çalışmalıdır. Merkez bağlantının karşı ucundaki kullanıcıyı veri göndermeden önce doğrular. Soket yolu mutlak, en fazla 107 bayt uzunluğunda ve `.sock` uzantılı olmalıdır.
 
@@ -384,24 +402,28 @@ Kaynak dizininde, sunucu ve model dosyalarının yollarını kendi makinenize g�
 
 ```bash
 install -d -m 0700 "$PWD/.runtime/analysis"
-LLAMA_SERVER=/opt/logscope-ai/llama-server \
+LD_LIBRARY_PATH=/opt/logscope-ai LLAMA_SERVER=/opt/logscope-ai/llama-server \
   ./deploy/run-ai.sh /opt/logscope-ai/model.gguf "$PWD/.runtime/analysis/logscope.sock"
 ```
 
-Betik yalnızca CPU kullanır ve 90 saniye boşta kalınca modeli uykuya alır. Model sunucusu TCP portu açmaz. İkinci terminalde aynı kullanıcıyla merkezi başlatmadan önce `export LOGSCOPE_AI_SOCKET="$PWD/.runtime/analysis/logscope.sock"` çalıştırın. Kaynak dizinindeki `scripts/start-lan.sh` bu soket önceden açılmışsa onu otomatik bulur. `LOGSCOPE_AI_SOCKET=` ile başlatmak modeli devre dışı bırakır. Soket ayarı değişmediği sürece model tekrar erişilebilir olduğunda yeni istekler için merkezi yeniden başlatmak gerekmez.
+Betik `logscope-ai` yöneticisini başlatır. Model sunucusu TCP portu açmaz. Ayar dosyası varsayılan olarak soketin yanındaki `selection.json` dosyasıdır. Ayrı bir konum için `LOGSCOPE_AI_STATE` ile kullanıcıya ait 0700 izinli dizin verin. İkinci terminalde aynı kullanıcıyla merkezi başlatmadan önce `export LOGSCOPE_AI_SOCKET="$PWD/.runtime/analysis/logscope.sock"` çalıştırın. Kaynak dizinindeki `scripts/start-lan.sh` bu soket önceden açılmışsa onu otomatik bulur. `LOGSCOPE_AI_SOCKET=` ile başlatmak modeli devre dışı bırakır. Aynı sokette yönetici tekrar erişilebilir olduğunda merkezi yeniden başlatmak gerekmez.
 
-**Kalıcı systemd kurulumu** için önce normal merkez kurulumunu tamamlayın. Güvendiğiniz CPU derlemesini, gerekli ortak kütüphaneleri ve modeli yöneticiye ait `/opt/logscope-ai/` dizinine yerleştirin. Birim `llama-server` çalıştırılabilir dosyasını ve `model.gguf` dosyasını bu dizinde bekler. Servis hesabı bunları okuyabilmelidir. Açılmış paketten isteğe bağlı birimi kurun.
+**Kalıcı systemd kurulumu** için önce normal merkez kurulumunu tamamlayın. Güvendiğiniz derlemeyi, ortak kütüphaneleri ve modeli yöneticiye ait `/opt/logscope-ai/` dizinine yerleştirin. Birim `llama-server` çalıştırılabilir dosyasını ve `model.gguf` dosyasını bu dizinde bekler. Servis hesabı bunları okuyabilmelidir. Açılmış paketten isteğe bağlı birimi kurun.
 
 ```bash
+sudo install -m 0755 logscope-ai /usr/local/bin/logscope-ai
 sudo install -m 0755 run-ai.sh /usr/local/bin/logscope-run-ai
 sudo install -m 0644 logscope-ai.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now logscope-ai.service
+sudo systemctl enable logscope-ai.service
+sudo systemctl restart logscope-ai.service
 sudo systemctl is-active logscope-ai.service
 sudoedit /etc/logscope/server.env
 ```
 
-Mevcut ayarları koruyup ayrı satıra `LOGSCOPE_AI_SOCKET=/run/logscope-ai/logscope.sock` ekleyin. Bakım zamanında `sudo systemctl restart logscope-server` çalıştırın ve panele yeniden giriş yapın. Bir hata kaydında **Analiz et** ile **Yerel yapay zekâ** etiketini doğrulayın. Sorun halinde `sudo journalctl -u logscope-ai -n 30` ile modelin açılışını kontrol edin.
+Mevcut ayarları koruyup ayrı satıra `LOGSCOPE_AI_SOCKET=/run/logscope-ai/logscope.sock` ekleyin. Bakım zamanında `sudo systemctl restart logscope-server` çalıştırın ve panele yeniden giriş yapın. **Analiz ayarları** ekranında modeli deneyin. Tercihler `/var/lib/logscope-ai/selection.json` konumunda saklanır. Sorun halinde `sudo journalctl -u logscope-ai -n 30` ile yöneticinin açılışını kontrol edin.
+
+**Faz 14'ten yükseltme** sırasında yeni merkez ikilisiyle birlikte model yöneticisini, betiği ve systemd birimini de güncelleyin. Önceki doğrudan soket bağlantısı analiz yapmaya devam eder. Panelden model ve aygıt seçmek için yeni yönetici gerekir.
 
 ### Bildirim kanalları
 

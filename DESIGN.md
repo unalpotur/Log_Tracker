@@ -17,6 +17,8 @@ Operatörün ilk sorusu hangi Linux makinesinin müdahale gerektirdiğidir. Ajan
 - Hata analizi mevcut ayrıntı penceresinde kullanıcının isteğiyle açılır. Kayıt üstte kalır. Sonucun yanında **Yerel yapay zekâ** veya **Kural tabanlı** yazar. Olası neden, numaralı adımlar ve açılabilir ilişkili kayıtlar tek sütunda gösterilir. Beklerken aynı düğme iptal sağlar. Ekran okuyucu başlangıcı ve sonucu duyurur. Analiz alanında animasyon yoktur.
 - Log arşivinden açılan Veri koruma ekranında kayıt sayıları ve geçerli ayarlar üstte kalır. Saklama ve maskeleme ayrı ayrı düzenlenir. Dar ekranlarda bu bölümler alt alta gelir. Önizleme tek başına kayıt değiştirmez. Tek seferlik silme ve otomatik temizlik farklı onay metinleri kullanır. İşlem düğmesi ancak onay kutusu işaretlenince etkinleşir.
 
+- **Alarmlar → Analiz ayarları** sayfasında yerel model ve bellek durumu geniş ekranda yan yana, dar ekranda alt alta görünür. Mod seçenekleri ok tuşlarıyla değişir. Seçim onay işaretiyle, gerçek çalışma aygıtı metinle gösterilir. GPU belleği çubuğunda model, diğer kullanım ve boş alan ayrı değerlerle açıklanır. Yenileme sırasında animasyon çalışmaz ve taslak tercihler korunur. Kaydetme ve deneme sonucu tek bir canlı alanda duyurulur.
+
 ## Kontrol notları
 
 1440, 768 ve 390 piksel ekran görüntüleri incelendi. İlk turda küçük metinler büyütüldü ve telefonda satırlarla tekrarlanan sütun adları kaldırıldı. Ajan satırı dar ekranlarda bağlantı ve adres bilgilerini bir alt satıra taşır. Klavyeyle kapanan iletişim kutuları odağı açan düğmeye geri verir. Ayrı tarayıcı testleri 320–1440 piksel, yatay görünüm, büyütülmüş yazı ve azaltılmış hareket tercihlerini kapsar.

@@ -49,6 +49,9 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `POST /logs/{id}/analyze` | `{}` ile tek bir arşiv kaydının olası nedenini ve kontrol listesini getirir. |
 | `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
 | `POST /alarms/{id}/analyze` | `{}` ile açık veya kapanmış log ya da sağlık alarmını inceler. |
+| `GET /analysis/settings` | Yerel modeller, kayıtlı tercih ve merkezdeki gerçek aygıt ile bellek durumu. |
+| `PUT /analysis/settings` | Yönetici oturumunda çalışma modu ve model tercihini kaydeder. |
+| `POST /analysis/test` | `{}` ile sabit örnek üzerinde kayıtlı ayarı dener. Arşiv kullanılmaz. |
 | `POST /alarms/{id}/resolve` | Açık log alarmını çözüldü olarak işaretler. Açık sağlık alarmının elle kapatılması `409` döndürür. |
 
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
@@ -84,12 +87,42 @@ Her iki uç da yönetici oturumu ve `Content-Type: application/json` ile boş ne
 | `topic`, `title` | Seçilen kontrol listesinin kodu ve başlığı. Özel bir liste bulunmazsa `unknown`. |
 | `cause`, `steps` | Olası neden ve uygulamanın sunduğu sıralı adımlar. Yorum düz metindir, işlemler otomatik uygulanmaz. |
 | `nearby` | Aynı kaynaktan, eskiden yeniye sıralı, maskelenmiş ek satırlar. Bağlam yoksa `[]`. |
+| `execution` | Model yöneticisiyle başarılı analizde `model`, gerçek `device` (`gpu` veya `cpu`), yükleme dahil `durationMs` ve varsa `fallback`. |
 
 Merkez log zamanını veya alarmın son görülme zamanını esas alır. Önceki 120 saniyeden iki, sonraki 60 saniyeden iki satıra kadar seçer. Her yönde en yakın 12 kaydı tarar. Tekrarları, filtrelenmiş ve istisna olarak işaretlenmiş satırları ek bağlamdan çıkarır. Ajan düzeyindeki alarmlarda kaynak aranmaz.
 
 Seçilen mesaj 640, ek satırlar 180 karaktere kadar kullanılır. Merkez arşivdeki özel maskeleme alanlarını uygular. Analizde kimlik bilgileri ve e-posta maskelemesi daima açıktır. Model girdisinde ajan adı, IP adresi, kaynak adı veya anahtar için ayrı alan yoktur. Serbest metnin içindeki tüm hassas verilerin tanınacağı garanti edilmez.
 
-Model için [yerel Unix soketi](../README.md#yerel-modeli-etkinleştirme) gerekir. Aynı anda tek istek modele iletilir. Merkez model çağrısından önce arşiv bağlantısını serbest bırakır ve en çok 25 saniye bekler. Sonuç arşivlenmez. İstek alarm, bildirim ve takip durumlarını değiştirmez.
+Model için [yerel Unix soketi](../README.md#yerel-modeli-etkinleştirme) gerekir. Aynı anda tek istek modele iletilir. Merkez model çağrısından önce arşiv bağlantısını serbest bırakır ve yükleme dahil en çok 35 saniye bekler. Sonuç arşivlenmez. İstek alarm, bildirim ve takip durumlarını değiştirmez.
+
+### Model ve aygıt seçimi
+
+`GET /analysis/settings` yanıtı merkezdeki model yöneticisinden gelir. Ajanlardaki kartların bu seçimle ilgisi yoktur. Örnek yanıt
+
+```json
+{
+  "state":"ready",
+  "selection":{"mode":"auto","model":"qwen3.5-2b-q4km.gguf","version":1},
+  "models":[{"name":"qwen3.5-2b-q4km.gguf","bytes":1280835840,"minAuto":2891448576,"minGPU":2354577664}],
+  "gpu":{"name":"NVIDIA GeForce RTX 3050 6GB Laptop GPU","total":6442450944,"free":3192913920},
+  "device":"gpu","ram":1076101120,"vram":1509949440,
+  "last":{"device":"gpu","model":"qwen3.5-2b-q4km.gguf","durationMs":626}
+}
+```
+
+- Bellek ve boyut alanları bayt cinsindendir. `minAuto` ve `minGPU` yükleme için gereken tahmini en düşük boş bellek değerleridir. `ram` model sürecinin RSS değeridir. `vram` süreç ve kart kimliği eşleştirilerek ölçülür. Eksik ölçüm gönderilmez.
+- `state` için `idle`, `loading`, `ready`, `busy`, `missing` veya `error` döner. `idle` durumunda model yüklü değildir. Son tamamlanan isteğin aygıtı ve süresi `last` alanında bellekte kalabilir. `fallback` değeri `no_gpu` (kart yok veya erişilemiyor), `memory` (yetersiz GPU belleği) veya `cuda` (CUDA denemesi başarısız) olabilir.
+- Model yönetimi yoksa yalnızca `state` döner. `disabled` soket ayarlanmamış, `external` eski doğrudan bağlantı, `unavailable` erişim hatası ve `demo` örnek ortam anlamındadır.
+
+`PUT /analysis/settings` için `selection` içindeki güncel sürümü ve `models` listesindeki bir adı gönderin.
+
+```json
+{"mode":"gpu","model":"qwen3.5-2b-q4km.gguf","version":1}
+```
+
+Modlar `auto`, `gpu` ve `cpu` değerleridir. `gpu` da bellek veya CUDA sorununda CPU'ya döner. Geçerli değişiklik eski modeli bellekten çıkarır. Yanıtta güncel durum ve seçim gelir. Değişiklik sonraki analizde veya `POST /analysis/test` ile çalıştırılır. Deneme gövdesi `{}`, yanıtı log analiziyle aynı biçimdedir. İstemci dosya yolu, model adresi veya çalıştırma parametresi gönderemez.
+
+Gerçek merkezde tüm uçlar yönetici oturumu ister. Demo değişiklik ve denemeyi `403` ile reddeder. Geçersiz seçim `400`, eski sürüm veya analiz sırasında ayar değişikliği `409`, yöneticiye kaydedilemeyen tercih `503` döndürür. `409` sonrasında güncel seçimi tekrar okuyun.
 
 ## Veri koruma
 

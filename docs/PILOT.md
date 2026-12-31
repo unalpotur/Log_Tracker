@@ -152,3 +152,13 @@ LOGSCOPE_TEST_AI_SOCKET="$PWD/.runtime/analysis/logscope.sock" \
 4. Pilot panelinde bir alarmı açın. İstek öncesi ve sonrasında alarm durumunu ve bildirim geçmişini karşılaştırın. Yalnızca test ortamında modeli durdurup aynı olayı tekrar inceleyin. Kural tabanlı açıklamayı ve model tekrar açılınca yerel analiz sonucunu doğrulayın.
 
 Linux amd64 üzerinde Qwen3.5 2B Q4_K_M ve llama.cpp b11684 ile iki API uç noktası denendi. Ayrı bir test merkezinde Chrome üzerinden gerçek modelle bağlantı havuzu alarmı incelendi. İki ek satır gösterildi, örnek anahtar maskelendi ve alarm açık kaldı. Model kapalıyken kural tabanlı sonuç, model geri geldiğinde aynı merkezden yapay zekâ yanıtı alındı. Bu deneme tüm müşteri loglarındaki doğruluğu ölçmez.
+
+## Faz 14.1 — CUDA, CPU ve model değişimi
+
+1. `go test -race -count=1 ./cmd/ai ./internal/analysis ./internal/api ./deploy` ile bellek eşiklerini, GPU ölçümünü, tek seferlik CPU denemesini, iptali, eşzamanlı işlemleri, eski seçim sürümünü ve model yolu denetimini sınayın. Bu testlerde donanım değişimi ve CUDA hataları canlandırılır.
+2. `npm --prefix web test -- analysis-settings.spec.ts analysis.spec.ts` ile klavye, telefon, model değiştirme, eski oturum, demo kısıtları ve geri dönüş gerekçesini kontrol edin. Model yönetimi yanıtları tarayıcı testlerinde örneklenir.
+3. [Model yöneticisini başlatın](../README.md#yerel-modeli-etkinleştirme). **Alarmlar → Analiz ayarları** sayfasında Otomatik modda küçük bir modelle deneme yapın. Sonucun aygıtı, süresi ve RAM değerini kontrol edin. GPU kullanıldıysa `nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory --format=csv` ile model sürecinin GPU belleğini karşılaştırın.
+4. **CPU** modunu kaydedin, sayfayı yenileyin ve tekrar deneyin. GPU'da model süreci bulunmamalı. Uygun bir NVIDIA kartı varsa **GPU** modunu da kontrol edin. Denemeler arasında diğer süreçleri durdurmayın.
+5. Otomatik modda bilgisayarın RAM'ine sığan, karttaki boş alandan büyük bir yerel model seçin. Bellek uyarısını, CPU sonucunu ve küçük modele dönünce GPU'nun tekrar seçildiğini kontrol edin. Test ortamında model yöneticisini yeniden başlatın ve son tercihin korunduğunu doğrulayın. Yeni analiz yapmadan 90 saniye bekleyip modelin bellekten çıktığını denetleyin.
+
+Linux amd64 üzerinde RTX 3050 6 GB ve llama.cpp b11684 ile Chrome'dan gerçek geçişler denendi. Qwen3.5 2B Q4_K_M GPU'da yaklaşık 1.440 MiB kullandı. Gemma 4 E4B Q4_0 o sırada karttaki boş alana sığmadı ve CPU'da çalıştı. Hız ölçümünde modeli ilk kez yükleyen istekleri hazır model isteklerinden ayrı kaydedin. Fiziksel arm64 ve birden çok gerçek kart saha kontrolü gerektirir.

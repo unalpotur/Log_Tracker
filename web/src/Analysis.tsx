@@ -4,7 +4,7 @@ import { api, clock, message, when } from './api'
 import { ErrorNote, Level } from './ui'
 import './analysis.css'
 
-const reasons = {
+export const reasons = {
   info: 'Bilinen bir hata bulunmadığı için model kullanılmadı.',
   demo: 'Demo örnek kayıtları kurallarla değerlendirir.',
   disabled: 'Bu merkezde yapay zekâ modeli etkin değil.',
@@ -13,8 +13,27 @@ const reasons = {
   unavailable: 'Yerel modele ulaşılamadı.',
   invalid: 'Yerel modelin yanıtı doğrulanamadı.',
 }
-type Result = {
+export type Execution = {
+  device: 'gpu' | 'cpu'
+  model: string
+  durationMs: number
+  fallback?: 'no_gpu' | 'memory' | 'cuda'
+}
+export function executionLabel(run: Execution) {
+  return [
+    run.device.toUpperCase(),
+    run.model.replace(/\.gguf$/, ''),
+    (run.durationMs / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' sn',
+  ].join(' · ')
+}
+export const fallbackText = {
+  no_gpu: 'NVIDIA kartına erişilemediği için CPU kullanıldı.',
+  memory: 'GPU belleği yeterli olmadığı için CPU kullanıldı.',
+  cuda: 'CUDA ile analiz tamamlanamadığı için CPU kullanıldı.',
+}
+export type Result = {
   engine: 'ai' | 'rules'
+  execution?: Execution
   reason?: keyof typeof reasons
   title: string
   cause: string
@@ -98,6 +117,12 @@ export function Analysis({ path }: { path: string }) {
               </span>
             </div>
             {result.reason && <small>{reasons[result.reason]}</small>}
+            {ai && result.execution && (
+              <small>
+                {executionLabel(result.execution)}
+                {result.execution.fallback && <> · {fallbackText[result.execution.fallback]}</>}
+              </small>
+            )}
             <div>
               <h4>Olası neden</h4>
               <p>{result.cause}</p>
