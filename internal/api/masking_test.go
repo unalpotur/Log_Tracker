@@ -1,0 +1,122 @@
+package api
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"logscope/internal/model"
+)
+
+func TestMaskPatterns(t *testing.T) {
+	m, err := (masking{Credentials: true, Email: true, Fields: []string{"customer.id", "private_id"}}).compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range [][2]string{
+		{`{"level":"error", "password": "two \"words\"", "Token":"value","pwd": "abc\\", "after": 1}`,
+			`{"level":"error", "password": "***", "Token":"***","pwd": "***", "after": 1}`},
+		{"Örnek şifre='a b' parola: x user=test+sample@example.org", "Örnek şifre='***' parola: *** user=***"},
+		{"X-Api-Key: fake-key\nAuthorization: Bearer test-123.a_b\nBasic YWJjZA==", "X-Api-Key: ***\nAuthorization: ***\nBasic ***"},
+		{"GET /?access_token=xyz&refreshToken=abc&mode=full", "GET /?access_token=***&refreshToken=***&mode=full"},
+		{"customer.id=145 CustomerXid=ok PRIVATE_ID: 76", "customer.id=*** CustomerXid=ok PRIVATE_ID: ***"},
+		{"mysql://user:fake@host:45/db", "mysql://***@host:45/db"},
+		{"INFO secret_service=ok notpassword=abc login failed", "INFO secret_service=ok notpassword=abc login failed"},
+		{`ERROR password="no end quote here`, `ERROR password="***"`},
+		{`WARN --password='partial\`, `WARN --password='***'`},
+		{"Authorization: Token abc-def\napi_token=hello", "Authorization: ***\napi_token=***"},
+		{`{"token":"value","client_secret":"other","session":"ok"}`, `{"token":"***","client_secret":"***","session":"ok"}`},
+	} {
+		if got := m.apply(tc[0]); got != tc[1] {
+			t.Errorf("got %q, want %q", got, tc[1])
+		}
+		if got := (masker{}).apply(tc[0]); got != tc[0] {
+			t.Errorf("disabled: %q", got)
+		}
+	}
+}
+
+func TestProtectionMaskBeforePersistence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.db")
+	f := start(t, path)
+	base := now() - minute
+	token := watchForTest(t, f, base)
+	var info archiveInfo
+	f.call("GET", "protection", nil, "", 200, &info)
+	if !info.Masking.Credentials || info.Masking.Email || info.Masking.Fields == nil || info.Retention.Automatic || info.Retention.Days != 30 || info.Total != 0 {
+		t.Fatal(info)
+	}
+	draft := masking{Version: 1, Credentials: true, Email: true, Fields: []string{"client_id"}}
+	var preview struct {
+		Message string
+		Changed bool
+	}
+	f.call("POST", "protection/mask-preview", object{"masking": draft, "message": "client_id=123 password=sample"}, "", 200, &preview)
+	if preview.Message != "client_id=*** password=***" || !preview.Changed || f.n("select count(*) from logs") != 0 || f.n("select mask_email from archive_settings") != 0 {
+		t.Fatal(preview)
+	}
+	f.call("PUT", "protection/masking", draft, "", 200, nil)
+	f.call("PUT", "protection/masking", draft, "", 409, nil)
+	f.call("PATCH", "sources/1", object{"rules": checkoutRules()}, "", 200, nil)
+	b := model.Batch{SourceID: 1, From: base, To: base + 100, Partial: true, Events: []model.Event{
+		{UID: "1", At: base, Message: "ERROR token=fake1 user=alex@example.org"},
+		{UID: "2", At: base + 1, Message: "ERROR token=fake2 user=kim@example.org"},
+		{UID: "3", At: base + 2, Message: "ERROR client_id=probe"},
+		{UID: "4", At: base + 3, Message: `{"password":"fake3","level":"fatal"}`},
+	}}
+	f.call("POST", "agent/batch", b, token, 200, nil)
+	b.Partial = false
+	f.call("POST", "agent/batch", b, token, 200, nil)
+	if f.n("SELECT count(*) FROM logs") != 4 || f.n("SELECT count(*) FROM alarms") != 2 || f.n("SELECT count(*) FROM log_exclusions WHERE reason='excluded'") != 1 ||
+		f.n("SELECT occurrences FROM alarms WHERE message='ERROR token=*** user=***'") != 2 || f.n("SELECT count(*) FROM alarms WHERE severity='critical'") != 1 {
+		t.Fatal("lost original rule decisions or counted twice")
+	}
+	for _, relation := range []string{"logs", "alarms"} {
+		if f.n("SELECT count(*) FROM "+relation+" WHERE message LIKE '%fake%' OR message LIKE '%example.org%' OR message LIKE '%probe%'") != 0 {
+			t.Fatal("unmasked text stored in " + relation)
+		}
+	}
+	var logs struct{ Rows []logRow }
+	f.call("GET", "logs?q=fake1", nil, "", 200, &logs)
+	if len(logs.Rows) > 0 {
+		t.Fatal("raw text searchable")
+	}
+	f.h.Close()
+	f.s.Close()
+	f = start(t, path)
+	f.login()
+	f.call("GET", "protection", nil, "", 200, &info)
+	if !info.Masking.Email || info.Masking.Version != 2 || info.Masking.Fields[0] != "client_id" {
+		t.Fatal(info)
+	}
+	rows := nextFrame(t, f.openStream("", ""), 4, 4, true, false)
+	for _, row := range rows {
+		if !strings.Contains(row.Message, "***") {
+			t.Fatal("unmasked stream")
+		}
+	}
+}
+
+func TestMaskInputAndMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.db")
+	f := start(t, path)
+	f.login()
+	f.register("existing")
+	if _, err := f.s.db.Exec("DROP TABLE archive_settings"); err != nil {
+		t.Fatal(err)
+	}
+	f.h.Close()
+	f.s.Close()
+	f = start(t, path)
+	f.login()
+	for _, fields := range [][]string{nil, {"bad*"}, {"a", "A"}, {""}, {strings.Repeat("x", 49)}, make([]string, 17)} {
+		f.call("PUT", "protection/masking", masking{Version: 1, Fields: fields}, "", 400, nil)
+	}
+	f.call("PUT", "protection/masking", object{"version": 1, "credentials": true, "fields": []string{}}, "", 400, nil)
+	for _, text := range []string{" ", strings.Repeat("a", 16385)} {
+		f.call("POST", "protection/mask-preview", object{"message": text}, "", 400, nil)
+	}
+	if f.n("SELECT mask_credentials FROM archive_settings") != 0 || f.n("SELECT mask_version FROM archive_settings") != 1 {
+		t.Fatal("changed previous policy")
+	}
+}

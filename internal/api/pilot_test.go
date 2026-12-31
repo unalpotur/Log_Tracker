@@ -39,6 +39,7 @@ echo 'ERROR logscope-probe' >&2
 echo 'ERROR logscope-probe' >&2
 echo 'INFO checkout status=502'
 echo 'ERROR checkout status=502 healthcheck' >&2
+echo 'INFO masking-probe token=sample-only'
 sleep 45`
 	f := start(t, filepath.Join(t.TempDir(), "pilot.db"))
 	f.login()
@@ -131,6 +132,11 @@ sleep 45`
 		t.Fatal("expected one custom checkout alarm and one archived exception per source")
 	}
 	t.Log("journal + Docker: 2 custom checkout alarms, 2 healthcheck errors archived without alarms")
+	if f.n("SELECT count(DISTINCT source_id) FROM logs WHERE message='INFO masking-probe token=***'") != 2 ||
+		f.n("SELECT count(*) FROM logs WHERE message LIKE '%token=sample-only%'") != 0 {
+		t.Fatal("expected both probe tokens to be masked before archiving")
+	}
+	t.Log("journal + Docker: both sample tokens masked")
 
 	// Only our disposable resources are stopped. Reuse the same Docker ID
 	// and systemd unit name so that the original watches can recover.

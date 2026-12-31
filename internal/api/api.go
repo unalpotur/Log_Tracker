@@ -34,6 +34,7 @@ type Server struct {
 	mu                  sync.Mutex
 	logUpdates          chan struct{}
 	sessions            map[string]time.Time
+	previews            map[string]cleanupPreview
 	loginAttempts       map[string][]time.Time
 	publicURL           string
 	agentCA             []byte
@@ -62,6 +63,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 	}
 	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]time.Time{}, loginAttempts: map[string][]time.Time{}}
 	s.logUpdates = make(chan struct{})
+	s.previews = make(map[string]cleanupPreview)
 	if !demo {
 		if err = s.initNotifications(path); err != nil {
 			// A missing key must not prevent agents from uploading their logs.
@@ -155,6 +157,12 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"PATCH /api/v1/sources/{id}":             s.changeWatch,
 		"GET /api/v1/sources/{id}/replacements":  s.replacements,
 		"POST /api/v1/rules/preview":             s.previewRule,
+		"GET /api/v1/protection":                 s.protection,
+		"POST /api/v1/protection/mask-preview":   s.previewMask,
+		"PUT /api/v1/protection/masking":         s.saveMask,
+		"POST /api/v1/protection/preview":        s.previewCleanup,
+		"PUT /api/v1/protection/retention":       s.retention,
+		"POST /api/v1/protection/cleanup":        s.retention,
 		"GET /api/v1/logs":                       s.logs,
 		"GET /api/v1/logs/stream":                s.streamLogs,
 		"GET /api/v1/alarms":                     s.alarms,
@@ -248,6 +256,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, e := r.Cookie("logscope"); e == nil {
 		s.mu.Lock()
 		delete(s.sessions, c.Value)
+		delete(s.previews, c.Value)
 		s.mu.Unlock()
 		s.wakeStreams()
 	}

@@ -1,0 +1,93 @@
+import { test, expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+
+async function checkAccessibility(page: Page) {
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  expect(result.violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target)])).toEqual([])
+}
+
+test('Veri koruma önizlemeleri, telefon düzeni ve erişilebilirlik', async ({ page }) => {
+  await page.goto('/#logs')
+  await page.getByRole('link', { name: 'Veri koruma' }).click()
+  await expect(page.getByRole('heading', { name: 'Veri koruma' })).toBeVisible()
+  await page.getByLabel('E-posta adresleri').check()
+  await page.getByLabel('Ek alan adları').fill('person_id')
+  await page.getByLabel('Örnek log').fill('ERROR password=sample user=ada@example.org person_id=123')
+  await page.getByText('Maskelemeyi dene').click()
+  await expect(page.locator('.protect-output pre')).toHaveText(
+    'ERROR password=*** user=*** person_id=***',
+  )
+  await page.getByRole('button', { name: 'Önizle', exact: true }).click()
+  await expect(page.getByText('Temizlik önizlemesi')).toBeVisible()
+  await expect(page.getByText('Şimdi temizle')).toHaveCount(0)
+  await expect(page.getByText('Maskelemeyi kaydet')).toHaveCount(0)
+  await expect(page.getByText('Otomatik temizliği aç', { exact: true })).toHaveCount(0)
+  for (const [width, height] of [
+    [1440, 900],
+    [990, 760],
+    [768, 900],
+    [812, 375],
+    [375, 812],
+    [320, 740],
+  ]) {
+    await page.setViewportSize({ width, height })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+    if (width === 1440 || width === 375) await checkAccessibility(page)
+  }
+  await page.getByLabel('Ek alan adları').fill('bad*')
+  await expect(page.locator('.protect-output')).toHaveCount(0)
+  await page.getByText('Maskelemeyi dene').click()
+  await expect(page.getByRole('alert')).toContainText('Alan adları')
+  await page.getByLabel('Saklama süresi (gün)').fill('1')
+  await expect(page.getByText('Temizlik önizlemesi')).toHaveCount(0)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.addStyleTag({ content: 'html{font-size:32px !important}' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await page.getByLabel('Log arşivine dön').click()
+  await expect(page.getByRole('heading', { name: 'Log arşivi' })).toBeVisible()
+})
+
+test('Kalıcı maskeleme ve otomatik temizlik için ayrı onay', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('http://127.0.0.1:17864/#protection')
+  await page.getByLabel('Parola', { exact: true }).fill(process.env.TEST_LOGSCOPE_PASSWORD!)
+  await page.getByText('Giriş yap').click()
+  await expect(page.getByLabel('Parolalar ve erişim anahtarları')).toBeChecked()
+  await page.getByLabel('E-posta adresleri').check()
+  await page.getByLabel('Ek alan adları').fill('owner_id, sessionId')
+  await page.getByRole('button', { name: 'Maskelemeyi kaydet' }).click()
+  await expect(page.getByText(/Maskeleme ayarları kaydedildi/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Ek alan adları')).toHaveValue('owner_id, sessionId')
+  await expect(page.getByLabel('E-posta adresleri')).toBeChecked()
+  const days = page.getByLabel('Saklama süresi (gün)')
+  await days.fill('0')
+  await page.getByRole('button', { name: 'Önizle', exact: true }).click()
+  await expect(page.getByText('Temizlik önizlemesi')).toHaveCount(0)
+  await days.fill('14')
+  await days.press('Enter')
+  await expect(page.getByText('Bu süre için silinecek log yok.')).toBeVisible()
+  const open = page.getByRole('button', { name: 'Otomatik temizliği aç', exact: true })
+  await open.focus()
+  await open.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('14 günden eski')
+  expect(await dialog.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+  await page.setViewportSize({ width: 360, height: 770 })
+  await open.click()
+  const accept = dialog.getByRole('button', { name: 'Otomatik temizliği onayla' })
+  await expect(accept).toBeDisabled()
+  await dialog.getByRole('checkbox').check()
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+  await checkAccessibility(page)
+  await accept.click()
+  await expect(page.getByText('Otomatik temizlik açık. Saklama süresi 14 gün.')).toBeVisible()
+  await page.reload()
+  await expect(days).toHaveValue('14')
+  await page.getByRole('button', { name: 'Otomatik temizliği kapat' }).click()
+  await expect(page.getByText('Otomatik temizlik kapatıldı.')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText(/Loglar süresiz saklanıyor/)).toBeVisible()
+})

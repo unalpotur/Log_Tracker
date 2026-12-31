@@ -9,8 +9,8 @@ export default defineConfig({
   reporter: 'list',
   webServer: [
     { command: '../bin/logscope-server -demo -addr 127.0.0.1:17861', url: baseURL + '/healthz' },
-    // Keep the outage scenarios separate from the first-install database.
-    ...[17862, 17863].map((port) => ({
+    // Isolate first-install, outage and archive policy scenarios from each other.
+    ...[17862, 17863, 17864].map((port) => ({
       command: '../bin/logscope-server -db :memory: -addr 127.0.0.1:' + port,
       env: { LOGSCOPE_PASSWORD: process.env.TEST_LOGSCOPE_PASSWORD! },
       url: 'http://127.0.0.1:' + port + '/healthz',

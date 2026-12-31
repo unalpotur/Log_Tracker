@@ -36,6 +36,12 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `rule`, `rules`, `policy` ve `healthEnabled` takip durumundan ayrı gönderilir. Docker için `followReplacements` tek başına veya bu iki istek türünden biriyle kullanılabilir. |
 | `GET /sources/{id}/replacements` | Docker kaynağının en son 20 kimlik değişikliğini döndürür. Daha eski kayıtlar için son satırın `id` değerini `before` ile gönderin. |
 | `POST /rules/preview` | Bir kural taslağıyla tek örneği değerlendirir. Yönetici oturumu gerekir. Kaynak ayarı, log, alarm veya bildirim oluşturmaz. |
+| `GET /protection` | Arşiv sayısı, en eski log, son temizlik ve iki ayar grubunun güncel sürümleri. |
+| `POST /protection/mask-preview` | Örnek mesajı taslak ayarlarla maskeler. Veri yazmaz. |
+| `PUT /protection/masking` | Yeni loglar için maskeleme tercihlerini kaydeder. |
+| `POST /protection/preview` | Verilen süreye göre eski logları sayar ve ilk silme grubunu belirler. |
+| `PUT /protection/retention` | Otomatik temizliği açar, süresini değiştirir veya kapatır. |
+| `POST /protection/cleanup` | Onaylanan tek grubu siler. Otomatik temizlik ayarını değiştirmez. |
 | `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before`, `id` filtreleri. Pozitif `id` tek bir tam kaydı seçer. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
 | `GET /logs/stream` | Canlı loglar için `text/event-stream`. Ajan, kaynak, seviye, mesaj ve yeniden bağlantı konumu desteklenir. |
 | `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
@@ -44,6 +50,52 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
 
 Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır döndürür. `{"rows":[...],"more":true}` alırsanız son satırın `id` değerini `before` parametresine geçin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
+
+## Veri koruma
+
+Yönetici oturumu gerekir. Tüm ajanlar aynı arşiv ayarlarını kullanır. Demo yalnızca okumaya ve önizlemeye izin verir. Ayar veya silme isteklerini `403` ile reddeder. `GET /protection` örneği aşağıdadır.
+
+```json
+{
+  "retention": {"days":30,"automatic":false,"version":1},
+  "masking": {"credentials":true,"email":false,"fields":[],"version":1},
+  "total":10429,"oldest":1795680000000,
+  "lastCleanup":0,"lastCount":0,"lastAuto":false
+}
+```
+
+`oldest` boş arşivde, `lastCleanup` hiç silme yapılmadığında sıfırdır. `lastCount` ve `lastAuto` en son silinen grubun sayısını ve otomatik işlenip işlenmediğini belirtir. Her ayar grubunun bağımsız `version` değeri vardır. Ayar kaydı güncel nesneyi döndürür. Eski sürümle yapılan değişiklik `409` döndürür.
+
+### Mesaj maskeleme
+
+`POST /protection/mask-preview` için aşağıdaki gibi bir örnek gönderin. Mesaj en fazla 16 KiB olmalıdır. Bu istek log veya alarm oluşturmaz.
+
+```json
+{
+  "masking":{"credentials":true,"email":true,"fields":["customer_id"]},
+  "message":"ERROR token=ornek customer_id=42 user=ada@example.org"
+}
+```
+
+Yanıt `{"message":"ERROR token=*** customer_id=*** user=***","changed":true}` olur. `PUT /protection/masking` gövdesi için `{"version":1,"credentials":true,"email":true,"fields":["customer_id"]}` gibi tam ayar gönderin. `fields` boş dizi olabilir. En fazla 16 benzersiz alan kabul edilir. Alan adları `[A-Za-z_][A-Za-z0-9_.-]{0,47}` biçimindedir ve metin olarak eşleştirilir. Eksik veya geçersiz ayar `400` döndürür.
+
+İlk açılışta kayıtlı ajan varsa maskeleme kapalıdır. Yeni kurulumda yalnızca `credentials` açıktır. Kapsam, yeni olayların `message` alanıdır. Seviye, kural ve istisna kararı gelen metinle değerlendirilir. Arşiv, arama, canlı akış, yeni alarm metni ve mesaj bazlı gruplama maskelenmiş değeri kullanır. Kaynak kimliği ve `uid` ile tekrar kontrolü değişmez. Çalışma biçimi ve sınırlamalar [mesaj maskeleme bölümünde](../README.md#mesaj-maskeleme) açıklanır.
+
+### Saklama ve temizleme
+
+1. `POST /protection/preview` isteğiyle `{"days":30}` gönderin. Aralık 1–3650 tam gündür. `cutoff`, merkez saatinden `days × 86400000` milisaniye çıkarılarak hesaplanır. Yalnızca olay zamanı `cutoff` değerinden küçük olan loglar değerlendirilir.
+2. Yanıtta `days`, `version`, `cutoff`, silinebilir toplam `eligible`, geçici olarak korunan `protected`, ilk gruptaki log sayısı `count` ve mesajların toplam bayt sayısı `bytes` döner. Gerçek oturumda `ticket` tek kullanımlıktır ve `expires` zamanına kadar beş dakika geçerlidir. Aynı oturumun sonraki önizlemesi öncekinin yerini alır. Demo onay bilgisi üretmez.
+3. Kullanıcının seçimine göre aşağıdaki işlemlerden yalnızca birini uygulayın. Önizlemenin döndürdüğü sürümü, süreyi ve onay değerini kullanın.
+
+| İşlem | İstek | Örnek gövde |
+|---|---|---|
+| Tek grubu silme | `POST /protection/cleanup` | `{"days":30,"version":1,"ticket":"…","confirm":true}` |
+| Otomatik temizliği açma veya süre değiştirme | `PUT /protection/retention` | `{"days":30,"version":1,"automatic":true,"ticket":"…","confirm":true}` |
+| Otomatik temizliği durdurma | `PUT /protection/retention` | `{"days":30,"version":2,"automatic":false}` |
+
+Elle temizleme `{"deleted":2000}` gibi gerçek silme sayısını döndürür. Boş veya değişen ilk grup, farklı oturum, süresi dolmuş onay ya da değişmiş ayar için `409` alınır. Eksik onay veya geçersiz süre `400` döndürür. Otomatik temizlik, kayıttan sonraki dakika kontrollerinde yeni süresi dolan logları da işler.
+
+Her grupta en fazla 2.000 log ve 16 MiB mesaj işlenir. Okuma konumuna henüz işlenmemiş paketler ile etkin kayan hata penceresindeki kayıtlar korunur. Temizlik yalnızca logları ve ilgili istisna işaretlerini kaldırır. Silinen log kimlikleri yeniden kullanılmaz. Alarm metinleri, bildirimler, takipler ve sistem ölçümleri değişmez.
 
 ## Sistem ölçümleri
 

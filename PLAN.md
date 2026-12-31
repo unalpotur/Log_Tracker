@@ -21,7 +21,7 @@
 | 10. Canlı log ekranı | Uygulandı | Yoğun kaynaklarda ve ters vekil arkasında akış gecikmesini ölçme |
 | 10.1. Kalıcı Docker takibi | Uygulandı, gerçek Compose yeniden oluşturma testi geçti | Diğer makinelerde ajan sürümünü ve Compose etiketlerini doğrulama |
 | 11. Sistem ölçümleri | Uygulandı, Linux amd64 ve NVIDIA GPU ile denendi | Diğer makinelerde ajan yükseltme ve arm64 donanım denemesi |
-| 12. Veri koruma | Başlatılmadı | Saklama, temizleme ve maskeleme |
+| 12. Veri koruma | Uygulandı, ayrı test arşivinde doğrulandı | Kuruma uygun saklama süresini ve maskelenecek alanları belirleme |
 | 13. Ajan yönetimi | Başlatılmadı | Güncelleme, onarım ve kaldırma |
 | 14. Hata analizi | Başlatılmadı | Yapay zekâ ile açıklama ve çözüm önerileri |
 | 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
@@ -137,5 +137,13 @@
 - Ajan karşılaştırması, makine ayrıntısında disk ve kart seçimi, 1/6/24 saatlik grafik, klavyeyle gezinme ve ölçüm tablosu. Eski veya eksik veri açıkça işaretlenir.
 
 **Kabul ölçütü** — Ajanlar birbirinin ölçümüne yazamaz. Yeniden başlatmada geçmiş korunur. GPU izni verilmediğinde CPU, RAM ve disk okunur. Kullanımın sıfır olması, ölçüm yokluğu ve ayrılmış GPU belleği ayırt edilir. Eski ajanlar log takibini sürdürebilir. Ölçüm geçmişinin sınırı log arşivini değiştirmez.
+
+## Faz 12 — Veri koruma
+
+- **Log arşivi → Veri koruma** ekranında tüm ajanların log sayısı, en eski kayıt, son temizlik ve etkin maskeleme durumu.
+- Oluşma zamanına göre 1–3650 gün saklama. Varsayılan süresiz saklama. Elle temizleme ve otomatik temizliği açma için ayrı önizleme ve onay. Her işlemde en fazla 2.000 log ve 16 MiB mesaj.
+- Merkezde yeni logların parola, erişim anahtarı, e-posta adresi ve belirlenen alanlarını kayıttan önce maskeleme. Kayıt oluşturmadan örnek mesajla deneme. Mevcut ajanlı kurulumlarda otomatik bir içerik değişikliği yapılmaz.
+
+**Kabul ölçütü** — Onaysız, başka oturuma ait, tekrarlanan ve süresi geçmiş silme istekleri reddedilir. Yarım kalan paketler, kayan alarm penceresi, kaynak kimlikleri ve bildirim kuyruğu korunur. Arşiv tamamen boşalsa bile sonraki logun kimliği ilerler. Alarm kuralları özgün içerikle çalışırken arşiv, canlı akış ve yeni alarm metinlerinde yalnızca maskelenmiş sonuç görünür. Ayarlar yeniden başlatmadan sonra korunur. Demo yalnızca önizlemeye izin verir.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

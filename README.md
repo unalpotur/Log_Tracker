@@ -165,6 +165,7 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 | Docker takibini ayarlama | **Ajanlar → makine → Docker** bölümünde konteyner adına tıklayın. Takip biçimini ve kimlik değişikliklerini görebilirsiniz. |
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
 | Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
+| Saklama ve maskeleme | **Log arşivi → Veri koruma** ekranından temizliği önizleyin ve yeni loglarda hangi değerlerin gizleneceğini seçin. |
 | Canlı izleme | **Canlı loglar** ekranını açın veya takip edilen servis ya da konteynerin satırından **Canlı izle** simgesini seçin. |
 | Kural ekleme | Kaynağın **Alarm kuralı** simgesinden **Genel** bölümünü açın. Örneğin `connection refused` yazın. Birden fazla koşul ve istisna için **Koşullar** bölümünü kullanın. |
 | Log alarmını kapatma | **Alarmlar → alarm → İlgili loglar** ile son olayın önceki ve sonraki beş dakikasını inceleyin. Sorun giderildiğinde **Çözüldü olarak işaretle** seçin. |
@@ -332,8 +333,38 @@ Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderi
 
 ## 5. Verilerin saklanması ve sınırlar
 
-- Merkezdeki `/var/lib/logscope/logscope.db` dosyası envanter, izleme tercihleri, ham mesajlar ve alarmları saklar. **Otomatik silme kapalıdır.** Disk kullanımını ve yedekleri izleyin. Demo verileri bu dosyaya yazılmaz.
-- Loglarda parola veya kişisel bilgi bulunabilir. Bu sürüm otomatik maskeleme yapmaz. Kaynak seçimini buna göre yapın ve veritabanını, yedekleri, paneli ve yönetici hesabını koruyun.
+**Log arşivi → Veri koruma** (`#protection`) ekranı tüm ajanların merkezi arşivini yönetir. Arşivdeki arama ve kaynak filtreleri bu işlemlere uygulanmaz. Değişiklik için yalnızca merkezi güncellemeniz yeterlidir. Demo modunda ayarları ve temizliği kaydetmeden deneyebilirsiniz.
+
+![Geçici örnek arşivde temizleme ve maskeleme önizlemeleri](docs/protection.png)
+
+### Saklama ve temizlik
+
+**Otomatik temizlik başlangıçta kapalıdır.** Ekrandaki 30 gün ilk önizleme önerisidir. Kurumunuzun politikası belirlenene kadar loglar süresiz kalır.
+
+1. **Saklama süresi** alanına 1–3650 arasında tam gün girip **Önizle** düğmesine basın. Merkez saatinden bu kadar 24 saatlik süre çıkarılır. Yalnızca bu sınırdan önce oluşan loglar kapsama girer. Gecikmeli gelen eski loglar da kapsama girebilir.
+2. Silinebilir kayıt sayısını, geçici olarak korunanları ve ilk gruptaki mesaj boyutunu kontrol edin. Önizleme beş dakika geçerlidir. [Yedeğinizi](#yedek-ve-anahtar-yenileme) doğrulayın.
+3. **Şimdi temizle** yalnızca önizlenen ilk grubu siler. Sonraki grup için yeniden önizleme ve onay gerekir. **Otomatik temizliği aç** ise sonraki kayıtları da kapsayan kalıcı bir karar verir. İki işlem de ayrıca onay ister.
+4. Otomatik temizlik her dakika en eski kayıtlardan bir grup siler. Grup başına en fazla 2.000 log ve 16 MiB mesaj işlenir. Süreyi değiştirmek için yeni süreyle önizleyip **Süreyi güncelle** düğmesini kullanın. **Otomatik temizliği kapat** sonraki silmeleri durdurur. Paneli kapatmak veya ekran güncellemelerini duraklatmak temizliği durdurmaz.
+
+Yarım kalan paketler ve kayan hata eşiği için gereken loglar, okuma konumu ilerleyene kadar korunur. Temizlik logları ve onlara bağlı istisna işaretlerini kaldırır. **Alarm metinleri ve geçmişi, bildirimler, ölçümler, kaynaklar, yerel günlükler ve yedekler korunur.** Bu nedenle eski bir alarmın ilgili logları artık arşivde bulunmayabilir.
+
+Önizlenen bayt sayısı mesajların toplamıdır. SQLite boşalan sayfaları yeniden kullanabilir, dosya boyutu hemen küçülmeyebilir. Bu işlem fiziksel güvenli silme sağlamaz. Merkez otomatik olarak [VACUUM](https://www.sqlite.org/lang_vacuum.html) çalıştırmaz. Disk kapasitesini ve yedek saklama süresini ayrıca izleyin.
+
+### Mesaj maskeleme
+
+Yeni kurulumda parola ve erişim anahtarı maskelemesi açıktır. Kayıtlı ajanı olan bir merkezi yükselttiğinizde ilk ayarlar kapalı gelir. Önceden kaydedilmiş ayarlar sonraki güncellemelerde korunur.
+
+- **Parolalar ve erişim anahtarları** yaygın `password`, `parola`, `şifre`, `token`, `access_token`, `api_key`, `client_secret` ve `Authorization` alanlarını, Bearer ve Basic değerlerini ve bağlantı adreslerindeki kullanıcı bilgilerini hedefler.
+- **E-posta adresleri** seçeneği yaygın e-posta biçimlerini gizler. **Ek alan adları** bölümüne örneğin `customer_id, session_id` yazın. En fazla 16 alan seçilebilir. Alan adlarında büyük ve küçük harf ayrımı yapılmaz.
+- Uydurma bir logla **Maskelemeyi dene** seçin. Örnek sunucuya gönderilir, arşive yazılmaz. Örneğin iki seçenek de açıksa `ERROR token=ornek user=ada@example.org` mesajı `ERROR token=*** user=***` olur. Sonucu kontrol edip **Maskelemeyi kaydet** düğmesine basın.
+
+Seviye ve kurallar, merkezde gelen özgün mesajla değerlendirilir. Arşivde, canlı akışta, aramada ve yeni alarm metninde maskelenmiş sonuç kullanılır. Aynı kaynakta maskelendikten sonra aynı görünen hatalar tek alarmda gruplanabilir. Ayarı kapatmak gizlenen değerleri geri getirmez. Daha önce kaydedilmiş loglar, alarmlar, kaynak bilgileri ve yedekler değişmez.
+
+Maskeleme, `alan=değer`, `alan: değer` ve JSON içindeki metin alanları gibi bilinen yazım biçimlerini tarar. Serbest metindeki her sırrı, kodlanmış değerleri veya her kişisel veriyi bulamaz. Kaynak uygulamanın hassas veri yazmasını önleyin ve kendi log biçimlerinizi sınayın. [OWASP günlükleme rehberi](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude) hangi verilerin günlüklerden çıkarılacağını değerlendirmenize yardımcı olur.
+
+### Diğer sınırlar
+
+- Merkezdeki `/var/lib/logscope/logscope.db` dosyası envanteri, izleme tercihlerini, arşivi ve alarmları saklar. Veritabanını, yedekleri, paneli ve yönetici hesabını koruyun. Demo verileri bu dosyaya yazılmaz.
 - Okuma konumu sunucunun başarılı yazımıyla ilerler. Bağlantı geri döndüğünde ajan, kaynakta kalan kayıtları tekrar okur. Merkez ve ajan saatlerini eşitleyin. Kaynakta silinmiş veya rotasyona uğramış veriler kurtarılamaz. Ajanın ayrı bir kalıcı kuyruğu yoktur. Takip hemen kapatılırsa henüz aktarılmamış son kayıtlar alınmayabilir.
 - Ajan bir kaynağı tur başına en çok bir saatlik aralıklarla ve iki saniyelik gecikme payıyla okur. Okunamayan veya 2 MiB tarayıcı sınırını aşan satır ilgili kaynağın ilerlemesini durdurabilir. Hata sonraki eşitlemede panelde gösterilir.
 - Yalnızca dosyaya yazan uygulamalar ve `docker logs` üzerinden okunamayan [log sürücüleri](https://docs.docker.com/engine/logging/) ek yapılandırma gerektirir.

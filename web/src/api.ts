@@ -167,6 +167,12 @@ export function message(e: unknown) {
     : 'Sunucuya bağlanılamadı. Bağlantıyı kontrol edin.'
 }
 export const num = (n: number) => n.toLocaleString('tr-TR')
+const unitFormat = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 })
+export function size(bytes: number) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+  const unit = Math.min(units.length - 1, Math.floor(Math.log2(Math.max(bytes, 1)) / 10))
+  return unitFormat.format(bytes / 1024 ** unit) + ' ' + units[unit]
+}
 export const when = (ms: number) =>
   ms ? new Date(ms).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'medium' }) : '—'
 export const clock = (ms: number, seconds = false) =>

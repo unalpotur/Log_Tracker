@@ -75,6 +75,14 @@ def check(binary_dir, root):
             server.wait(timeout=8)
 
     with running():
+        settings = request("/api/v1/protection")
+        assert not settings["retention"]["automatic"] and settings["masking"]["credentials"]
+        masked = request("/api/v1/protection/mask-preview", {
+            "masking": settings["masking"], "message": "ERROR token=sample-only",
+        })
+        assert masked == {"changed": True, "message": "ERROR token=***"}
+        preview = request("/api/v1/protection/preview", {"days": 1})
+        assert preview["count"] == 0 and preview["ticket"]
         agent = request("/api/v1/agents", {"name": "tls-pilot"})
         subprocess.run(
             [binary_dir / "logscope-agent", "-once", "-user", "-no-docker",
@@ -89,6 +97,7 @@ def check(binary_dir, root):
         assert sample["memory"]["total"] > 0 and sample["disks"][0]["mount"] == "/"
         assert sample["gpuStatus"] in ("ok", "unsupported", "unavailable")
     with running():
+        assert request("/api/v1/protection") == settings
         assert request("/api/v1/overview")["agents"][0]["id"] == agent["id"]
         metrics = request(f"/api/v1/agents/{agent['id']}/metrics?hours=24")
         assert metrics["samples"] == [sample]
@@ -97,7 +106,7 @@ def check(binary_dir, root):
                 original.backup(copy)
                 assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
                 assert copy.execute("SELECT name FROM agents").fetchone()[0] == "tls-pilot"
-    print("HTTPS, agent registration, metrics, session expiry, restart and SQLite backup OK")
+    print("HTTPS, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
 
 
 if __name__ == "__main__":

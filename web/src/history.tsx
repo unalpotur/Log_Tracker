@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   HeartPulse,
+  ShieldCheck,
   ScrollText,
   SquareTerminal,
 } from 'lucide-react'
@@ -289,6 +290,11 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
       {!alarms && (
         <div className="spread title-row">
           <h1>{title}</h1>
+          {!live && (
+            <a className="link protection-link" href="#protection">
+              <ShieldCheck /> Veri koruma
+            </a>
+          )}
           <a className="link log-view-switch" href={switchView}>
             {live ? <ScrollText /> : <SquareTerminal />}
             {live ? 'Arşivde aç' : 'Canlı izle'}

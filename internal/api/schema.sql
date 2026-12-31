@@ -40,6 +40,19 @@ CREATE TABLE IF NOT EXISTS logs (
 );
 CREATE INDEX IF NOT EXISTS logs_time ON logs(time,level);
 CREATE INDEX IF NOT EXISTS logs_source ON logs(source_id,id);
+-- Keep the high-water mark even if the last archived log is deleted.
+-- Existing deployments opt in to changing the content of new messages.
+CREATE TABLE IF NOT EXISTS archive_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ days INTEGER NOT NULL DEFAULT 30 CHECK(days BETWEEN 1 AND 3650),
+ automatic INTEGER NOT NULL DEFAULT 0, retention_version INTEGER NOT NULL DEFAULT 1,
+ log_floor INTEGER NOT NULL DEFAULT 0, last_cleanup INTEGER NOT NULL DEFAULT 0,
+ last_count INTEGER NOT NULL DEFAULT 0, last_auto INTEGER NOT NULL DEFAULT 0,
+ mask_credentials INTEGER NOT NULL, mask_email INTEGER NOT NULL DEFAULT 0,
+ mask_fields TEXT NOT NULL DEFAULT '', mask_version INTEGER NOT NULL DEFAULT 1
+);
+INSERT OR IGNORE INTO archive_settings(id,mask_credentials)
+ SELECT 1,NOT EXISTS(SELECT 1 FROM agents);
 CREATE TABLE IF NOT EXISTS source_rules (
  source_id INTEGER PRIMARY KEY REFERENCES sources(id), config TEXT NOT NULL
 );

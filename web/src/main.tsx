@@ -26,6 +26,7 @@ import { AgentList, Dashboard, Sources } from './machines'
 import { Install } from './Install'
 import { History } from './history'
 import { Notifications } from './notifications'
+import { Protection } from './Protection'
 
 const links = [
   { url: 'overview', title: 'Genel bakış', short: 'Özet', icon: PanelsTopLeft },
@@ -92,7 +93,10 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   const [screen, id] = path.split('/')
   const agent = screen === 'agents' && id ? data?.agents.find((a) => a.id === Number(id)) : undefined
   const logView = screen === 'live' || screen === 'logs'
-  const current = links.find((l) => l.url === screen) || links[0]
+  const current =
+    screen === 'protection'
+      ? { url: 'protection', title: 'Veri koruma' }
+      : links.find((l) => l.url === screen) || links[0]
   useEffect(() => {
     const change = () => {
       routeTo(location.hash.slice(1))
@@ -179,7 +183,13 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             title={title}
             href={'#' + url}
             aria-label={title}
-            aria-current={url === current.url ? 'page' : undefined}
+            aria-current={
+              url === current.url
+                ? 'page'
+                : screen === 'protection' && url === 'logs'
+                  ? 'location'
+                  : undefined
+            }
           >
             <Icon size={19} />
             {url === 'alarms' && !!data?.open && <i className="unread" />}
@@ -200,6 +210,11 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             {!logView && (
               <div className="spread title-row">
                 <div className="inline title">
+                  {screen === 'protection' && (
+                    <a href="#logs" className="icon" aria-label="Log arşivine dön">
+                      <ArrowLeft />
+                    </a>
+                  )}
                   {id && screen === 'agents' && (
                     <a href="#agents" className="icon" aria-label="Ajanlara dön">
                       <ArrowLeft />
@@ -255,6 +270,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               />
             )}
             {screen === 'notifications' && <Notifications demo={data.demo} url={data.installURL} />}
+            {screen === 'protection' && <Protection demo={data.demo} />}
             {dialog === 'add' && (
               <Install
                 demo={data.demo}
@@ -291,6 +307,11 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             Canlı loglar ekranında en yeni kayıtlar altta görünür. Yukarı kaydırın veya Duraklat ile
             görüntüyü sabitleyin. Devam et ile son kayıtlara dönün. Eski kayıtlar için Arşivde aç
             seçeneğini kullanın.
+          </p>
+          <h3>Arşivi yönetin</h3>
+          <p>
+            Log arşivinden Veri koruma ekranını açın. Eski logları silmeden önce etkilenecek kayıt
+            sayısını kontrol edin. Maskeleme yalnızca yeni loglara uygulanır.
           </p>
           <h3>Alarmı inceleyin</h3>
           <p>

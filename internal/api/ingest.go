@@ -52,9 +52,14 @@ func classify(level, message string) string {
 }
 
 // store records every level. A repeated transmission must not increment alarms.
-func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, e model.Event) error {
+func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, mask masker, e model.Event) error {
 	level := classify(e.Level, e.Message)
-	inserted, err := tx.Exec("INSERT INTO logs(source_id,uid,time,level,message) VALUES(?,?,?,?,?) ON CONFLICT(source_id,uid) DO NOTHING", sourceID, e.UID, e.At, level, e.Message)
+	// Keep classification and rule checks faithful to the incoming event. Only
+	// the redacted text may enter the archive, the stream and the alarm record.
+	message := mask.apply(e.Message)
+	inserted, err := tx.Exec(`INSERT INTO logs(id,source_id,uid,time,level,message)
+ VALUES((SELECT max(log_floor,coalesce((SELECT max(id) FROM logs),0))+1 FROM archive_settings WHERE id=1),?,?,?,?,?)
+ ON CONFLICT(source_id,uid) DO NOTHING`, sourceID, e.UID, e.At, level, message)
 	if err != nil {
 		return err
 	}
@@ -74,8 +79,8 @@ func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, e model.Event) e
 	case "none", "threshold":
 		return nil
 	}
-	fp := digest(severity + "\n" + strings.TrimSpace(e.Message))
-	return raise(tx, sourceID, p, fp, severity, e.Message, e.At, e.At, 1)
+	fp := digest(severity + "\n" + strings.TrimSpace(message))
+	return raise(tx, sourceID, p, fp, severity, message, e.At, e.At, 1)
 }
 
 func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +119,16 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rules ruleSet
+	var mask masker
 	if len(b.Events) > 0 {
+		m, err := loadMask(tx)
+		if failed(w, err) {
+			return
+		}
+		mask, err = m.compile()
+		if failed(w, err) {
+			return
+		}
 		rules, err = loadRules(tx, b.SourceID, rule)
 		if failed(w, err) {
 			return
@@ -130,7 +144,7 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		event.UID = prefix + event.UID
-		if failed(w, store(tx, b.SourceID, rules, p, event)) {
+		if failed(w, store(tx, b.SourceID, rules, p, mask, event)) {
 			return
 		}
 	}

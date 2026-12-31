@@ -9,7 +9,17 @@ import {
   ChevronUp,
   ChartNoAxesCombined,
 } from 'lucide-react'
-import { clock, relative, when, useQuery, type Agent, type Metrics, type Disk, type GPU } from './api'
+import {
+  clock,
+  relative,
+  when,
+  size,
+  useQuery,
+  type Agent,
+  type Metrics,
+  type Disk,
+  type GPU,
+} from './api'
 import { ErrorNote, Filter, Status } from './ui'
 import './metrics.css'
 
@@ -18,11 +28,6 @@ type Kind = (typeof kinds)[number]
 const icons = { CPU: Cpu, RAM: MemoryStick, Disk: HardDrive, GPU: Gpu }
 const format = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 })
 const percent = (value: number | null) => (value === null ? '—' : '%' + format.format(value))
-function size(bytes: number) {
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
-  const unit = Math.min(units.length - 1, Math.floor(Math.log2(Math.max(bytes, 1)) / 10))
-  return format.format(bytes / 1024 ** unit) + ' ' + units[unit]
-}
 const memory = (data: Metrics['memory']) =>
   data ? size(data.used) + ' / ' + size(data.total) : 'Okunamadı'
 const ratio = (used: number, total: number) => (total > 0 ? (100 * used) / total : null)

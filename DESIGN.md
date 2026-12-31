@@ -11,6 +11,7 @@ Operatörün ilk sorusu hangi Linux makinesinin müdahale gerektirdiğidir. Ajan
 - Canlı loglarda saat, seviye, ajan, kaynak ve mesaj tek satırda başlar. Telefonda mesaj alt satıra geçer. Son kayıt altta kalır. Yukarı kaydırmak ve ok tuşlarıyla gezinmek listeyi sabitler. Bağlantı ve bekleyen kayıt sayısı metinle gösterilir. Ekran okuyucu bağlantı durumunu duyurur, her yeni mesajı seslendirmez.
 - Docker satırında adın altındaki ayar simgesi ve metin, takip biçimini gösterir. Dar telefonda kısa kimlik gizlenir. Konteyner adına tıklanınca tam kimlik, varsa Compose bilgisi, otomatik takip tercihi ve değişiklik geçmişi açılır.
 - Sistem ölçümleri aynı ölçekli yüzde çubuklarıyla karşılaştırılır. Dört sütun dar ekranlarda ikiye iner. Yüksek disk doluluğu metinle de belirtilir. Güncel olmayan değerler işaretlenir, eksik ölçümler sıfır kabul edilmez. Tek serili grafikte kesintiler boş kalır. Ok tuşlarıyla seçim ve aynı verilerin tablo görünümü bulunur. Ölçüm yenilenirken animasyon oynatılmaz.
+- Log arşivinden açılan Veri koruma ekranında kayıt sayıları ve geçerli ayarlar üstte kalır. Saklama ve maskeleme ayrı ayrı düzenlenir. Dar ekranlarda bu bölümler alt alta gelir. Önizleme tek başına kayıt değiştirmez. Tek seferlik silme ve otomatik temizlik farklı onay metinleri kullanır. İşlem düğmesi ancak onay kutusu işaretlenince etkinleşir.
 
 ## Kontrol notları
 

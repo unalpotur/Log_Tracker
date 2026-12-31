@@ -71,6 +71,7 @@ func main() {
 	var workers sync.WaitGroup
 	workers.Go(func() { s.RunNotifications(ctx) })
 	workers.Go(func() { s.RunHealth(ctx) })
+	workers.Go(func() { s.RunRetention(ctx) })
 	if *demo {
 		workers.Go(func() {
 			ticker := time.NewTicker(5 * time.Second)

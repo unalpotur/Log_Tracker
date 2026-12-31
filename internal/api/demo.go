@@ -49,6 +49,10 @@ func (s *Server) seed() error {
 		e   model.Event
 	}
 	var logs []item
+	// Give the retention preview a few entries outside the dashboard's week.
+	for i := range 12 {
+		logs = append(logs, item{100, model.Event{UID: fmt.Sprintf("archive-%d", i), At: t - int64(31+i)*day, Level: "info", Message: messages[0]}})
+	}
 	rng := rand.New(rand.NewPCG(154, 581))
 	for i, name := range machines {
 		seen := t - int64(i+1)*1000
@@ -132,7 +136,7 @@ func (s *Server) seed() error {
 	}
 	sort.Slice(logs, func(i, j int) bool { return logs[i].e.At < logs[j].e.At })
 	for _, l := range logs {
-		if err = store(tx, l.src, ruleSet{}, policy{}, l.e); err != nil {
+		if err = store(tx, l.src, ruleSet{}, policy{}, masker{credentials: true}, l.e); err != nil {
 			return err
 		}
 	}
@@ -197,7 +201,7 @@ func (s *Server) DemoTick(t time.Time) error {
 		if err != nil {
 			return err
 		}
-		if err = store(tx, id, matcher, p, model.Event{At: t.UnixMilli() - 1, UID: fmt.Sprint(t.UnixMilli()), Message: "INFO Health check completed in 12 ms"}); err != nil {
+		if err = store(tx, id, matcher, p, masker{credentials: true}, model.Event{At: t.UnixMilli() - 1, UID: fmt.Sprint(t.UnixMilli()), Message: "INFO Health check completed in 12 ms"}); err != nil {
 			return err
 		}
 	}

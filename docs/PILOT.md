@@ -89,6 +89,18 @@ Linux amd64 üzerinde gerçek Compose denemesinde iki farklı konteyner kimliği
 
 Linux amd64 denemesinde iki geçici systemd servisi aynı ajanın farklı aygıt izinlerini sınadı. GPU erişimi yokken CPU, RAM ve kök disk okundu. NVIDIA aygıtları açıldığında RTX 3050 üzerinde kullanım, sıcaklık ve 6 GiB toplam GPU belleği de ölçüldü. Çoklu GPU senaryosu örnek verilerle sınandı.
 
+## Veri koruma
+
+Silme deneylerini yalnızca geçici bir test arşivinde, uydurma verilerle yapın. Mevcut bir merkez yükseltilirken yedeği ve bildirim anahtarını koruyun. İlk açılışta otomatik temizliğin kapalı olduğunu ve izleme tercihlerinin değişmediğini kontrol edin.
+
+1. **Log arşivi → Veri koruma** ekranında kimlik bilgileri ve e-posta maskelemesini seçin. Ek alanlara `customer_id` ekleyin. `ERROR token=ornek user=ada@example.org customer_id=42` mesajını deneyin. Üç değer de `***` olmalı. Önizleme arşiv sayısını artırmamalı.
+2. Ayarı kaydedin ve aynı örneği test kaynaklarından gönderin. Arşiv, canlı akış ve yeni alarm metnini kontrol edin. Önceki mesajlar korunmalı. Geçici systemd ve Docker pilotu da her iki kaynaktaki deneme anahtarının gizlendiğini denetler.
+3. Saklama süresinin iki yanında kalan loglarla önizleme yapın. Onayı iptal edin ve sayının değişmediğini doğrulayın. Önizlemeyi başka bir oturumda kullanmak veya tekrar göndermek silme yapmamalı.
+4. Tek grubu onaylayın. Sayıdaki fark ilk gruba eşit olmalı. Yeni log kimliği silinen kimlikleri geçmeli. Bekleyen bildirim, alarm ve takipler korunmalı. Yarım kalmış paketi tekrar gönderince aynı satır iki kez sayılmamalı.
+5. Test arşivinde otomatik temizliği açın. Paneli kapatın. Bir dakika sonra yalnızca süresi dolmuş grubun kaldırıldığını ve son temizlik bilgisini kontrol edin. Otomatik temizliği kapatın, merkezi yeniden başlatın ve ayarın korunduğunu doğrulayın.
+
+Yerel tarayıcı denemesinde 10.429 örnek logun 3.839'u süreyi aşmıştı. İptal sonrası kayıt sayısı değişmedi. Elle onaylanan ilk 2.000 log ve zamanlayıcının sildiği 1.839 log sonrasında 6.590 kayıt kaldı. SQLite bütünlük ve dış anahtar kontrolleri geçti.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.
