@@ -76,7 +76,7 @@ func (s *Server) accessList(w http.ResponseWriter, r *http.Request) {
 
 // Caller holds accessMu. Edits replace a complete membership list. Reject stale dialogs, including
 // edits from another tab, before making any change to permissions.
-func (s *Server) editAccess(w http.ResponseWriter, r *http.Request, version int64, edit func(*sql.Tx, int64, map[int64]bool) (int64, error)) {
+func (s *Server) editAccess(w http.ResponseWriter, r *http.Request, version int64, passwordSet bool, edit func(*sql.Tx, int64, map[int64]bool) (int64, error)) {
 	var id int64
 	if r.Method != "POST" {
 		id = number(r.PathValue("id"))
@@ -103,6 +103,14 @@ func (s *Server) editAccess(w http.ResponseWriter, r *http.Request, version int6
 	if failed(w, err) {
 		return
 	}
+	user := strings.Contains(r.Pattern, "/access/users")
+	var before, target string
+	if id != 0 {
+		target, before, err = accessSnapshot(tx, id, user)
+		if failed(w, err) {
+			return
+		}
+	}
 	revoked := map[int64]bool{}
 	id, err = edit(tx, id, revoked)
 	var conflict accessConflict
@@ -110,11 +118,55 @@ func (s *Server) editAccess(w http.ResponseWriter, r *http.Request, version int6
 		fail(w, 409, string(conflict))
 		return
 	}
-	if failed(w, err) || failed(w, tx.Commit()) {
+	if failed(w, err) {
+		return
+	}
+	detail := before
+	if r.Method != "DELETE" {
+		name, after, err := accessSnapshot(tx, id, user)
+		if failed(w, err) {
+			return
+		}
+		detail = after
+		if before != "" {
+			if name != target {
+				before = target + " · " + before
+			}
+			if before != after {
+				detail = before + " → " + after
+			}
+			if passwordSet {
+				detail += " · Parola yenilendi"
+			}
+		}
+		target = name
+	}
+	if failed(w, s.commitChange(tx, r, id, target, detail)) {
 		return
 	}
 	s.revoke(revoked)
 	respond(w, object{"id": id, "version": next})
+}
+
+// Read only the administrative metadata of the affected account or group.
+// Include stable IDs even when a name is later reused.
+func accessSnapshot(tx *sql.Tx, id int64, user bool) (string, string, error) {
+	var name, members string
+	if !user {
+		err := tx.QueryRow(`SELECT name,coalesce((SELECT group_concat('#'||agent_id,', ' ORDER BY agent_id)
+ FROM customer_agents WHERE group_id=g.id),'yok') FROM customer_groups g WHERE id=?`, id).Scan(&name, &members)
+		return name, "Ajanlar " + members, err
+	}
+	var role string
+	var enabled bool
+	err := tx.QueryRow(`SELECT username,role,enabled,coalesce((SELECT group_concat('#'||group_id,', ' ORDER BY group_id)
+ FROM user_groups WHERE user_id=u.id),'yok') FROM panel_users u WHERE id=?`, id).Scan(&name, &role, &enabled, &members)
+	label := map[string]string{"admin": "Yönetici", "operator": "Operatör", "viewer": "İzleyici"}[role]
+	summary := label + " · Hesap " + onOff(enabled)
+	if role != "admin" {
+		summary += " · Gruplar " + members
+	}
+	return name, summary, err
 }
 
 type accessConflict string
@@ -169,7 +221,7 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 	if req.Password != "" {
 		hash = newPasswordHash(req.Password)
 	}
-	s.editAccess(w, r, req.Version, func(tx *sql.Tx, id int64, revoked map[int64]bool) (int64, error) {
+	s.editAccess(w, r, req.Version, req.Password != "", func(tx *sql.Tx, id int64, revoked map[int64]bool) (int64, error) {
 		var err error
 		if id == 0 {
 			var exists bool
@@ -226,7 +278,7 @@ func (s *Server) saveGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
-	s.editAccess(w, r, req.Version, func(tx *sql.Tx, id int64, revoked map[int64]bool) (int64, error) {
+	s.editAccess(w, r, req.Version, false, func(tx *sql.Tx, id int64, revoked map[int64]bool) (int64, error) {
 		var exists bool
 		err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM customer_groups WHERE name=? AND id<>?)", req.Name, id).Scan(&exists)
 		if err != nil {
@@ -293,7 +345,7 @@ func (s *Server) removeAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
-	s.editAccess(w, r, req.Version, func(tx *sql.Tx, id int64, revoked map[int64]bool) (int64, error) {
+	s.editAccess(w, r, req.Version, false, func(tx *sql.Tx, id int64, revoked map[int64]bool) (int64, error) {
 		if r.Pattern == "DELETE /api/v1/access/users/{id}" {
 			var enabled bool
 			if err := tx.QueryRow("SELECT enabled FROM panel_users WHERE id=?", id).Scan(&enabled); err != nil {

@@ -21,6 +21,8 @@ Operatörün ilk sorusu hangi Linux makinesinin müdahale gerektirdiğidir. Ajan
 
 - **Erişim yönetimi** ekranında önce müşteri grupları ve gruba atanmayan ajanlar, ardından kullanıcılar, roller ve hesap durumları görünür. Telefonda satır bilgileri alt alta gelir. Formlar yerleşik seçim ve onay kutularını kullanır. Uzun formlarda kayıt düğmeleri görünür kalır. Yeni hesap izleyici olarak açılır ve yönetici yetkisi ayrıca onaylanır. Yetkisiz işlemler gösterilmez. Rol ve kullanıcı adı üst çubuktaki **Hesabım** seçeneğinden okunur.
 
+- **Erişim yönetimi → Denetim günlüğü** ekranında en yeni işlem üstte görünür. Masaüstünde zaman, kullanıcı, işlem, hedef ve sonuç sütunları bulunur. Telefonda işlem adı önce gelir, IP ve tarih ayrı satırlara taşınır. Sonuç metin ve simgeyle gösterilir. Filtrelerde ve otomatik yenilemede hareket yoktur. Ayrıntı açıldığında satırlar sabit kalır, Escape odağı seçilen işleme döndürür.
+
 ## Kontrol notları
 
 1440, 768 ve 390 piksel ekran görüntüleri incelendi. İlk turda küçük metinler büyütüldü ve telefonda satırlarla tekrarlanan sütun adları kaldırıldı. Ajan satırı dar ekranlarda bağlantı ve adres bilgilerini bir alt satıra taşır. Klavyeyle kapanan iletişim kutuları odağı açan düğmeye geri verir. Ayrı tarayıcı testleri 320–1440 piksel, yatay görünüm, büyütülmüş yazı ve azaltılmış hareket tercihlerini kapsar.

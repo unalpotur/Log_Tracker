@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -24,12 +25,17 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	key := secret()
 	var id int64
-	err := s.db.QueryRowContext(r.Context(), "INSERT INTO agents(name,token_hash) VALUES(?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key)).Scan(&id)
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow("INSERT INTO agents(name,token_hash) VALUES(?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key)).Scan(&id)
 	if err == sql.ErrNoRows {
 		fail(w, 409, "Bu ad daha önce kullanılmış.")
 		return
 	}
-	if !failed(w, err) {
+	if !failed(w, err) && !failed(w, s.commitChange(tx, r, id, name, "")) {
 		respond(w, object{"id": id, "token": key})
 	}
 }
@@ -37,10 +43,16 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) rotate(w http.ResponseWriter, r *http.Request) {
 	id := number(r.PathValue("id"))
 	key := secret()
-	err := s.db.QueryRowContext(r.Context(), `UPDATE agents SET token_hash=? WHERE id=?
+	var name string
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow(`UPDATE agents SET token_hash=? WHERE id=?
  AND NOT EXISTS (SELECT 1 FROM agent_state WHERE agent_id=agents.id AND removed>0)
- AND NOT EXISTS (SELECT 1 FROM agent_jobs WHERE agent_id=agents.id AND finished=0) RETURNING id`, digest(key), id).Scan(&id)
-	if !failed(w, err) {
+ AND NOT EXISTS (SELECT 1 FROM agent_jobs WHERE agent_id=agents.id AND finished=0) RETURNING name`, digest(key), id).Scan(&name)
+	if !failed(w, err) && !failed(w, s.commitChange(tx, r, id, name, "")) {
 		respond(w, object{"id": id, "token": key})
 	}
 }
@@ -179,7 +191,9 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var archived bool
-	if failed(w, tx.QueryRow(`SELECT coalesce(a.removed,0)>0 FROM sources s LEFT JOIN agent_state a ON s.agent_id=a.agent_id WHERE s.id=?`+agentScope(r.Context(), "s.agent_id"), id).Scan(&archived)) {
+	var target, kind string
+	if failed(w, tx.QueryRow(`SELECT coalesce(a.removed,0)>0,agent.name||' / '||s.name,s.kind
+ FROM sources s JOIN agents agent ON agent.id=s.agent_id LEFT JOIN agent_state a ON s.agent_id=a.agent_id WHERE s.id=?`+agentScope(r.Context(), "s.agent_id"), id).Scan(&archived, &target, &kind)) {
 		return
 	}
 	if archived {
@@ -187,10 +201,6 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.FollowReplacements != nil {
-		var kind string
-		if failed(w, tx.QueryRow("SELECT kind FROM sources WHERE id=?", id).Scan(&kind)) {
-			return
-		}
 		if kind != "docker" {
 			fail(w, 400, "Otomatik eşleştirme yalnızca Docker kaynaklarında kullanılabilir.")
 			return
@@ -242,7 +252,26 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	if err == nil && ((req.Tracked != nil && !*req.Tracked) || (req.HealthEnabled != nil && !*req.HealthEnabled)) {
 		err = stopSourceHealth(tx, id)
 	}
-	if !failed(w, err) && !failed(w, tx.Commit()) {
+	if failed(w, err) {
+		return
+	}
+	var changes []string
+	if req.Tracked != nil {
+		changes = append(changes, "Takip "+onOff(*req.Tracked))
+	}
+	if req.FollowReplacements != nil {
+		changes = append(changes, "Otomatik eşleştirme "+onOff(*req.FollowReplacements))
+	}
+	if req.Rule != nil || req.Rules != nil {
+		changes = append(changes, "Kural ayarları kaydedildi")
+	}
+	if p := req.Policy; p != nil {
+		changes = append(changes, fmt.Sprintf("Eşik %d olay / %d dk · Tekrar %d dk · Sessiz süre %d dk · Susturma %s", p.Threshold, p.Window, p.Repeat, p.Quiet, onOff(p.Muted)))
+	}
+	if req.HealthEnabled != nil {
+		changes = append(changes, "Sağlık alarmı "+onOff(*req.HealthEnabled))
+	}
+	if !failed(w, s.commitChange(tx, r, id, target, strings.Join(changes, " · "))) {
 		respond(w, object{"ok": true})
 	}
 }

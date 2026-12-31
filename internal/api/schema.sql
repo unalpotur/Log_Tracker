@@ -154,3 +154,16 @@ CREATE TABLE IF NOT EXISTS deliveries (
 );
 CREATE INDEX IF NOT EXISTS pending_delivery ON deliveries(next_at,id) WHERE state='pending';
 CREATE INDEX IF NOT EXISTS alarm_deliveries ON deliveries(alarm_id,channel,revision,created);
+
+-- Snapshot the actor and target. Account deletion and log retention must not
+-- erase the history of administrative changes.
+CREATE TABLE IF NOT EXISTS audit_events (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ at INTEGER NOT NULL, finished INTEGER NOT NULL DEFAULT 0,
+ actor_id INTEGER, username TEXT NOT NULL, role TEXT NOT NULL, ip TEXT NOT NULL,
+ action TEXT NOT NULL, target_id INTEGER NOT NULL, target TEXT NOT NULL, target_search TEXT NOT NULL, detail TEXT NOT NULL,
+ outcome TEXT NOT NULL CHECK(outcome IN ('success','rejected','failed','running','pending','interrupted')),
+ status INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS audit_by_time ON audit_events(at);
+CREATE INDEX IF NOT EXISTS audit_by_outcome ON audit_events(outcome,id);

@@ -34,7 +34,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 |---|---|
 | `viewer` | Kendi gruplarında genel bakış, ajan kaynakları ve ölçümleri, konteyner geçmişi, log arşivi, canlı akış ve alarmlar için `GET` istekleri. |
 | `operator` | Aynı okuma izinleri, `PATCH /sources/{id}`, `POST /rules/preview`, log ve alarm analizi, log alarmı çözümü. |
-| `admin` | Grup kısıtı olmadan tüm işlemler. Hesaplar, gruplar, kurulum ve bakım, anahtarlar, bildirimler, analiz ayarları ve veri koruma bu role özeldir. |
+| `admin` | Grup kısıtı olmadan tüm işlemler. Hesaplar, gruplar, kurulum ve bakım, anahtarlar, bildirimler, analiz ayarları, veri koruma ve denetim günlüğü bu role özeldir. |
 
 Gruplar sunucuda, sayım ve sayfalama öncesi uygulanır. Kapsam dışı bir kimlik için arşiv ve alarm listeleri boş döner. Tekil kaynak, ölçüm, analiz ve çözüm uçları `404`, rolün izin vermediği işlem `403`, geçersiz oturum `401` döndürür. Grup ataması ajanın arşivini de kapsar. Merkezi bildirim kanalları gruba göre süzülmez.
 
@@ -62,6 +62,35 @@ Değişikliklerde en son okunan `version` değerini gönderin. Başarı yanıtı
 | `DELETE /access/users/{id}`, `DELETE /access/groups/{id}` | `{"version":5}`. Kullanıcı önceden devre dışı bırakılmış, grup üyesiz ve ajansız olmalıdır. |
 
 Kullanıcı adı 3–48 karakterden oluşur, İngilizce harf veya rakamla başlar. Devamında nokta, alt çizgi ve tire de kullanılabilir. Adlar küçük harfle kaydedilir. `admin` adı ayrılmıştır. Yönetici rolü için `groupIds` boş dizi olmalıdır. Diğer rollere boş dizi gönderilirse hiçbir ajan görünmez. Bir kullanıcı kendi rolünü ve hesap durumunu değiştiremez. Paylaşılan demoda `/access` ve `/session` uçları bulunmaz.
+
+## Denetim günlüğü
+
+`GET /audit` yalnızca gerçek merkezdeki `admin` rolüne açıktır. Geçersiz oturum `401`, diğer roller `403`, demoda bulunmayan uç `404` döndürür. Örneğin `GET /audit?category=monitoring&outcome=success&q=face-engine` çağrısı aşağıdaki biçimde yanıt verir.
+
+```json
+{
+  "rows": [{
+    "id": 92, "at": 1798723200000, "actorId": 3, "username": "ayse", "role": "operator",
+    "ip": "192.0.2.10", "action": "monitoring.source", "targetId": 7,
+    "target": "api-01 / face-engine", "detail": "Takip açık", "outcome": "success"
+  }],
+  "more": false
+}
+```
+
+| İsteğe bağlı filtre | Anlamı |
+|---|---|
+| `category` | `session`, `access`, `agent`, `monitoring`, `notification`, `protection` veya `analysis` |
+| `outcome` | `success`, `rejected`, `failed`, `running`, `pending` veya `interrupted` |
+| `q` | Kullanıcı adı, hedef veya bağlantı IP’sinde düz metin araması. En fazla 512 bayt. |
+| `from`, `to` | İşlemin başlangıç zamanı için Unix milisaniyesi. Başlangıç dahil, bitiş hariç. |
+| `before` | Bu pozitif kayıt numarasından küçük kimlikler. `more=true` ise sonraki istek için son satırın `id` değerini kullanın. |
+
+Her sayfada azalan `id` sırasıyla en fazla 100 satır gelir. Geçersiz tür, sonuç, zaman aralığı veya sayfa sınırı `400` döndürür. `action` işlem kodu, `detail` kullanıcıya gösterilen kısa özettir. `targetId` işlem türüne göre hesap, grup, ajan, kaynak, alarm veya deneme gönderimi kimliğidir. HTTP ile reddedilen ya da hata veren işlemlerde `status` bulunur. Başarısız girişte `actorId` değeri `null`, kullanıcı adı ve rol boştur. Kurulum yöneticisinin `actorId` değeri `0` olur.
+
+Kurulum veya bakım başladığında `running` satırı açılır. Aynı satır sonuçlandığında `finished` zamanı ve sonuç değişir. `pending` doğrulanamamış sonuç, `interrupted` merkez yeniden başlarken bitmemiş iş anlamına gelir. Bu kayıtları değerlendirirken güncel sayfayı tekrar okuyun. Bildirim denemesinin `success` sonucu kuyruğa yazıldığını belirtir.
+
+Günlükte oturum açma ve kapatma, parola değişiklikleri, yetki retleri ve panelde yapılan yönetim işlemleri yer alır. Rutin okumalar, önizlemeler, ajan veri akışı, otomatik temizlik, analiz sorguları, geçersiz oturumla yapılan istekler ve giriş hız sınırına takılan tekrarlar eklenmez. SQLite üzerindeki panel değişiklikleri denetim satırı ile aynı işlemde yazılır. Oturum olayları, retler ve harici model yöneticisinin ayar değişikliği ayrı yazılır. Bu son grupta veritabanına yazma hatası merkez servis günlüğünde bildirilir.
 
 ## Panel işlemleri
 

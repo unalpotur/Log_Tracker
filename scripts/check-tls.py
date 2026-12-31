@@ -131,17 +131,25 @@ def check(binary_dir, root):
     with running():
         assert request("/api/v1/protection") == settings
         assert len(request("/api/v1/overview")["agents"]) == 2
+        audit = request("/api/v1/audit")
+        changes = [event for event in audit["rows"] if event["action"].startswith("access.")]
+        assert [event["action"] for event in changes] == ["access.user_create", "access.group_create"]
+        assert changes[0]["target"] == "pilot.reader" and changes[0]["username"] == "admin"
+        assert changes[0]["outcome"] == "success" and changes[0]["ip"] == "127.0.0.1"
+        for private in (member_password, password, agent["token"], preview["ticket"]):
+            assert private not in json.dumps(audit)
         request("/api/v1/login", {"username": "pilot.reader", "password": member_password})
         assert any(c.name == "logscope" and c.secure and c.has_nonstandard_attr("HttpOnly") for c in jar)
         summary = request("/api/v1/overview")
         assert summary["user"]["role"] == "viewer" and len(summary["agents"]) == 1
         assert summary["agents"][0]["id"] == agent["id"] and summary["agents"][0]["group"] == "Pilot"
-        try:
-            request("/api/v1/access")
-        except urllib.error.HTTPError as error:
-            assert error.code == 403
-        else:
-            raise AssertionError("Viewer opened access management")
+        for path in ("/api/v1/access", "/api/v1/audit"):
+            try:
+                request(path)
+            except urllib.error.HTTPError as error:
+                assert error.code == 403
+            else:
+                raise AssertionError("Viewer opened " + path)
         metrics = request(f"/api/v1/agents/{agent['id']}/metrics?hours=24")
         assert metrics["samples"] == [sample]
         with contextlib.closing(sqlite3.connect(db)) as original:
@@ -151,7 +159,10 @@ def check(binary_dir, root):
                 assert copy.execute("SELECT name FROM agents WHERE id=?", (agent["id"],)).fetchone()[0] == "tls-pilot"
                 assert not copy.execute("PRAGMA foreign_key_check").fetchall()
                 assert copy.execute("SELECT count(*) FROM user_groups").fetchone()[0] == 1
-    print("HTTPS, scoped accounts, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
+                assert copy.execute(
+                    "SELECT count(*) FROM audit_events WHERE action='access.denied' AND role='viewer' AND status=403"
+                ).fetchone()[0] == 2
+    print("HTTPS, scoped accounts, audit history, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16384)
+	target := map[string]string{"email": "E-posta", "telegram": "Telegram", "webhook": "Webhook"}[kind]
 	var change notify.Config
 	if r.Method == "PUT" && !parse(w, r, &change) {
 		return
@@ -101,7 +102,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		err = tx.QueryRow(`INSERT INTO deliveries(channel,revision,event,occurrences,created,next_at)
    VALUES(?,?,'test',0,?,?) RETURNING id`, kind, revision, t, t).Scan(&id)
-		if failed(w, err) || failed(w, tx.Commit()) {
+		if failed(w, err) || failed(w, s.commitChange(tx, r, id, target, "Deneme sıraya alındı")) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -109,6 +110,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		respond(w, object{"id": id})
 		return
 	}
+	detail := ""
 	if r.Method == "DELETE" {
 		_, err = tx.Exec("DELETE FROM notification_channels WHERE kind=?", kind)
 	} else {
@@ -129,6 +131,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 			respond(w, object{"ok": true})
 			return
 		}
+		detail = "Kanal " + onOff(next.Enabled)
 		sealed, err := s.vault.Seal(kind, next)
 		if failed(w, err) {
 			return
@@ -146,7 +149,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE channel=? AND state='pending'", t, kind)
-	if failed(w, err) || failed(w, tx.Commit()) {
+	if failed(w, err) || failed(w, s.commitChange(tx, r, 0, target, detail)) {
 		return
 	}
 	respond(w, object{"ok": true})

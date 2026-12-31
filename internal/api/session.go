@@ -80,7 +80,14 @@ func (s *Server) panelHandler(pattern string, fn http.HandlerFunc) http.HandlerF
 			fail(w, 401, "Oturum açmanız gerekiyor.")
 			return
 		}
-		if !u.allows(pattern) {
+		action := auditActions[pattern]
+		allowed := u.allows(pattern)
+		if !s.demo && (action != "" || !allowed) {
+			response := &auditResponse{ResponseWriter: w}
+			defer s.auditFailure(response, r, u, action)
+			w = response
+		}
+		if !allowed {
 			fail(w, 403, "Bu işlem için yetkiniz yok.")
 			return
 		}
@@ -204,10 +211,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		valid = verifyPassword(req.Password, hash) && enabled
 	}
 	if !valid {
+		e := auditFor(r, identity{}, "session.login")
+		e.Outcome, e.Status = "rejected", 401
+		s.recordAudit(e)
 		fail(w, 401, "Kullanıcı adı veya parola hatalı.")
 		return
 	}
 	success()
+	s.recordAudit(auditFor(r, u, "session.login"))
 	t := time.Now()
 	key := secret()
 	old, _ := r.Cookie("logscope")
@@ -290,7 +301,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err = tx.Exec("UPDATE access_state SET version=version+1")
-	if failed(w, err) || failed(w, tx.Commit()) {
+	if failed(w, err) || failed(w, s.commitChange(tx, r, u.ID, u.Username, "")) {
 		return
 	}
 	s.revoke(map[int64]bool{u.ID: true})

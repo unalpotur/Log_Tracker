@@ -268,6 +268,11 @@ func TestAnalysisManagement(t *testing.T) {
 	}
 	pref.Version = 7
 	f.call("PUT", "analysis/settings", pref, "", 409, nil)
+	events := f.audit("category=analysis")
+	if len(events) != 7 || events[0].Status != 409 || events[1].Target != "model.gguf" || events[1].Detail != "Çalışma modu CPU" || events[1].Outcome != "success" {
+		t.Fatal("model preference was not audited correctly")
+	}
+	checkAuditPrivacy(t, events, "../model", "https://remote", "missing.gguf", "secret-from-db")
 	f.call("POST", "analysis/test", object{"prompt": "arbitrary"}, "", 400, nil)
 	var out analysis.Result
 	f.call("POST", "analysis/test", object{}, "", 200, &out)

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/pem"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,6 +26,7 @@ type installation struct {
 	Services int    `json:"services,omitempty"`
 	Docker   int    `json:"dockers,omitempty"`
 	started  time.Time
+	auditID  int64
 }
 
 // SetInstallURL is called once before serving. The callback address is set by
@@ -132,6 +134,14 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Başka bir kurulum veya bakım devam ediyor. Bittiğinde tekrar deneyin.")
 		return
 	}
+	e := changeEvent(r, 0, net.ParseIP(req.IP).String(), "Docker "+onOff(req.Docker)+" · NVIDIA "+onOff(req.Nvidia))
+	e.Outcome = "running"
+	var err error
+	job.auditID, err = e.insert(s.db)
+	if failed(w, err) {
+		s.releaseMaintenance(job.ID)
+		return
+	}
 	go s.runInstall(job, req)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusAccepted)
@@ -172,6 +182,11 @@ func (s *Server) installationStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runInstall(job installation, req provision.Request) {
+	defer func() {
+		if err := finishAudit(s.db, job, job.Stage); err != nil {
+			log.Print("Kurulum sonucu denetim günlüğüne yazılamadı.")
+		}
+	}()
 	stage := func(state, reason string) {
 		job.Stage = state
 		job.Error = reason
@@ -213,6 +228,7 @@ func (s *Server) runInstall(job installation, req provision.Request) {
 		err = saveAccess(tx, job.AgentID, &req.Docker, nil)
 	}
 	if err != nil || tx.Commit() != nil {
+		job.AgentID = 0
 		stage("failed", "Ajan kaydı oluşturulamadı.")
 		return
 	}

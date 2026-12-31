@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -228,7 +229,7 @@ func (s *Server) retention(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "Silinecek kayıtlar değişti veya kayıt kalmadı. Yeniden önizleyin.")
 			return
 		}
-		if failed(w, deleteBatch(tx, ids, false, now())) || failed(w, tx.Commit()) {
+		if failed(w, deleteBatch(tx, ids, false, now())) || failed(w, s.commitChange(tx, r, 0, "Log arşivi", fmt.Sprintf("%d kayıt silindi", len(ids)))) {
 			return
 		}
 		s.wakeStreams()
@@ -239,7 +240,7 @@ func (s *Server) retention(w http.ResponseWriter, r *http.Request) {
 	p.Days = input.Days
 	p.Automatic = *input.Automatic
 	_, err = tx.Exec("UPDATE archive_settings SET retention_version=?,days=?,automatic=? WHERE id=1", p.Version, p.Days, p.Automatic)
-	if !failed(w, err) && !failed(w, tx.Commit()) {
+	if !failed(w, err) && !failed(w, s.commitChange(tx, r, 0, "Log arşivi", fmt.Sprintf("%d gün · Otomatik temizlik %s", p.Days, onOff(p.Automatic)))) {
 		respond(w, p)
 	}
 }

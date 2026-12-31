@@ -20,6 +20,7 @@ import {
   Cpu,
   UsersRound,
   CircleUserRound,
+  History as HistoryIcon,
 } from 'lucide-react'
 import '@fontsource-variable/public-sans'
 import './styles.css'
@@ -43,6 +44,7 @@ import { History } from './history'
 import { Notifications } from './notifications'
 import { Protection } from './Protection'
 import { Access, Account } from './Access'
+import { Audit } from './Audit'
 import { AnalysisSettings } from './AnalysisSettings'
 
 const links = [
@@ -126,8 +128,9 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   const [screen, id] = path.split('/')
   const admin = data?.user.role === 'admin'
   const restricted =
-    (!admin && ['notifications', 'protection', 'analysis', 'install', 'access'].includes(screen)) ||
-    (data?.demo && screen === 'access')
+    (!admin &&
+      ['notifications', 'protection', 'analysis', 'install', 'access', 'audit'].includes(screen)) ||
+    (data?.demo && ['access', 'audit'].includes(screen))
   const real = data && !data.demo
   useEffect(() => {
     if (!real || !paused) return
@@ -145,13 +148,15 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   const logView = screen === 'live' || screen === 'logs'
   const current = restricted
     ? { url: 'denied', title: 'Erişim kısıtlı' }
-    : screen === 'access'
-      ? { url: 'access', title: 'Erişim yönetimi' }
-      : screen === 'analysis'
-        ? { url: 'analysis', title: 'Analiz ayarları' }
-        : screen === 'protection'
-          ? { url: 'protection', title: 'Veri koruma' }
-          : links.find((l) => l.url === screen) || links[0]
+    : screen === 'audit'
+      ? { url: 'audit', title: 'Denetim günlüğü' }
+      : screen === 'access'
+        ? { url: 'access', title: 'Erişim yönetimi' }
+        : screen === 'analysis'
+          ? { url: 'analysis', title: 'Analiz ayarları' }
+          : screen === 'protection'
+            ? { url: 'protection', title: 'Veri koruma' }
+            : links.find((l) => l.url === screen) || links[0]
   useEffect(() => {
     const change = () => {
       routeTo(location.hash.slice(1))
@@ -283,6 +288,11 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             {!logView && (
               <div className={'spread title-row' + (agent ? ' agent-title' : '')}>
                 <div className="inline title">
+                  {current.url === 'audit' && (
+                    <a href="#access" className="icon" aria-label="Erişim yönetimine dön">
+                      <ArrowLeft />
+                    </a>
+                  )}
                   {screen === 'access' && (
                     <a href="#overview" className="icon" aria-label="Genel bakışa dön">
                       <ArrowLeft />
@@ -324,6 +334,16 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                         {agent.removedAt ? 'İşlem geçmişi' : 'Ajanı yönet'}
                       </button>
                     </div>
+                  ) : current.url === 'access' ? (
+                    <a
+                      className="secondary audit-link"
+                      href="#audit"
+                      title="Denetim günlüğü"
+                      aria-label="Denetim günlüğü"
+                    >
+                      <HistoryIcon />
+                      <span className="wide-label">Denetim günlüğü</span>
+                    </a>
                   ) : ['overview', 'agents'].includes(current.url) ? (
                     <div className="inline admin-tools">
                       {real && (
@@ -376,6 +396,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               </p>
             )}
             {current.url === 'access' && <Access overview={data} />}
+            {current.url === 'audit' && <Audit />}
             {current.url === 'overview' && (
               <Dashboard data={data} hours={hours} setHours={setHours} add={() => open('add')} />
             )}

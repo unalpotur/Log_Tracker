@@ -37,6 +37,9 @@ func (s *Server) analysisSettings(w http.ResponseWriter, r *http.Request) {
 	status, err := s.analyzer.Runtime(r.Context(), change)
 	switch {
 	case err == nil:
+		if change != nil {
+			s.recordAudit(changeEvent(r, 0, change.Model, "Çalışma modu "+strings.ToUpper(change.Mode)))
+		}
 		respond(w, status)
 	case errors.Is(err, analysis.ErrConflict):
 		fail(w, 409, "Ayar değişti veya bir analiz sürüyor. Durumu yenileyip tekrar deneyin.")

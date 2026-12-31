@@ -252,3 +252,12 @@ export function useDebounce(value: string) {
   }, [value])
   return current
 }
+
+export function sinceDate(date: string) {
+  return date ? new Date(date + 'T00:00:00').getTime() : 0
+}
+export function nextDay(date: string) {
+  if (!date) return 0
+  const d = new Date(sinceDate(date))
+  return d.setDate(d.getDate() + 1)
+}

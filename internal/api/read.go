@@ -255,16 +255,17 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	id := number(r.PathValue("id"))
-	var category string
-	if failed(w, tx.QueryRow(`SELECT x.category FROM alarms x LEFT JOIN sources s ON s.id=x.source_id
- WHERE x.id=? AND x.resolved IS NULL`+agentScope(r.Context(), "coalesce(x.agent_id,s.agent_id)"), id).Scan(&category)) {
+	var category, target string
+	if failed(w, tx.QueryRow(`SELECT x.category,agent.name||coalesce(' / '||s.name,'') FROM alarms x LEFT JOIN sources s ON s.id=x.source_id
+ JOIN agents agent ON agent.id=coalesce(x.agent_id,s.agent_id)
+ WHERE x.id=? AND x.resolved IS NULL`+agentScope(r.Context(), "coalesce(x.agent_id,s.agent_id)"), id).Scan(&category, &target)) {
 		return
 	}
 	if category != "log" {
 		fail(w, 409, "Sağlık alarmı, bağlantı veya çalışma durumu doğrulandığında otomatik kapanır.")
 		return
 	}
-	if failed(w, closeAlarm(tx, id, "resolved")) || failed(w, tx.Commit()) {
+	if failed(w, closeAlarm(tx, id, "resolved")) || failed(w, s.commitChange(tx, r, id, target, "")) {
 		return
 	}
 	respond(w, object{"ok": true})

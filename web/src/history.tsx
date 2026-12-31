@@ -14,6 +14,8 @@ import {
   RoleContext,
   api,
   useQuery,
+  sinceDate,
+  nextDay,
   when,
   clock,
   message,
@@ -228,14 +230,6 @@ function LogDetail({ log, close }: { log: Log; close: () => void }) {
       {full && <CopyButton text={full.message} />}
     </Modal>
   )
-}
-function sinceDate(date: string) {
-  return date ? new Date(date + 'T00:00:00').getTime() : 0
-}
-function nextDay(date: string) {
-  if (!date) return 0
-  const d = new Date(sinceDate(date))
-  return d.setDate(d.getDate() + 1)
 }
 
 type HistoryProps = {

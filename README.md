@@ -6,7 +6,7 @@ Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker kontey
 
 Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve önerilen adımları](#hata-analizi) görebilirsiniz. İsteğe bağlı yapay zekâ modeli merkezde çalışır.
 
-[Erişim yönetimi](#kullanıcılar-ve-müşteri-grupları) ile her kullanıcıya kendi hesabını verin. Operatörler ve izleyiciler yalnızca sorumlu oldukları müşteri gruplarındaki ajanları görür.
+[Erişim yönetimi](#kullanıcılar-ve-müşteri-grupları) ile her kullanıcıya kendi hesabını verin. Operatörler ve izleyiciler yalnızca sorumlu oldukları müşteri gruplarındaki ajanları görür. Yöneticiler panelde yapılan değişiklikleri [denetim günlüğünde](#denetim-günlüğü) inceleyebilir.
 
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
 
@@ -105,9 +105,23 @@ Kurulum yöneticisinin kullanıcı adı `admin`. Mevcut merkez parolanız geçer
 
 Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etkin** işaretini kaldırmak girişi kapatır. Kullanıcı düzenlendiğinde o kullanıcının, ajan atamaları değiştiğinde ilgili grup üyelerinin oturumları ve canlı akışları kapanır. Yalnızca devre dışı kullanıcılar ve üyesi ya da ajanı olmayan gruplar silinebilir. Kendi yetkinizi panelden değiştiremezsiniz.
 
-**Yükseltme** için merkez veritabanını ve bildirim anahtarını yedekleyin. Yalnızca merkez sunucuyu güncellemeniz yeterlidir. İlk açılışta erişim tabloları eklenir. Kurulum yöneticisi `LOGSCOPE_PASSWORD` ile çalışır ve panelden silinemez. Diğer hesaplar, [Argon2id ile türetilen parola özetleri](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) ve üyelikleriyle birlikte SQLite yedeğine dahildir. Eski bir yedeğe döndüğünüzde erişim izinlerini ve devre dışı hesapları tekrar kontrol edin.
+**Yükseltme** için merkez veritabanını ve bildirim anahtarını yedekleyin. Yalnızca merkez sunucuyu güncellemeniz yeterlidir. İlk açılışta erişim ve denetim tabloları eklenir. Kurulum yöneticisi `LOGSCOPE_PASSWORD` ile çalışır ve panelden silinemez. Diğer hesaplar, [Argon2id ile türetilen parola özetleri](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) ve üyelikleriyle birlikte SQLite yedeğine dahildir. Eski bir yedeğe döndüğünüzde erişim izinlerini ve devre dışı hesapları tekrar kontrol edin.
 
 ![Örnek hesaplarla müşteri grupları, grupsuz ajanlar ve kullanıcı yetkileri](docs/access.png)
+
+### Denetim günlüğü
+
+Yönetici hesabıyla **Erişim yönetimi → Denetim günlüğü** yolunu izleyin veya panelde `/#audit` adresini açın. Telefonda erişim sayfasındaki saat simgesine dokunun. Kullanıcı, hedef adı veya bağlantı IP’siyle arayın. İşlem türü, sonuç ve tarih aralığını birlikte seçebilirsiniz. Bir satırı açtığınızda kullanıcının işlem anındaki rolünü, ilgili kayıt numaralarını ve varsa değişiklik özetini görürsünüz.
+
+- **Oturum ve yetki** kayıtları başarılı girişleri, hatalı parola veya hesapla yapılan denemeleri, açık oturumdan çıkışları, parola değişikliklerini ve yetki retlerini gösterir. Başarısız girişte kullanıcı adı kaydedilmez. IP, merkeze doğrudan bağlanan istemcinin veya ters vekilin adresidir.
+- **Yönetim** kayıtları hesap ve müşteri grubu değişikliklerini, ajan kaydını, anahtar yenilemeyi, takip ve alarm ayarlarını, elle alarm çözümünü, bildirim kanallarını, yerel model seçimini ve veri koruma işlemlerini kapsar. Bildirim denemesinde başarı, isteğin sıraya alındığını gösterir. Teslim durumunu **Bildirimler** ekranında kontrol edin.
+- **Kurulum ve bakım** sırasında sonuç önce **Sürüyor** görünür. **Doğrulanamadı** veya **Yarıda kaldı** sonucunda işlemi tekrarlamadan önce hedefteki servisi kontrol edin.
+
+Günlük, merkez güncellendiği andan itibaren oluşur. Eski işlemler sonradan eklenmez. Parolalar, oturum çerezleri, ajan anahtarları, kanal adresleri, kural metinleri ve log içerikleri günlüğe kopyalanmaz. Kullanıcı, grup, ajan ve kaynak adları göründüğü için bu alanlarda gizli bilgi kullanmayın.
+
+**Saklama** — Kayıtlar merkezi SQLite yedeğine dahildir. Hesap silmek veya log arşivini temizlemek bu geçmişi silmez. Otomatik süre sınırı yoktur. Panel ve API salt okunur erişim sağlar. Veritabanı dosyasına yazma yetkisi olan biri geçmişi değiştirebilir. Yedeklerin erişimini sınırlandırın ve disk kullanımını izleyin. Paylaşılan demoda günlük kapalıdır.
+
+![Örnek işlem geçmişinde kaynak takibi, kullanıcı ve grup değişiklikleri ile yetki reddi](docs/audit.png)
 
 ## 3. Linux ajanını bağlama
 

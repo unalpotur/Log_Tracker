@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -130,14 +131,20 @@ func (s *Server) saveMask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	err := s.db.QueryRowContext(r.Context(), `UPDATE archive_settings
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow(`UPDATE archive_settings
  SET mask_credentials=?,mask_email=?,mask_fields=?,mask_version=mask_version+1
  WHERE id=1 AND mask_version=? RETURNING mask_version`, m.Credentials, m.Email, strings.Join(m.Fields, " "), m.Version).Scan(&m.Version)
 	if err == sql.ErrNoRows {
 		fail(w, 409, "Maskeleme ayarları değişti. Sayfayı yenileyin.")
 		return
 	}
-	if !failed(w, err) {
+	detail := fmt.Sprintf("Kimlik bilgileri %s · E-posta %s · %d özel alan", onOff(m.Credentials), onOff(m.Email), len(m.Fields))
+	if !failed(w, err) && !failed(w, s.commitChange(tx, r, 0, "Log arşivi", detail)) {
 		respond(w, m)
 	}
 }

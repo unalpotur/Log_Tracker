@@ -1,0 +1,230 @@
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 21px;
+}
+.audit-filters .search {
+  flex: 1 1 250px;
+  max-width: 420px;
+}
+.audit-filters .select {
+  width: 160px;
+}
+.audit-filters button[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.audit-filters .link {
+  margin-left: auto;
+}
+.audit-dates,
+.audit .error-note {
+  padding: 0 21px 16px;
+}
+.audit-row {
+  grid-template-columns: 105px minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.7fr) 135px 16px;
+}
+.audit-row.data-row {
+  padding-block: 12px;
+  min-height: 66px;
+  overflow-wrap: anywhere;
+}
+.audit-row small {
+  margin-top: 2px;
+  font-size: 0.79rem;
+}
+.audit-action,
+.audit-result {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.audit-action {
+  gap: 12px;
+  color: var(--ink);
+  font-weight: 550;
+}
+.audit-action svg {
+  color: var(--muted);
+}
+.audit-action small {
+  font-weight: 400;
+}
+.audit-target small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.audit-target,
+.audit-user {
+  min-width: 0;
+}
+.audit-result {
+  font-size: 0.81rem;
+  font-weight: 550;
+}
+.audit-detail,
+.audit-note {
+  overflow-wrap: anywhere;
+}
+.audit-detail dd {
+  color: var(--ink);
+}
+.audit-note {
+  white-space: pre-wrap;
+}
+@media (max-width: 990px) {
+  .audit-row {
+    grid-template-columns: 95px minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 120px 16px;
+    column-gap: 10px;
+    padding-inline: 14px;
+  }
+  .audit-action svg {
+    display: none;
+  }
+  .audit-filters {
+    padding: 14px;
+    gap: 8px;
+  }
+  .audit-filters .search {
+    flex-basis: 210px;
+  }
+  .audit-filters .select {
+    width: 140px;
+  }
+  .audit-dates,
+  .audit .error-note {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 840px) {
+  .audit .labels {
+    display: none;
+  }
+  .audit-row.data-row {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+    gap: 5px 10px;
+    padding: 14px;
+  }
+  .audit-action {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .audit-action small {
+    display: none;
+  }
+  .audit-result {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .audit-row > svg {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .audit-time,
+  .audit-user,
+  .audit-target {
+    grid-column: 1/-1;
+  }
+  .audit-time,
+  .audit-user {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    align-items: baseline;
+  }
+  .audit-time {
+    grid-row: 4;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .audit-user {
+    color: var(--secondary);
+    font-weight: 500;
+  }
+  .audit-user small {
+    font-weight: 400;
+  }
+  .audit-target small {
+    white-space: normal;
+  }
+  .audit-row small {
+    margin: 0;
+  }
+}
+@media (max-width: 800px) {
+  .audit-link {
+    width: 44px;
+    padding: 0;
+  }
+}
+@media (max-width: 790px) {
+  .audit-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .audit-filters .search {
+    grid-column: 1/-1;
+    width: 100%;
+    max-width: none;
+  }
+  .audit-filters .select {
+    width: 100%;
+    max-width: none;
+  }
+  .audit-filters .secondary {
+    padding-inline: 10px;
+  }
+  .audit .pager {
+    padding: 10px 14px;
+    gap: 5px;
+  }
+  .audit .pager svg {
+    width: 16px;
+  }
+  .audit-dates input {
+    min-height: 44px;
+  }
+}
+@media (max-width: 500px) {
+  .audit-dates label {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    width: 100%;
+  }
+  .audit-dates input {
+    width: 100%;
+  }
+}
+@media (max-width: 380px) {
+  .audit-filters .select select {
+    padding-left: 7px;
+    padding-right: 22px;
+  }
+  .audit-filters .select svg {
+    right: 5px;
+  }
+  .audit-filters .secondary {
+    padding-inline: 8px;
+  }
+  .audit-filters .select,
+  .audit-filters .secondary,
+  .audit-filters .link {
+    font-size: 0.8rem;
+  }
+  .audit-row.data-row {
+    grid-template-columns: minmax(0, 1fr) 16px;
+  }
+  .audit-row > svg {
+    grid-column: 2;
+  }
+  .audit-row .audit-result {
+    grid-row: 5;
+    grid-column: 1/-1;
+  }
+  .audit .pager svg {
+    display: none;
+  }
+}

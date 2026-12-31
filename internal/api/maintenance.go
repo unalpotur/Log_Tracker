@@ -215,8 +215,19 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 	if failed(w, err) {
 		return
 	}
+	event := changeEvent(r, id, t.name, "")
+	// Action is restricted by the switch and the agent_jobs CHECK above.
+	event.Action = "agent." + input.Action
+	if input.Action == "rotate" {
+		event.Detail = "SSH üzerinden yenileme"
+	}
+	event.Outcome = "running"
+	job.auditID, err = event.insert(tx)
+	if failed(w, err) {
+		return
+	}
 	if input.Action == "retire" {
-		if failed(w, retireAgent(tx, id)) || failed(w, finishJob(tx, job.ID, "ready", "")) || failed(w, tx.Commit()) {
+		if failed(w, retireAgent(tx, id)) || failed(w, finishJob(tx, job, "ready", "")) || failed(w, tx.Commit()) {
 			return
 		}
 		job.Stage = "ready"
@@ -238,13 +249,12 @@ func (s *Server) releaseMaintenance(id string) {
 	s.mu.Unlock()
 }
 
-type jobWriter interface {
-	Exec(string, ...any) (sql.Result, error)
-}
-
-func finishJob(db jobWriter, id, stage, reason string) error {
-	_, err := db.Exec("UPDATE agent_jobs SET stage=?,error=?,finished=? WHERE id=? AND finished=0", stage, reason, now(), id)
-	return err
+func finishJob(tx *sql.Tx, job installation, stage, reason string) error {
+	_, err := tx.Exec("UPDATE agent_jobs SET stage=?,error=?,finished=? WHERE id=? AND finished=0", stage, reason, now(), job.ID)
+	if err != nil {
+		return err
+	}
+	return finishAudit(tx, job, stage)
 }
 
 func (s *Server) runMaintenance(job installation, action string, req provision.Request, previous maintenanceTarget) {
@@ -252,7 +262,14 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	finish := func(stage, reason string) {
-		if err := finishJob(s.db, job.ID, stage, reason); err != nil {
+		tx, err := s.db.Begin()
+		if err == nil {
+			defer tx.Rollback()
+			if err = finishJob(tx, job, stage, reason); err == nil {
+				err = tx.Commit()
+			}
+		}
+		if err != nil {
 			log.Printf("Ajan bakım sonucu kaydedilemedi: %v", err)
 		}
 	}
@@ -353,7 +370,7 @@ func (s *Server) saveMaintenance(job installation, req provision.Request, action
 		if err = retireAgent(tx, job.AgentID); err != nil {
 			return err
 		}
-		err = finishJob(tx, job.ID, "ready", "")
+		err = finishJob(tx, job, "ready", "")
 	} else {
 		_, err = tx.Exec("UPDATE agent_jobs SET stage='inventory' WHERE id=?", job.ID)
 	}

@@ -169,3 +169,10 @@ Linux amd64 üzerinde RTX 3050 6 GB ve llama.cpp b11684 ile Chrome'dan gerçek g
 2. `./scripts/build.sh` sonrasında `python3 scripts/check-tls.py` çalıştırın. Geçici HTTPS merkezinde bir ajanı gruba atayıp ikinci ajanı özel bırakır. Yeniden başlatma sonrasında izleyicinin tek ajanı ve ölçümlerini gördüğünü, yönetim ekranına erişemediğini ve SQLite yedeğinin tutarlılığını kontrol eder.
 3. `npm --prefix web test -- accounts.spec.ts maintenance.spec.ts` ile iki tarayıcı oturumunda izleyiciyi operatöre yükseltmeyi, açık akışın kapanmasını ve yeniden girişten sonra takibi başlatmayı deneyin. Dar ekranlarda hem grup hem bakım pencerelerinin genişliğini, klavye odağını ve azaltılmış hareket tercihlerini denetleyin.
 4. Gerçek kurulumda yöneticinin eski parolayla girebildiğini ve yükseltmeden önceki ajanların grup ataması yapılmadan paylaşılmadığını doğrulayın. Müşteri atamadan önce arşivdeki geçmişi ve merkezdeki tüm bildirim hedeflerini inceleyin. Onaylı alıcılarla saha denemesini ayrı gerçekleştirin.
+
+## Faz 16 — Denetim günlüğü
+
+1. `go test -race -count=1 -run '^TestAudit' ./internal/api` ile hesap silme ve yeniden başlatma sonrasında rol bilgisini, log temizliğini, filtre ve sayfa sınırlarını, hatalı girişleri ve gizli alanların dışarıda kaldığını doğrulayın. Test, denetim yazımını geçici bir veritabanında engelleyerek diğer değişikliklerin de geri alındığını kontrol eder.
+2. `./scripts/build.sh` ardından `python3 scripts/check-tls.py` çalıştırın. Geçici HTTPS merkezinde hesap ve grup kayıtları yeniden başladıktan sonra görünmeli. İzleyicinin erişim reddi SQLite yedeğine girmeli.
+3. `npm --prefix web test -- audit.spec.ts` ile yönetici aramasını, tarih filtresini, yüz kayıttan sonraki sayfayı, klavye odağını ve dar ekranları sınayın. İzleyici veya demo oturumunda `/#audit` geçmişi göstermemeli.
+4. Ayrılmış bir test makinesinde bakım başlatıldığında işlem önce **Sürüyor** görünmeli. Sonuç aynı satırda güncellenmeli. Otomatik testte bağlantı hatası yerel bir deneme soketiyle üretilir. Gerçek hedef makinedeki kurulum ve izin değişikliklerini ayrı doğrulayın.

@@ -28,6 +28,7 @@
 | 14. Hata analizi | Uygulandı, Linux amd64 üzerinde yerel modelle doğrulandı | Farklı servislerden etiketli olaylarla önerilerin doğruluğunu değerlendirme |
 | 14.1. GPU hızlandırma ve model seçimi | Uygulandı, RTX 3050 üzerinde CUDA ve CPU geçişleri denendi | Farklı NVIDIA kartları, bellek yükleri ve büyük modellerde gecikme ölçümü |
 | 15. Erişim yönetimi | Uygulandı, API ve tarayıcıda müşteri ayrımı doğrulandı | Kurumun kullanıcılarını, grup atamalarını ve bildirim alıcılarını doğrulama |
+| 16. Denetim günlüğü | Uygulandı, yetkiler ve işlem geçmişi API ve tarayıcıda doğrulandı | Kurumun denetim kayıtları için saklama ve yedekleme süresini belirleme |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -86,7 +87,7 @@
 - Yerel kalıcı kuyruk, journald okuma imleçleri, hızlı log rotasyonuna dayanıklılık ve uzun kesinti testleri.
 - Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
 - Bakım pencereleri ve yönlendirme politikaları. Eşikler, kaynak sessize alma ve bildirim kanalları Faz 7 kapsamındadır.
-- Denetim izi ve imzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15 kapsamında uygulandı.
+- İmzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15, denetim izi Faz 16 kapsamında uygulandı.
 - Hacim gerektirirse PostgreSQL veya Loki için karşılaştırmalı yük testi, veri aktarımı ve geri dönüş provası.
 
 **Kabul ölçütü** — Her entegrasyon ayrı bir pilotta denenir. Depo değişirse geçmiş arama sonuçları ve alarm ilişkileri örnekleme ve sayımla doğrulanır. Diğer işletim sistemleri ayrı bir kapsam kararı gerektirir.
@@ -196,5 +197,13 @@
 - Üyelik, rol, parola ve hesap durumu değişince etkilenen oturumlar ve canlı akışlar sona erer. Eski bir düzenleme formu güncel grup atamasını ezemez.
 
 **Kabul ölçütü** — Arşiv, akış, grafik, alarm, ölçüm ve tekil kayıt sorgularında aynı müşteri sınırı uygulanır. Yetkisiz istekler takip ayarını, alarmı veya merkez yapılandırmasını değiştiremez. Kurulum yöneticisi kalır, yeniden başlatma sonrasında kullanıcılar ve atamalar korunur. Demo kişisel parola kabul etmez.
+
+## Faz 16 — Denetim günlüğü
+
+- **Erişim yönetimi → Denetim günlüğü** üzerinden yöneticilere oturum, kullanıcı, grup, ajan, takip, alarm çözümü ve merkez ayarı işlemlerini göster. Kullanıcı, hedef, bağlantı IP’si, işlem türü, sonuç ve tarih aralığına göre arama sağla.
+- İşlemi yapan hesabın o anki rolünü, hedefi ve sonucu merkezde koru. Başarısız girişte doğrulanmamış kullanıcı adını saklama. Parolaları, anahtarları, kanal adreslerini, kural ve log metinlerini günlük dışında tut.
+- Kurulum ve bakım boyunca aynı kaydın sonucunu güncelle. Doğrulanamayan işlemi ve merkez yeniden başladığında yarıda kalan işi ayrı göster.
+
+**Kabul ölçütü** — İzleyici, operatör ve demo günlük verisi okuyamaz. SQLite değişikliği ve denetim kaydı birlikte tamamlanır. Hesap silme, log temizliği veya yeniden başlatma geçmişi silmez. Sayfalama sırasında yeni kayıt gelirse eski sayfalarda satır tekrarlanmaz.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

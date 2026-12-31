@@ -68,6 +68,10 @@ func Open(path, password string, demo bool) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(`UPDATE audit_events SET outcome='interrupted',finished=? WHERE outcome='running'`, now()); err != nil {
+		db.Close()
+		return nil, err
+	}
 	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]panelSession{}, loginAttempts: map[string][]time.Time{}}
 	s.analyzer = analysis.New(os.Getenv("LOGSCOPE_AI_SOCKET"), demo)
 	s.logUpdates = make(chan struct{})
@@ -149,6 +153,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			"GET /api/v1/session":               s.sessionInfo,
 			"PUT /api/v1/session/password":      s.changePassword,
 			"GET /api/v1/access":                s.accessList,
+			"GET /api/v1/audit":                 s.auditList,
 			"POST /api/v1/access/users":         s.saveUser,
 			"PUT /api/v1/access/users/{id}":     s.saveUser,
 			"DELETE /api/v1/access/users/{id}":  s.removeAccess,
@@ -224,10 +229,14 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, e := r.Cookie("logscope"); e == nil {
 		s.mu.Lock()
+		session, active := s.sessions[c.Value]
 		delete(s.sessions, c.Value)
 		delete(s.previews, c.Value)
 		s.mu.Unlock()
 		s.wakeStreams()
+		if active && time.Now().Before(session.expires) {
+			s.recordAudit(auditFor(r, session.identity, "session.logout"))
+		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: "logscope", Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	respond(w, object{"ok": true})
