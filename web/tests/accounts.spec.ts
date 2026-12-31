@@ -55,10 +55,14 @@ test('Müşteri grubuna göre izleyici ve operatör erişimi, parola değişimi 
   await expect(page.getByText('1 grupsuz ajan')).toBeVisible()
   await page.getByRole('button', { name: 'Kullanıcı ekle' }).click()
   const username = 'takip.01'
-  const pass = randomBytes(20).toString('hex')
-  const changed = randomBytes(20).toString('hex')
+  const pass = randomBytes(2).toString('hex')
+  const changed = 'ş' + pass.slice(1)
   await dialog.getByLabel('Kullanıcı adı').fill(username)
-  await dialog.getByLabel('Yeni parola').fill(pass)
+  const newPassword = dialog.getByLabel('Yeni parola')
+  await expect(newPassword).toHaveAttribute('minlength', '4')
+  await newPassword.fill(pass.slice(1))
+  expect(await newPassword.evaluate((el: HTMLInputElement) => el.validity.tooShort)).toBe(true)
+  await newPassword.fill(pass)
   await dialog.getByRole('checkbox', { name: 'Ankara' }).check()
   await expect(dialog.getByRole('combobox')).toHaveValue('viewer')
   for (const width of [1360, 768, 390, 320]) {

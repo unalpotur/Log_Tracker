@@ -56,7 +56,7 @@ sudo ./install-server.sh --tls /tam/yol/fullchain.pem /tam/yol/privkey.pem
 sudo systemctl status logscope-server --no-pager
 ```
 
-Önce ajanların erişebileceği tam merkez adresini (örneğin `https://logs.example.com:8443`), ardından yönetici parolasını girin. `0.0.0.0` sunucunun dinleme adresidir. Bağlantı adresinde sunucunun IP adresini veya DNS adını kullanın. Parola en az 12 karakter olmalı ve tek tırnak içermemelidir. TLS kurulumunda merkez `0.0.0.0:8443` üzerinde dinler. Erişimi güvenlik duvarında yönetim ağı ve ajan adresleriyle sınırlayın. Örnek panel adresi `https://logs.example.com:8443` yerine kendi DNS adınızı kullanın.
+Önce ajanların erişebileceği tam merkez adresini (örneğin `https://logs.example.com:8443`), ardından yönetici parolasını girin. `0.0.0.0` sunucunun dinleme adresidir. Bağlantı adresinde sunucunun IP adresini veya DNS adını kullanın. Parola en az 4 karakter olmalı ve tek tırnak içermemelidir. TLS kurulumunda merkez `0.0.0.0:8443` üzerinde dinler. Erişimi güvenlik duvarında yönetim ağı ve ajan adresleriyle sınırlayın. Örnek panel adresi `https://logs.example.com:8443` yerine kendi DNS adınızı kullanın.
 
 Sertifika ile anahtar `/etc/logscope/chain.pem` ve `/etc/logscope/key.pem` konumlarına kopyalanır. Sertifika yenilenince bu kopyaları da yenileyin ve merkezi yeniden başlatın. Özel bir sertifika otoritesi kullanıyorsanız yönetici tarayıcısında bu otoriteye güven tanımlayın. İlk merkez kurulumunda şu biçimi kullanabilirsiniz.
 
@@ -92,7 +92,7 @@ Bu modda sadece aynı makinedeki tarayıcı ve ajanlar bağlanır. İki kurulum 
 Kurulum yöneticisinin kullanıcı adı `admin`. Mevcut merkez parolanız geçerlidir. **Genel bakış** veya **Ajanlar** sayfasında **Erişim yönetimi** seçin. Küçük ekranda iki kişi simgesini kullanın. Doğrudan bağlantı için panel adresinin sonuna `/#access` ekleyin. Paylaşılan demoda hesap işlemleri kapalıdır.
 
 1. **Grup ekle** ile müşteriye bir ad verin, o müşterinin makinelerini seçin ve **Grup oluştur** düğmesine basın. Mevcut ve yeni ajanlar bir gruba atanıncaya kadar yalnızca yöneticilere görünür.
-2. **Kullanıcı ekle** ile kullanıcı adı, en az 12 karakterlik kişisel parola ve rol belirleyin. İlk seçim **İzleyici** olur. Birden çok grup seçebilirsiniz. Grup seçmezseniz izleyici ve operatör hiç ajan göremez.
+2. **Kullanıcı ekle** ile kullanıcı adı, en az 4 karakterlik kişisel parola ve rol belirleyin. İlk seçim **İzleyici** olur. Birden çok grup seçebilirsiniz. Grup seçmezseniz izleyici ve operatör hiç ajan göremez.
 3. Ayrı bir tarayıcı profilinde kullanıcıyla giriş yapın. Beklenen ajanları, toplamları ve logları kontrol edin. Kişisel parolayı değiştirmek için üst çubuktan **Hesabım → Parolamı değiştir** yolunu izleyin.
 
 | Rol | Erişim |

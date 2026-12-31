@@ -134,11 +134,15 @@ func verifyPassword(password string, hash []byte) bool {
 	return subtle.ConstantTimeCompare(passwordKey(password, hash[1:17]), hash[17:]) == 1 && valid
 }
 
-func validPassword(password string) bool {
-	return len(password) <= 1024 && utf8.RuneCountInString(strings.TrimSpace(password)) >= 12
+func passwordLongEnough(password string) bool {
+	return utf8.RuneCountInString(password) >= 4
 }
 
-const passwordHint = "Parola en az 12 karakter, en fazla 1024 bayt olmalı."
+func validPassword(password string) bool {
+	return len(password) <= 1024 && passwordLongEnough(strings.TrimSpace(password))
+}
+
+const passwordHint = "Parola en az 4 karakter, en fazla 1024 bayt olmalı."
 
 // Called with accessMu held. Reserve the attempt before the expensive hash.
 // A successful sign-in cannot clear failures against other accounts.

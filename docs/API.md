@@ -38,7 +38,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 
 Gruplar sunucuda, sayım ve sayfalama öncesi uygulanır. Kapsam dışı bir kimlik için arşiv ve alarm listeleri boş döner. Tekil kaynak, ölçüm, analiz ve çözüm uçları `404`, rolün izin vermediği işlem `403`, geçersiz oturum `401` döndürür. Grup ataması ajanın arşivini de kapsar. Merkezi bildirim kanalları gruba göre süzülmez.
 
-**Kişisel parola** — Kurulum yöneticisi dışındaki kullanıcılar `PUT /session/password` ile `{"current":"…","password":"…"}` gönderir. Yeni parola en az 12 karakter, en fazla 1024 bayt olmalıdır. İşlem başarılı olunca kullanıcının tüm oturumları kapanır. Kurulum yöneticisinin parolası `LOGSCOPE_PASSWORD` ile yapılandırılır.
+**Kişisel parola** — Kurulum yöneticisi dışındaki kullanıcılar `PUT /session/password` ile `{"current":"…","password":"…"}` gönderir. Yeni parola en az 4 karakter, en fazla 1024 bayt olmalıdır. İşlem başarılı olunca kullanıcının tüm oturumları kapanır. Kurulum yöneticisinin parolası `LOGSCOPE_PASSWORD` ile yapılandırılır.
 
 **Hesap yönetimi** — Gerçek merkezde yönetici oturumuyla `GET /access` çağrısı yapın. Örnek yanıt aşağıdaki gibidir.
 

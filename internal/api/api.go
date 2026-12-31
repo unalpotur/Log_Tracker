@@ -51,8 +51,8 @@ type Server struct {
 func Open(path, password string, demo bool) (*Server, error) {
 	if demo {
 		path = ":memory:"
-	} else if len(password) < 12 {
-		return nil, errors.New("LOGSCOPE_PASSWORD en az 12 bayt olmalı")
+	} else if !passwordLongEnough(password) {
+		return nil, errors.New("LOGSCOPE_PASSWORD en az 4 karakter olmalı")
 	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {

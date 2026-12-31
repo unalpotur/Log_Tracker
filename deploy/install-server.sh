@@ -32,9 +32,9 @@ if (( tls )); then
     echo "Ajanların ulaşabileceği bir IP veya DNS adı ve geçerli port girin." >&2; exit 1
   fi
 fi
-read -rsp "Yeni yönetici parolası (en az 12 karakter): " password
+read -rsp "Yeni yönetici parolası (en az 4 karakter): " password
 printf '\n'
-if (( ${#password} < 12 )) || [[ $password == *"'"* ]]; then echo "En az 12 karakter kullanın. Tek tırnak kabul edilmiyor." >&2; exit 1; fi
+if (( ${#password} < 4 )) || [[ $password == *"'"* ]]; then echo "En az 4 karakter kullanın. Tek tırnak kabul edilmiyor." >&2; exit 1; fi
 read -rsp "Parolayı tekrarlayın: " confirm
 printf '\n'
 if [[ $password != "$confirm" ]]; then echo "Parolalar eşleşmiyor." >&2; exit 1; fi

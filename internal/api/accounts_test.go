@@ -162,6 +162,37 @@ func TestGroupIsolationAndRoles(t *testing.T) {
 	f.signIn("operator", personalPassword, 200).call("GET", "agents/1/sources", nil, "", 404, nil)
 }
 
+func TestFourCharacterPasswordMinimum(t *testing.T) {
+	if s, err := Open(":memory:", "ş12", false); err == nil {
+		s.Close()
+		t.Fatal("three characters must fail even when they use four bytes")
+	}
+	s, err := Open(":memory:", "1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	h := httptest.NewServer(s.Handler(nil))
+	defer h.Close()
+	f := (&fixture{t: t, s: s, h: h}).signIn("admin", "1234", 200)
+
+	req := userEdit("test.user", "viewer")
+	req["password"] = "ş12"
+	f.edit("POST", "users", req, 400)
+	req["password"] = "ş123"
+	f.edit("POST", "users", req, 200)
+	member := f.signIn("test.user", "ş123", 200)
+	member.call("PUT", "session/password", object{"current": "ş123", "password": "123"}, "", 400, nil)
+	member.call("PUT", "session/password", object{"current": "ş123", "password": "4567"}, "", 200, nil)
+	f.signIn("test.user", "4567", 200)
+
+	req["password"] = "abc"
+	f.edit("PUT", "users/1", req, 400)
+	req["password"] = "abcd"
+	f.edit("PUT", "users/1", req, 200)
+	f.signIn("test.user", "abcd", 200)
+}
+
 func TestAccountLifecycleAndRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "access.db")
 	f := start(t, path)
@@ -179,7 +210,7 @@ func TestAccountLifecycleAndRestart(t *testing.T) {
 	f.edit("POST", "users", userEdit("bad", "admin", 1), 400)
 	f.edit("POST", "users", userEdit("bad", "viewer", 1, 99), 409)
 	req := userEdit("ali", "operator", 2)
-	req["password"] = "short"
+	req["password"] = "abc"
 	f.edit("POST", "users", req, 400)
 	req["password"] = personalPassword
 	f.edit("POST", "users", req, 200)

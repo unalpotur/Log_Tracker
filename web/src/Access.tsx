@@ -102,12 +102,12 @@ function PasswordField({ optional = false }: { optional?: boolean }) {
         autoComplete="new-password"
         name="password"
         required={!optional}
-        minLength={12}
+        minLength={4}
         maxLength={1024}
         aria-describedby="password-tip"
       />
       <small id="password-tip">
-        En az 12 karakter kullanın.{optional && ' Boş bırakırsanız mevcut parola korunur.'}
+        En az 4 karakter kullanın.{optional && ' Boş bırakırsanız mevcut parola korunur.'}
       </small>
     </label>
   )
