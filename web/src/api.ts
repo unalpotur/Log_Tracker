@@ -75,6 +75,8 @@ export type Agent = {
   issue: string
   services: number
   dockers: number
+  kubernetes?: number
+  cluster?: { name: string; namespaces: string[] } | null
   tracked: number
   issues: number
   alarms: number
@@ -96,10 +98,37 @@ export type RuleSet = {
   groups: { join: Join; conditions: Condition[] }[]
   exclude: Condition[]
 }
+export type KubeResource = {
+  cluster: string
+  namespace?: string
+  name: string
+  kind: 'Node' | 'Deployment' | 'DaemonSet' | 'StatefulSet' | 'Pod' | 'Container'
+  uid: string
+  pod?: string
+  node?: string
+  owner?: string
+  ownerKind?: string
+  ready: number
+  desired: number
+  restarts: number
+  recentRestarts: number
+  issues?: string[]
+  usage?: {
+    cpuMilli?: number
+    memoryBytes?: number
+    gpuPercent?: number
+    at?: number
+    metricsIssue?: string
+    gpuIssue?: string
+  }
+}
 export type Source = {
   pauseUntil?: number
   id: number
-  kind: 'service' | 'docker'
+  kind: 'service' | 'docker' | 'kubernetes'
+  kube?: KubeResource
+  observed?: number
+  kubePolicy?: { delaySeconds: number; restartLimit: number }
   key: string
   name: string
   detail: string
@@ -132,6 +161,7 @@ export const healthKinds = {
   gpu_driver: 'GPU sürücüsü',
   service_down: 'Servis durumu',
   container_down: 'Docker durumu',
+  kubernetes: 'Kubernetes sağlığı',
 }
 export type Alarm = Row & {
   pauseUntil?: number
@@ -142,7 +172,21 @@ export type Alarm = Row & {
   category: 'log' | keyof typeof healthKinds
   resolution: '' | 'recovered' | 'resolved' | 'monitoring_stopped'
 }
-export type Log = Row & { time: number; exclusion: '' | 'excluded' | 'filtered'; truncated?: boolean }
+export type Log = Row & {
+  kube?: {
+    cluster: string
+    namespace?: string
+    workload?: string
+    workloadKind?: string
+    pod?: string
+    podUid?: string
+    container?: string
+    event?: boolean
+  }
+  time: number
+  exclusion: '' | 'excluded' | 'filtered'
+  truncated?: boolean
+}
 export function alarmSource(row: Alarm | Log) {
   return row.source || ('category' in row && row.category !== 'log' ? healthKinds[row.category] : '')
 }

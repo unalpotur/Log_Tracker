@@ -33,6 +33,7 @@ import {
 import { ErrorNote, SearchBox, Status, Filter, FaultIcon } from './ui'
 import { AlarmDetail } from './history'
 import { RuleEditor } from './RuleEditor'
+import { KubeDetails, KubeSource, KubeFilters } from './Kubernetes'
 import { DockerSettings, DockerSource } from './DockerSettings'
 import { MetricList, SystemMetrics } from './SystemMetrics'
 
@@ -268,7 +269,7 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
   const [status, filter] = useState('')
   const agents = data.agents.filter(
     (a) =>
-      (a.name + ' ' + a.host + ' ' + a.ip + ' ' + a.group)
+      (a.name + ' ' + a.host + ' ' + a.ip + ' ' + a.group + ' ' + (a.cluster?.name || ''))
         .toLowerCase()
         .includes(search.toLowerCase()) &&
       (status === 'removed'
@@ -329,6 +330,11 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
               <Server size={17} />
               <span className="cut">
                 <b>{a.name}</b>
+                {a.cluster && (
+                  <small className="customer-name kube-cluster">
+                    Kubernetes · {a.cluster.name} · {a.kubernetes} kaynak
+                  </small>
+                )}
                 {a.group && <small className="customer-name">{a.group}</small>}
                 {!!a.pauseUntil && (
                   <small className="window-label" title={when(a.pauseUntil)}>
@@ -432,7 +438,14 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
   const { data: sources, error } = useQuery<Source[]>(
     agent.removedAt ? '' : 'agents/' + agent.id + '/sources',
   )
-  const [type, select] = useState('')
+  const clusterOnly = !!agent.cluster && !agent.services && !agent.dockers
+  const [type, select] = useState(clusterOnly ? 'kubernetes' : '')
+  const [namespace, selectNamespace] = useState('')
+  const [kind, selectKind] = useState('')
+  const [kubeID, inspect] = useState<number>()
+  const kube = sources?.find((s) => s.id === kubeID)
+  const hasKube = !!agent.cluster || sources?.some((s) => s.kube)
+
   const [term, set] = useState('')
   const [edit, show] = useState<Source>()
   const [trackingId, setTrackingId] = useState<number>()
@@ -452,11 +465,16 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
         </a>
       </section>
     )
-  const group = (s: Source, t: string) => (t === 'tracking' ? s.tracked : !t || s.kind === t)
+  const group = (s: Source, t: string) =>
+    (!s.kube || s.present || s.tracked) && (t === 'tracking' ? s.tracked : !t || s.kind === t)
   const filtered = sources?.filter(
     (s) =>
       group(s, type) &&
-      [s.name, s.detail, s.key, s.compose?.project, s.compose?.service]
+      (type !== 'kubernetes' ||
+        ((!namespace ||
+          (namespace === '@nodes' ? s.kube?.kind === 'Node' : s.kube?.namespace === namespace)) &&
+          (!kind || kind === s.kube?.kind))) &&
+      [s.name, s.kube?.node, s.kube?.uid, s.detail, s.key, s.compose?.project, s.compose?.service]
         .join(' ')
         .toLowerCase()
         .includes(term.toLowerCase()),
@@ -519,14 +537,19 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
           <HeartPulse /> {num(agent.healthOpen)} açık sağlık alarmı <ArrowRight />
         </a>
       )}
-      <SystemMetrics agent={agent} end={end} />
-      <section className="panel list sources">
+      {!clusterOnly && <SystemMetrics agent={agent} end={end} />}
+      <section className="panel list sources kube-panel">
         <div className="panel-head spread">
           <div className="tabs">
             {[
-              ['', 'Tümü'],
-              ['service', 'Servisler'],
-              ['docker', 'Docker'],
+              ...(clusterOnly
+                ? []
+                : [
+                    ['', 'Tümü'],
+                    ['service', 'Servisler'],
+                    ['docker', 'Docker'],
+                  ]),
+              ['kubernetes', 'Kubernetes'],
               ['tracking', 'Takipte'],
             ].map(([key, label]) => (
               <button
@@ -543,6 +566,19 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
           </div>
           <SearchBox hint="Kaynak ara" value={term} set={set} />
         </div>
+        {type === 'kubernetes' && hasKube && (
+          <KubeFilters
+            agent={agent}
+            sources={sources || []}
+            namespace={namespace}
+            kind={kind}
+            change={(ns, k) => {
+              selectNamespace(ns)
+              selectKind(k)
+              more(50)
+            }}
+          />
+        )}
         <ErrorNote text={error || (!edit ? failure : '')} retry={reload} />
         {filtered?.length ? (
           <>
@@ -554,8 +590,13 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
               <span>İşlemler</span>
             </div>
             {filtered.slice(0, limit).map((s) => (
-              <div key={s.id} className="source-row data-row">
-                {s.kind === 'docker' ? (
+              <div
+                key={s.id}
+                className={s.kube ? 'source-row data-row kube-row' : 'source-row data-row'}
+              >
+                {s.kube ? (
+                  <KubeSource source={s} open={() => inspect(s.id)} />
+                ) : s.kind === 'docker' ? (
                   <DockerSource source={s} open={() => setTrackingId(s.id)} />
                 ) : (
                   <div className="machine">
@@ -571,7 +612,22 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
                   {s.present
                     ? s.kind === 'service' && s.state === 'exited'
                       ? 'Tamamlandı'
-                      : states[s.state] || s.state
+                      : s.kube
+                        ? (
+                            {
+                              running: 'Hazır',
+                              NotReady: 'Hazır değil',
+                              unknown: 'Bilinmiyor',
+                              completed: 'Tamamlandı',
+                              Pending: 'Bekliyor',
+                              ReplicaUnavailable: 'Replika eksik',
+                              NodeNotReady: 'Hazır değil',
+                              ImagePullBackOff: 'İmaj hatası',
+                              CrashLoopBackOff: 'Çökme döngüsü',
+                              Failed: 'Başarısız',
+                            } as Record<string, string>
+                          )[s.state] || s.state
+                        : states[s.state] || s.state
                     : s.kind === 'docker' && agent.dockerEnabled === false
                       ? 'Erişim kapalı'
                       : 'Bulunamadı'}
@@ -669,10 +725,13 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
               ? 'Envanter yükleniyor…'
               : !agent.host
                 ? 'Ajan ilk kez bağlandığında kaynaklar burada görünecek.'
-                : 'Eşleşen kaynak bulunamadı.'}
+                : type === 'kubernetes' && !hasKube
+                  ? 'Bu ajan Kubernetes envanteri göndermiyor. Ajan sürümünü, Kubernetes yapılandırmasını ve namespace erişimini kontrol edin.'
+                  : 'Eşleşen kaynak bulunamadı.'}
           </p>
         )}
       </section>
+      {kube?.kube && <KubeDetails source={kube} agent={agent} close={() => inspect(undefined)} />}
       {edit && <RuleEditor source={edit} close={() => show(undefined)} />}
       {docker && (
         <DockerSettings key={docker.id} source={docker} close={() => setTrackingId(undefined)} />

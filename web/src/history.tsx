@@ -1,3 +1,4 @@
+import { KubeOrigin } from './Kubernetes'
 import { useContext, useState } from 'react'
 import {
   ArrowRight,
@@ -79,11 +80,13 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
         <div>
           <b>{current.message}</b>
           <p>
-            {gpu
-              ? 'Ajan, NVIDIA sürücüsü ile diskteki modül veya NVML kütüphanesi arasında sürüm farkı tespit etti.'
-              : agentOnly
-                ? 'Merkez 60 saniye boyunca ajandan veri alamadı.'
-                : 'Ajan iki ardışık kontrolde kesinti bildirdi.'}
+            {current.category === 'kubernetes'
+              ? 'Ajan bu koşulu Kubernetes envanterinde tespit etti.'
+              : gpu
+                ? 'Ajan, NVIDIA sürücüsü ile diskteki modül veya NVML kütüphanesi arasında sürüm farkı tespit etti.'
+                : agentOnly
+                  ? 'Merkez 60 saniye boyunca ajandan veri alamadı.'
+                  : 'Ajan iki ardışık kontrolde kesinti bildirdi.'}
           </p>
         </div>
       </div>
@@ -113,11 +116,13 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
       </dl>
       {!current.resolved && (
         <p>
-          {gpu
-            ? 'Güncelleme sonrası bakım saatinde yeniden başlatmayı planlayın. Sürüm farkı giderilip GPU ölçümü geldiğinde alarm otomatik kapanır.'
-            : agentOnly
-              ? 'Ajan yeniden bağlandığında alarm otomatik kapanır.'
-              : 'Ajan kaynağın yeniden çalıştığını doğruladığında alarm otomatik kapanır.'}
+          {current.category === 'kubernetes'
+            ? 'Sonraki envanterde bu koşul düzeldiğinde alarm kapanır.'
+            : gpu
+              ? 'Güncelleme sonrası bakım saatinde yeniden başlatmayı planlayın. Sürüm farkı giderilip GPU ölçümü geldiğinde alarm otomatik kapanır.'
+              : agentOnly
+                ? 'Ajan yeniden bağlandığında alarm otomatik kapanır.'
+                : 'Ajan kaynağın yeniden çalıştığını doğruladığında alarm otomatik kapanır.'}
         </p>
       )}
       <ErrorNote text={error} />
@@ -223,6 +228,7 @@ function LogDetail({ log, close }: { log: Log; close: () => void }) {
       <a className="link" href={'#agents/' + log.agentId}>
         {log.agent} · {log.source} <ArrowRight />
       </a>
+      {full && <KubeOrigin row={full} full />}
       {full ? (
         <pre>{full.message}</pre>
       ) : detail.error || detail.data ? (
@@ -259,6 +265,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
     alarms && agentCategory(params.get('category') || '') ? '' : params.get('source') || '',
   )
   const [level, choose] = useState(alarms ? params.get('state') || 'open' : params.get('level') || '')
+  const [events, setEvents] = useState(!alarms && params.get('events') === '1')
   const [category, chooseCategory] = useState(params.get('category') || '')
   const at = Number(params.get('at'))
   const [range, period] = useState(at ? 'around' : params.get('hours') || '')
@@ -279,6 +286,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
     q: term,
     [alarms ? 'state' : 'level']: level,
   })
+  if (events) filter.set('events', '1')
   const shared = new URLSearchParams(filter)
   for (const key of ['agent', 'source', 'q', 'level']) if (!shared.get(key)) shared.delete(key)
   const destination = new URLSearchParams(shared)
@@ -339,6 +347,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
             value={agent}
             onChange={(s) => {
               selectAgent(s)
+              setEvents(false)
               selectSource('')
               reset()
             }}
@@ -356,6 +365,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               value={source}
               onChange={(s) => {
                 selectSource(s)
+                setEvents(false)
                 reset()
               }}
             >
@@ -368,6 +378,20 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               ))}
             </Filter>
           )}
+          {!alarms &&
+            (events || data.agents.some((a) => a.cluster && (!agent || a.id === Number(agent)))) && (
+              <Filter
+                name="Kayıt türü"
+                value={events ? '1' : ''}
+                onChange={(s) => {
+                  setEvents(s === '1')
+                  reset()
+                }}
+              >
+                <option value="">Loglar ve olaylar</option>
+                <option value="1">Kubernetes olayları</option>
+              </Filter>
+            )}
           {alarms && (
             <Filter
               name="Alarm türü"
@@ -519,7 +543,10 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
                       </span>
                     </span>
                   ) : (
-                    <span className="log-text">{row.message}</span>
+                    <span className="log-text">
+                      {!alarm && <KubeOrigin row={row} />}
+                      {row.message}
+                    </span>
                   )}
                   {alarm && (
                     <span className="repeats">

@@ -67,6 +67,19 @@ func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, mask masker, e m
 	if err != nil || count == 0 {
 		return err
 	}
+	if e.Kube != nil {
+		logID, err := inserted.LastInsertId()
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(e.Kube)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec("INSERT INTO kube_records(log_id,origin,event) VALUES(?,?,?)", logID, string(raw), e.Kube.Event); err != nil {
+			return err
+		}
+	}
 	severity := rules.decide(level, e.Message, p.Threshold)
 	switch severity {
 	case "excluded", "filtered":
@@ -139,12 +152,19 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var kube model.KubeResource
+	if kind == model.Kubernetes {
+		var data string
+		if failed(w, tx.QueryRow("SELECT resource FROM kube_sources WHERE source_id=?", b.SourceID).Scan(&data)) || failed(w, json.Unmarshal([]byte(data), &kube)) {
+			return
+		}
+	}
 	prefix := ""
 	if replacement != 0 {
 		prefix = "docker:" + strconv.FormatInt(replacement, 10) + ":"
 	}
 	for _, event := range b.Events {
-		if event.UID == "" || len(event.UID) > 1024 || event.At < b.From || event.At >= b.To || len(event.Level) > 32 {
+		if (event.Kube != nil) != (kind == model.Kubernetes) || event.Kube != nil && !event.Kube.Matches(kube) || event.UID == "" || len(event.UID) > 1024 || event.At < b.From || event.At >= b.To || len(event.Level) > 32 {
 			fail(w, 400, "Geçersiz log kaydı.")
 			return
 		}

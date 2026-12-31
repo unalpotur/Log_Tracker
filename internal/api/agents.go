@@ -82,7 +82,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	if !parse(w, r, &req) {
 		return
 	}
-	if len(req.Sources) > 10000 || len(req.Host) > 255 || req.Host == "" || len(req.IP) > 64 || len(req.Issue) > 2048 {
+	if req.Cluster != nil && !req.Cluster.Valid() || len(req.Sources) > 10000 || len(req.Host) > 255 || req.Host == "" || len(req.IP) > 64 || len(req.Issue) > 2048 {
 		fail(w, 400, "Geçersiz makine bilgisi.")
 		return
 	}
@@ -108,8 +108,12 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	for _, src := range req.Sources {
 		hasService = hasService || src.Kind == "service"
 		key := src.Kind + ":" + src.Key
-		if (src.Kind != "service" && src.Kind != "docker") || src.Key == "" || len(src.Key) > 512 || src.Name == "" || len(src.Name) > 512 || len(src.Detail) > 1024 || len(src.State) > 50 || len(req.Errors[key]) > 2048 || seen[key] {
+		if (src.Kind != "service" && src.Kind != "docker" && src.Kind != model.Kubernetes) || src.Key == "" || len(src.Key) > 512 || src.Name == "" || len(src.Name) > 512 || len(src.Detail) > 1024 || len(src.State) > 50 || len(req.Errors[key]) > 2048 || seen[key] {
 			fail(w, 400, "Geçersiz veya yinelenen kaynak bilgisi.")
+			return
+		}
+		if (src.Kind == model.Kubernetes) != (src.Kube != nil) || src.Kube != nil && (!src.Kube.Valid() || !req.Cluster.Includes(*src.Kube) || src.Key != src.Kube.Key() || src.Name != src.Kube.Label()) {
+			fail(w, 400, "Geçersiz Kubernetes kaynak kimliği.")
 			return
 		}
 		if c := src.Compose; c != nil && (src.Kind != "docker" || !c.Valid()) {
@@ -136,8 +140,27 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	if failed(w, recordBuild(tx, id, r.Header.Get("X-Logscope-Build"), at)) {
 		return
 	}
-	_, err = tx.Exec("UPDATE agents SET host=?,ip=?,issue=? WHERE id=?", req.Host, req.IP, req.Issue, id)
+	issue := req.Issue
+	if req.Cluster != nil && req.Cluster.Issue != "" {
+		if issue != "" {
+			issue += " · "
+		}
+		issue += req.Cluster.Issue
+	}
+	_, err = tx.Exec("UPDATE agents SET host=?,ip=?,issue=? WHERE id=?", req.Host, req.IP, issue, id)
 	if failed(w, err) {
+		return
+	}
+	if req.Cluster != nil {
+		data, err := json.Marshal(req.Cluster)
+		if failed(w, err) {
+			return
+		}
+		_, err = tx.Exec(`INSERT INTO kube_clusters(agent_id,inventory) VALUES(?,?) ON CONFLICT(agent_id) DO UPDATE SET inventory=excluded.inventory`, id, string(data))
+		if failed(w, err) {
+			return
+		}
+	} else if _, err = tx.Exec("DELETE FROM kube_clusters WHERE agent_id=?", id); failed(w, err) {
 		return
 	}
 	// A missing source remains addressable for historical queries and retains its selection.
@@ -161,6 +184,9 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 		if failed(w, err) {
 			return
 		}
+		if src.Kube != nil && failed(w, saveKubeResource(tx, sourceID, src.Kube, at)) {
+			return
+		}
 		if src.Compose != nil && failed(w, rememberCompose(tx, sourceID, *src.Compose)) {
 			return
 		}
@@ -169,7 +195,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	if req.Issue == "" && failed(w, reconcileDocker(tx, id, at, pending, deferred)) {
 		return
 	}
-	if failed(w, recordContact(tx, id, at)) || failed(w, checkSources(tx, id, at, req.Issue, deferred)) {
+	if failed(w, recordContact(tx, id, at)) || failed(w, checkSources(tx, id, at, req.Issue, deferred)) || failed(w, checkKubernetes(tx, id, at, req.Cluster)) {
 		return
 	}
 	rows, err := tx.Query("SELECT id,kind,key,cursor,since FROM sources WHERE agent_id=? AND tracked=1 AND (present=1 OR ?) ORDER BY id", id, req.Queue != nil)
@@ -196,17 +222,18 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Tracked            *bool    `json:"tracked"`
-		FollowReplacements *bool    `json:"followReplacements"`
-		Rule               *string  `json:"rule"`
-		Rules              *ruleSet `json:"rules"`
-		Policy             *policy  `json:"policy"`
-		HealthEnabled      *bool    `json:"healthEnabled"`
+		KubePolicy         *kubePolicy `json:"kubePolicy"`
+		Tracked            *bool       `json:"tracked"`
+		FollowReplacements *bool       `json:"followReplacements"`
+		Rule               *string     `json:"rule"`
+		Rules              *ruleSet    `json:"rules"`
+		Policy             *policy     `json:"policy"`
+		HealthEnabled      *bool       `json:"healthEnabled"`
 	}
 	if !parse(w, r, &req) {
 		return
 	}
-	hasSettings := req.Rule != nil || req.Rules != nil || req.Policy != nil || req.HealthEnabled != nil
+	hasSettings := req.KubePolicy != nil || req.Rule != nil || req.Rules != nil || req.Policy != nil || req.HealthEnabled != nil
 	if (req.Tracked != nil && hasSettings) || (req.Tracked == nil && !hasSettings && req.FollowReplacements == nil) {
 		fail(w, 400, "Takip durumu ve alarm ayarlarını ayrı gönderin.")
 		return
@@ -236,6 +263,15 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	if archived {
 		fail(w, 409, "Kaldırılmış ajanın takip ayarları değiştirilemez.")
 		return
+	}
+	if kp := req.KubePolicy; kp != nil {
+		if kind != model.Kubernetes || kp.Delay < 0 || kp.Delay > 86400 || kp.Restarts < 1 || kp.Restarts > 1000 {
+			fail(w, 400, "Kubernetes bekleme süresi 0–86400 saniye, yeniden başlatma eşiği 1–1000 olmalı.")
+			return
+		}
+		if _, err = tx.Exec("UPDATE kube_sources SET delay_seconds=?,restart_limit=? WHERE source_id=?", kp.Delay, kp.Restarts, id); failed(w, err) {
+			return
+		}
 	}
 	if req.FollowReplacements != nil {
 		if kind != "docker" {
@@ -293,6 +329,9 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var changes []string
+	if kp := req.KubePolicy; kp != nil {
+		changes = append(changes, fmt.Sprintf("Kubernetes bekleme %d sn · Yeniden başlatma %d", kp.Delay, kp.Restarts))
+	}
 	if req.Tracked != nil {
 		changes = append(changes, "Takip "+onOff(*req.Tracked))
 	}
@@ -326,12 +365,12 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	rows, err := tx.Query(`SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
  COALESCE(p.threshold,1),COALESCE(p.window_min,5),COALESCE(p.repeat_min,0),COALESCE(p.quiet_min,0),COALESCE(p.muted,0),
         (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL), COALESCE(h.enabled,1),COALESCE(r.config,'null'),
-        COALESCE(d.automatic,1),COALESCE(d.project,''),COALESCE(d.service,''),COALESCE(d.one_off,0),
+        COALESCE(d.automatic,1),COALESCE(d.project,''),COALESCE(d.service,''),COALESCE(d.one_off,0),coalesce(k.resource,'null'),coalesce(k.observed,0),coalesce(k.delay_seconds,0),coalesce(k.restart_limit,0),
         coalesce((SELECT ends FROM maintenance_windows w WHERE w.agent_id=s.agent_id AND w.stopped=0
         AND (w.source_id IS NULL OR w.source_id=s.id) AND ? BETWEEN w.starts AND w.ends-1),0)
         FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id LEFT JOIN source_health h ON h.source_id=s.id
         LEFT JOIN source_rules r ON r.source_id=s.id
-        LEFT JOIN docker_tracking d ON d.source_id=s.id
+        LEFT JOIN docker_tracking d ON d.source_id=s.id LEFT JOIN kube_sources k ON k.source_id=s.id
         WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, now(), id)
 	if failed(w, err) {
 		return
@@ -345,10 +384,18 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 		var p policy
 		var automatic bool
 		var compose model.Compose
-		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled, &rules, &automatic, &compose.Project, &compose.Service, &compose.OneOff, &pauseUntil)) {
+		var kube string
+		var kp kubePolicy
+		var observed int64
+		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled, &rules, &automatic, &compose.Project, &compose.Service, &compose.OneOff, &kube, &observed, &kp.Delay, &kp.Restarts, &pauseUntil)) {
 			return
 		}
 		item := object{"id": id, "pauseUntil": pauseUntil, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "rules": json.RawMessage(rules), "policy": p, "alarms": alarms, "healthEnabled": healthEnabled}
+		if kind == model.Kubernetes {
+			item["kube"] = json.RawMessage(kube)
+			item["kubePolicy"] = kp
+			item["observed"] = observed
+		}
 		if kind == "docker" {
 			item["followReplacements"] = automatic && !compose.OneOff
 			if compose != (model.Compose{}) {

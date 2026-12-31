@@ -41,6 +41,7 @@ func (e Event) text() (string, string) {
 		"gpu_driver":     {"NVIDIA sürüm uyuşmazlığı", "GPU ölçümü normale döndü"},
 		"agent_offline":  {"Ajan çevrimdışı", "Ajan yeniden çevrimiçi"},
 		"service_down":   {"Servis çalışmıyor", "Servis yeniden çalışıyor"},
+		"kubernetes":     {"Kubernetes kaynağında sorun var", "Kubernetes kaynağı düzeldi"},
 		"container_down": {"Docker konteyneri çalışmıyor", "Docker konteyneri yeniden çalışıyor"},
 	}[e.Category]; ok {
 		title = "Logscope · " + headings[0]

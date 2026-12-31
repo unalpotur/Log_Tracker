@@ -159,7 +159,13 @@ function WindowForm({ agents, now, stop, close, saved }: FormProps) {
                 <option value="0">Tüm ajan ve kaynakları</option>
                 {tracked?.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} · {s.kind === 'service' ? 'systemd' : 'Docker'} #{s.id}
+                    {s.name} ·{' '}
+                    {s.kind === 'kubernetes'
+                      ? 'Kubernetes'
+                      : s.kind === 'service'
+                        ? 'systemd'
+                        : 'Docker'}{' '}
+                    #{s.id}
                   </option>
                 ))}
               </select>
@@ -272,7 +278,16 @@ export function MaintenanceWindows({ agents }: { agents: Agent[] }) {
         <div>
           <bdi>{target(v)}</bdi>
           <small>
-            {[v.kind === 'docker' ? 'Docker' : v.kind ? 'systemd' : '', v.note]
+            {[
+              v.kind === 'kubernetes'
+                ? 'Kubernetes'
+                : v.kind === 'docker'
+                  ? 'Docker'
+                  : v.kind
+                    ? 'systemd'
+                    : '',
+              v.note,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </small>

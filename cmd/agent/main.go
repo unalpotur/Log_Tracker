@@ -23,6 +23,7 @@ func main() {
 	addr := flag.String("server", os.Getenv("LOGSCOPE_SERVER"), "merkez URL'si")
 	user := flag.Bool("user", false, "yalnızca oturum kullanıcısına ait systemd servisleri")
 	noDocker := flag.Bool("no-docker", os.Getenv("LOGSCOPE_DOCKER") == "0", "Docker envanterini devre dışı bırak")
+	kubePath := flag.String("kube-config", os.Getenv("LOGSCOPE_KUBE_CONFIG"), "Kubernetes okuma ayarları (JSON)")
 	queueDir := flag.String("queue-dir", os.Getenv("LOGSCOPE_QUEUE_DIR"), "kalıcı kuyruk dizini (mutlak yol)")
 	queueMiB := flag.Int64("queue-mib", 128, "şifreli paketler için sınır (8–4096 MiB)")
 	once := flag.Bool("once", false, "bir eşitleme turundan sonra çık")
@@ -37,7 +38,20 @@ func main() {
 		}
 		return
 	}
-	c, err := collector.New(*addr, token, collector.Local{User: *user, NoDocker: *noDocker})
+	var source collector.SourceReader = collector.Local{User: *user, NoDocker: *noDocker}
+	clusterOnly := false
+	if *kubePath != "" && !*check {
+		if *queueDir == "" {
+			log.Fatal("Kubernetes takibi için kalıcı kuyruk dizini gerekli")
+		}
+		reader, err := collector.OpenKubernetes(*kubePath, source)
+		if err != nil {
+			log.Fatal(err)
+		}
+		clusterOnly = reader.ClusterOnly()
+		source = reader
+	}
+	c, err := collector.New(*addr, token, source)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -59,7 +73,7 @@ func main() {
 		defer c.Close()
 	}
 	_, gpuErr := os.Stat("/dev/nvidiactl")
-	c.Access = fmt.Sprintf("%t,%t", !*noDocker, gpuErr == nil)
+	c.Access = fmt.Sprintf("%t,%t", !*noDocker && !clusterOnly, gpuErr == nil && !clusterOnly)
 	// Read the running inode once, even when an upgrade has replaced the path.
 	if exe, err := os.Open("/proc/self/exe"); err == nil {
 		h := sha256.New()
@@ -68,7 +82,7 @@ func main() {
 		}
 		exe.Close()
 	}
-	if !*once {
+	if !*once && !clusterOnly {
 		go c.RunMetrics(ctx, false)
 	}
 	for {
@@ -83,7 +97,9 @@ func main() {
 			log.Printf("Eşitleme başarısız: %v", err)
 		}
 		if *once {
-			c.RunMetrics(ctx, true)
+			if !clusterOnly {
+				c.RunMetrics(ctx, true)
+			}
 			return
 		}
 		select {

@@ -19,12 +19,13 @@ func (c Compose) Valid() bool {
 }
 
 type Source struct {
-	Kind    string   `json:"kind"`
-	Key     string   `json:"key"`
-	Name    string   `json:"name"`
-	Detail  string   `json:"detail"`
-	State   string   `json:"state"`
-	Compose *Compose `json:"compose,omitempty"`
+	Kube    *KubeResource `json:"kube,omitempty"`
+	Kind    string        `json:"kind"`
+	Key     string        `json:"key"`
+	Name    string        `json:"name"`
+	Detail  string        `json:"detail"`
+	State   string        `json:"state"`
+	Compose *Compose      `json:"compose,omitempty"`
 }
 
 // QueueReport contains counters only. PendingDocker holds logical source IDs
@@ -40,6 +41,7 @@ type QueueReport struct {
 	ReportedAt    int64   `json:"reportedAt,omitempty"`
 }
 type Inventory struct {
+	Cluster *KubeCluster      `json:"cluster,omitempty"`
 	Queue   *QueueReport      `json:"queue,omitempty"`
 	Host    string            `json:"host"`
 	IP      string            `json:"ip"`
@@ -56,10 +58,11 @@ type Watch struct {
 	From          int64  `json:"from"`
 }
 type Event struct {
-	UID     string `json:"uid"`
-	At      int64  `json:"at"`
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	Kube    *KubeOrigin `json:"kube,omitempty"`
+	UID     string      `json:"uid"`
+	At      int64       `json:"at"`
+	Level   string      `json:"level"`
+	Message string      `json:"message"`
 }
 type Batch struct {
 	Since     int64   `json:"since,omitempty"`

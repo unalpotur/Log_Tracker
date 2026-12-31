@@ -18,14 +18,18 @@ func initializeSchema(db *sql.DB) error {
 	// Phase 12.1 allowed only one open agent alarm and constrained the
 	// category to offline. Keep existing IDs, resolutions and deliveries.
 	var previousAlarms bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='alarms' AND instr(sql,'gpu_driver')=0)").Scan(&previousAlarms); err != nil {
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='alarms' AND instr(sql,'kubernetes')=0)").Scan(&previousAlarms); err != nil {
+		return err
+	}
+	var previousSources bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='sources' AND instr(sql,'kubernetes')=0)").Scan(&previousSources); err != nil {
 		return err
 	}
 	var previousJobs bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='agent_jobs' AND instr(sql,'docker_on')=0)").Scan(&previousJobs); err != nil {
 		return err
 	}
-	if !legacy && !previousAlarms && !previousJobs {
+	if !legacy && !previousAlarms && !previousJobs && !previousSources {
 		_, err := db.Exec(schema)
 		return err
 	}
@@ -44,6 +48,11 @@ func initializeSchema(db *sql.DB) error {
 			return err
 		}
 	}
+	if previousSources {
+		if _, err = tx.Exec(`CREATE TEMP TABLE previous_sources AS SELECT * FROM sources; DROP TABLE sources;`); err != nil {
+			return err
+		}
+	}
 	if previousJobs {
 		if _, err = tx.Exec(`CREATE TEMP TABLE previous_jobs AS SELECT * FROM agent_jobs; DROP TABLE agent_jobs;`); err != nil {
 			return err
@@ -51,6 +60,13 @@ func initializeSchema(db *sql.DB) error {
 	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
+	}
+	if previousSources {
+		if _, err = tx.Exec(`INSERT INTO sources(id,agent_id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule)
+SELECT id,agent_id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule FROM previous_sources;
+DROP TABLE previous_sources;`); err != nil {
+			return err
+		}
 	}
 	if previousJobs {
 		if _, err = tx.Exec(`INSERT INTO agent_jobs(id,agent_id,action,stage,started,finished,error)

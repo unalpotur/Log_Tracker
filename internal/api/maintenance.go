@@ -404,6 +404,9 @@ func retireAgent(tx *sql.Tx, id int64) error {
 	if _, err := tx.Exec(`UPDATE source_health SET down_since=0 WHERE source_id IN (SELECT id FROM sources WHERE agent_id=?)`, id); err != nil {
 		return err
 	}
+	if _, err := tx.Exec("DELETE FROM kube_health WHERE source_id IN (SELECT id FROM sources WHERE agent_id=?)", id); err != nil {
+		return err
+	}
 	const health = `category!='log' AND resolved IS NULL AND
  (agent_id=? OR source_id IN (SELECT id FROM sources WHERE agent_id=?))`
 	if _, err := tx.Exec(`UPDATE deliveries SET state='cancelled',finished=? WHERE state='pending' AND alarm_id IN (SELECT id FROM alarms WHERE `+health+")", at, id, id); err != nil {

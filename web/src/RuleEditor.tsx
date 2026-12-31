@@ -408,17 +408,57 @@ function General({ source, filter, problem }: { source: Source; filter: boolean;
             name="healthEnabled"
             defaultChecked={source.healthEnabled}
           />
-          {source.kind === 'docker' ? 'Konteyner durduğunda alarm aç' : 'Servis durduğunda alarm aç'}
+          {source.kube
+            ? 'Kubernetes sağlık alarmlarını aç'
+            : source.kind === 'docker'
+              ? 'Konteyner durduğunda alarm aç'
+              : 'Servis durduğunda alarm aç'}
         </label>
         <label className="notify-check">
           <input type="checkbox" name="muted" defaultChecked={source.policy.muted} />
           Bu kaynağın dış bildirimlerini sessize al
         </label>
       </div>
-      <p className="notify-hint">
-        İki ardışık kontrolde kesinti görülürse sağlık alarmı açılır. Log koşulları sağlık takibini
-        etkilemez.
-      </p>
+      {source.kubePolicy ? (
+        <>
+          <div className="notify-pair">
+            <label className="field">
+              Bekleme süresi (sn)
+              <input
+                type="number"
+                required
+                min={0}
+                max={86400}
+                defaultValue={source.kubePolicy.delaySeconds}
+                name="kubeDelay"
+              />
+            </label>
+            {source.kube?.kind !== 'Node' && (
+              <label className="field">
+                Yeniden başlatma / 5 dk
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={1000}
+                  defaultValue={source.kubePolicy.restartLimit}
+                  name="kubeRestarts"
+                />
+              </label>
+            )}
+          </div>
+          <p className="notify-hint">
+            Bekleme süresi hazır olmayan düğüm, Pending, eksik replika ve kaybolan kaynak için
+            geçerlidir. 0 ilk kontrolde alarm açar. Diğer hatalar ve tek konteynerin yeniden başlatma
+            eşiği hemen değerlendirilir.
+          </p>
+        </>
+      ) : (
+        <p className="notify-hint">
+          İki ardışık kontrolde kesinti görülürse sağlık alarmı açılır. Log koşulları sağlık takibini
+          etkilemez.
+        </p>
+      )}
     </>
   )
 }
@@ -487,6 +527,10 @@ export function RuleEditor({ source, close }: { source: Source; close: () => voi
         await api('sources/' + source.id, 'PATCH', {
           ...payload,
           healthEnabled: values.has('healthEnabled'),
+          kubePolicy: source.kubePolicy && {
+            delaySeconds: Number(values.get('kubeDelay')),
+            restartLimit: Number(values.get('kubeRestarts') ?? source.kubePolicy.restartLimit),
+          },
         })
         reload()
         if (ref.current) close()

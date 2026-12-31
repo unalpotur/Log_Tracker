@@ -86,6 +86,8 @@ func validRouteType(t, kind string) bool {
 		return kind == "" || kind == "agent"
 	case "service_down":
 		return kind == "" || kind == "service"
+	case "kubernetes":
+		return kind == "" || kind == "kubernetes"
 	case "container_down":
 		return kind == "" || kind == "docker"
 	}
@@ -102,7 +104,7 @@ func routingTarget(tx *sql.Tx, agent, source int64) (string, error) {
 }
 
 func (r routingRule) validate(tx *sql.Tx) (string, error) {
-	if r.GroupID < 0 || r.AgentID < 0 || r.SourceID < 0 || len(r.Types) == 0 || len(r.Types) > 7 {
+	if r.GroupID < 0 || r.AgentID < 0 || r.SourceID < 0 || len(r.Types) == 0 || len(r.Types) > 8 {
 		return "Kapsamı ve en az bir alarm türünü seçin.", nil
 	}
 	var kind string

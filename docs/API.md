@@ -112,7 +112,7 @@ Günlükte oturum açma ve kapatma, parola değişiklikleri, yetki retleri ve pa
 | `POST /protection/preview` | Verilen süreye göre eski logları sayar ve ilk silme grubunu belirler. |
 | `PUT /protection/retention` | Otomatik temizliği açar, süresini değiştirir veya kapatır. |
 | `POST /protection/cleanup` | Onaylanan tek grubu siler. Otomatik temizlik ayarını değiştirmez. |
-| `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before`, `id` filtreleri. Pozitif `id` tek bir tam kaydı seçer. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
+| `GET /logs` | `agent`, `source`, `level`, `events`, `q`, `from`, `to`, `before`, `id` filtreleri. Pozitif `id` tek bir tam kaydı seçer. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
 | `GET /logs/stream` | Canlı loglar için `text/event-stream`. Ajan, kaynak, seviye, mesaj ve yeniden bağlantı konumu desteklenir. |
 | `POST /logs/{id}/analyze` | `{}` ile tek bir arşiv kaydının olası nedenini ve kontrol listesini getirir. |
 | `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
@@ -351,6 +351,27 @@ Yanıt `{"level":"info","decision":"custom"}` olur. `decision` değeri `critical
 
 Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı, `field` ise örneğin `group-0-1` ile ilk grubun ikinci koşulunu belirtir. Geçersiz istek mevcut ayarları değiştirmez.
 
+## Kubernetes envanteri ve logları
+
+`POST /agent/sync` ile tek ajana ait `cluster` nesnesi gönderilir. `name` kalıcı küme adıdır. `namespaces` listesinde sadece başarıyla okunan namespace’ler bulunur. `nodeInventory: true` düğüm listesinin başarıyla okunduğunu bildirir. `cluster.issue` kısmi hatayı taşır. Bir kapsam okunamadığında önceki sağlık alarmları bu gözlemle değişmez. `GET /overview` her ajan için `cluster` ve o an mevcut `kubernetes` kaynak sayısını döndürür. Bir küme yapılandırılmamışsa `cluster` değeri `null` olur. Kimlik dosyaları, erişim token’ı ve API adresi ajan tarafında kalır.
+
+`GET /agents/{id}/sources` yanıtında `kind: "kubernetes"` kaynakları `kube`, son sunucu gözlem zamanı `observed` ve `kubePolicy` içerir. `kube` örneği aşağıdadır.
+
+```json
+{
+  "cluster": "ankara-01", "namespace": "vision", "kind": "Deployment",
+  "name": "face-engine", "uid": "d-01", "desired": 3, "ready": 2,
+  "restarts": 9, "recentRestarts": 1, "issues": ["ReplicaUnavailable"],
+  "usage": {"cpuMilli": 207, "memoryBytes": 67108864, "gpuIssue": "disabled"}
+}
+```
+
+- `key` küçük harfli onaltılık SHA-256 değeridir. Girdi `cluster/namespace/kind/uid/name` UTF-8 metnidir. `kind` burada iç nesnenin `Node`, `Deployment`, `StatefulSet`, `DaemonSet`, `Pod` veya `Container` türüdür. Node için namespace boştur. Konteynerin UID’si Pod UID’sidir. Görüntü adı `cluster/namespace/kind/name` biçimindedir. Node adında namespace atlanır, konteyner adından önce Pod adı eklenir.
+- `ownerKind`, `owner`, `pod` ve `node` varsa bildirilir. `restarts` ve `recentRestarts` tek konteynerde görülen en yüksek toplam ve son beş dakika artışıdır. `usage.gpuPercent` mevcutsa 0–100 aralığındadır. `metricsIssue` ve `gpuIssue` alanlarında `disabled`, `unavailable`, `forbidden`, `incomplete` ve `noPods` kullanılabilir. Eksik değerler gönderilmez.
+- `PATCH /sources/{id}` için `{"tracked":true}` ile seçin. Ayrı bir istekte `{"healthEnabled":true,"kubePolicy":{"delaySeconds":60,"restartLimit":3}}` gönderin. Bekleme 0–86400 saniye, eşik 1–1000’dir. Kural değişikliği takip konumunu değiştirmez.
+- `POST /agent/batch` içindeki her Kubernetes kaydı `kube` nesnesi taşır. Alanları `cluster`, `namespace` ve ilgili olduğunda `workloadKind`, `workload`, `pod`, `podUid`, `container`, `event` değerleridir. Kapsam uyuşmazlığı `400` döndürür. `GET /logs` ve `GET /logs/stream` aynı köken bilgisini verir. `events=1` yalnız olayları seçer.
+- `GET /alarms?category=kubernetes` kaynak sağlık uyarılarını seçer. Log kuralları bağımsızdır. Analiz mevcut kaynak durumunu ve aynı takipteki yakın tarihli maskelenmiş olayı en fazla dört bağlam satırı içinde değerlendirir. Envanter ve kayıt erişimleri ajan grubuna bağlıdır.
+
 ## Sağlık alarmları
 
 `GET /alarms?category=health&state=all` güncel ve geçmiş kesintileri döndürür. `category=log` yalnızca log alarmlarını listeler. Tek alarmı durumdan bağımsız izlemek için `GET /alarms?id=7&state=all` kullanın. Satırdaki `category` şu değerlerden biridir.
@@ -360,12 +381,13 @@ Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı
 | `agent_offline` | İlk bağlantıdan sonra 60 saniye boyunca geçerli paket alınmazsa açılır. Bir sonraki geçerli `sync` veya `batch` kapatır. Seviyesi `critical`, `kind` değeri `agent`, `sourceId` sıfır ve `source` boştur. |
 | `gpu_driver` | NVML sürüm hatası veya çalışan sürüm ile diskteki modül ya da sistem NVML sürümü arasında fark varsa açılır. Sürüm farkı saptanmayan ilk başarılı GPU ölçümü kapatır. Seviyesi `error`, `kind` değeri `agent`, `sourceId` sıfırdır. |
 | `service_down` | İzlenen servisin durumu iki ardışık ölçümde `dead`, `failed`, `stopped`, `auto-restart` veya `inactive` ise açılır. `running`, `active` veya etkin birimin `exited` durumu kapatır. |
+| `kubernetes` | Kaynakta her neden ayrı izlenir. `kubePolicy` bekleme süresini ve tekrar eşiğini belirler. İlk sağlıklı gözlem ilgili nedeni kapatır. |
 | `container_down` | İzlenen konteyner iki ardışık ölçümde bulunamazsa ya da `exited`, `dead`, `stopped`, `restarting`, `paused`, `created` veya `removing` durumundaysa açılır. Mevcut veya eşleşen yeni konteynerin `running` durumu kapatır. |
 | `log` | Log eşleşmesi, özel metin veya zaman penceresi kuralı. Önceki sürümdeki tüm alarmlar bu gruptadır. |
 
 Bir ajanda `agent_offline` ve `gpu_driver` aynı anda açık olabilir. `GET /alarms?agent=1&category=gpu_driver&state=all` sürücü geçmişini döndürür. Tekrarlanan uyuşmazlık bildirimleri aynı açık olayda kalır. Eşleşen etkin kanallara `opened` ve iyileşmede `recovered` gider. NVIDIA erişimi kapalıysa sürücü alarmı açılmaz. Erişimi kapatmak veya ajanı kaldırmak açık alarmı `monitoring_stopped` olarak sonlandırır ve bekleyen gönderimleri iptal eder.
 
-Kaynağın iki geçerli envanterde bulunmaması da kesinti sayılır. İki ölçüm arasında 60 saniye veya daha uzun süre varsa doğrulama yeniden başlar. Bilinmeyen durum iyileşme sayılmaz. `first` ilk tespiti, `last` alarmı doğrulayan ölçümü gösterir. Aynı kesintide `count` 1 kalır. `resolved` kapanış zamanıdır. `resolution` açık ve eski sürümden gelen kayıtlarda boştur. Yeni kayıtlarda `recovered` otomatik kapanış, `resolved` elle çözüm ve `monitoring_stopped` izlemenin durdurulması anlamına gelir.
+systemd ve Docker kaynağının iki geçerli envanterde bulunmaması da kesinti sayılır. İki ölçüm arasında 60 saniye veya daha uzun süre varsa doğrulama yeniden başlar. Bilinmeyen durum iyileşme sayılmaz. `first` ilk tespiti, `last` alarmı doğrulayan ölçümü gösterir. Aynı kesintide `count` 1 kalır. `resolved` kapanış zamanıdır. `resolution` açık ve eski sürümden gelen kayıtlarda boştur. Yeni kayıtlarda `recovered` otomatik kapanış, `resolved` elle çözüm ve `monitoring_stopped` izlemenin durdurulması anlamına gelir.
 
 `PATCH /sources/9` isteğinde `{"healthEnabled":false}` kaynak sağlığı denetimini durdurur. Varsayılan değer `true` olup yalnızca takipteki kaynaklara uygulanır. Takip veya sağlık denetimi bırakıldığında bekleyen kesinti gönderimleri iptal edilir. Log alarmları bu değişiklikten etkilenmez.
 
@@ -421,7 +443,7 @@ Yönetici oturumu gerekir. Oturumsuz istek `401`, izleyici veya operatör `403` 
 
 - `mode: "all"` her alarma izin verir ve `rules` boş olmalıdır. `mode: "filtered"` için 1–32 kural gerekir. En az bir eşleşme yeterlidir. Aynı kanal birden fazla kurala uysa da tek gönderim oluşturulur.
 - `scope` değerleri `all` (kimlik yok), `group` (`groupId`), `agent` (`agentId`) ve `source` (`agentId` ve `sourceId`) olabilir. Aynı hedefi iki kez eklemek yerine türleri birleştirin. Grup kuralı güncel üyeliğe, doğrudan ajan ve kaynak kuralları kayıt kimliğine bağlıdır.
-- `types` boş olamaz ve tekrar içeremez. Log alarmları `error`, `critical` veya `custom` ile seçilir. Sağlık alarmları ise kendi türüyle seçilir. `agent_offline` ve `gpu_driver` makineye, `service_down` systemd servisine, `container_down` Docker konteynerine aittir. Tek kaynak kuralı yalnızca o kaynağın log ve sağlık türlerini kabul eder.
+- `types` boş olamaz ve tekrar içeremez. Log alarmları `error`, `critical` veya `custom` ile seçilir. Sağlık alarmları ise kendi türüyle seçilir. `agent_offline` ve `gpu_driver` makineye, `service_down` systemd servisine, `container_down` Docker konteynerine, `kubernetes` Kubernetes kaynağına aittir. Tek kaynak kuralı yalnızca o kaynağın log ve sağlık türlerini kabul eder.
 - Geçersiz kural `400`, bilinmeyen kanal, grup veya hedef, kaldırılmış ajan, başka ajanın kaynağı veya takip edilmeyen kaynak `404` döndürür. Kanal ayarı ya da yönlendirme değiştiğinde sürüm artar. Eski sürümle kayıt `409` döndürür. Kural değişikliği `notification.routing` işlemiyle denetim günlüğüne girer.
 - Kural veya grup üyeliği değişirse kapsam dışına çıkan bekleyen bildirimler, yeniden denemeler ve bakımda bekletilen iletiler iptal edilir. Başlamış bir gönderim geri alınamaz. Yeni kurallar geçmiş alarmlar için açılış üretmez. Hatırlatma ve kapanışlar yalnızca açılışın sıraya alındığı veya gönderildiği aynı hedefe gidebilir. Yönetici tarafından istenen `test` gönderimi bu filtreleri kullanmaz.
 

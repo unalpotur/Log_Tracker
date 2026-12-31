@@ -142,7 +142,7 @@ func checkSources(tx *sql.Tx, agent, at int64, issue string, deferred map[int64]
  FROM sources s LEFT JOIN source_health h ON h.source_id=s.id
  LEFT JOIN source_policies p ON p.source_id=s.id
  LEFT JOIN alarms x ON x.source_id=s.id AND x.category!='log' AND x.resolved IS NULL
- WHERE s.agent_id=? AND s.tracked=1 AND coalesce(h.enabled,1)=1
+ WHERE s.agent_id=? AND s.kind!='kubernetes' AND s.tracked=1 AND coalesce(h.enabled,1)=1
  AND (s.kind!='docker' OR NOT EXISTS(SELECT 1 FROM agent_access p WHERE p.agent_id=s.agent_id AND p.docker=0))`, agent)
 	if err != nil {
 		return err
@@ -210,19 +210,17 @@ func (o observation) apply(tx *sql.Tx, at int64, issue string) error {
 // Disabling a check ends monitoring, not the actual outage. Keep its history
 // and cancel queued messages without sending a misleading recovery.
 func stopSourceHealth(tx *sql.Tx, src int64) error {
+	if _, err := tx.Exec("DELETE FROM kube_health WHERE source_id=?", src); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE deliveries SET state='cancelled',finished=? WHERE state='pending' AND alarm_id IN
+    (SELECT id FROM alarms WHERE source_id=? AND category!='log' AND resolved IS NULL)`, now(), src); err != nil {
+		return err
+	}
 	if _, err := tx.Exec("UPDATE source_health SET down_since=0 WHERE source_id=?", src); err != nil {
 		return err
 	}
-	var id int64
-	t := now()
-	err := tx.QueryRow(`UPDATE alarms SET resolved=?,resolution='monitoring_stopped'
- WHERE source_id=? AND category!='log' AND resolved IS NULL RETURNING id`, t, src).Scan(&id)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE alarm_id=? AND state='pending'", t, id)
+	_, err := tx.Exec(`UPDATE alarms SET resolved=?,resolution='monitoring_stopped'
+    WHERE source_id=? AND category!='log' AND resolved IS NULL`, now(), src)
 	return err
 }

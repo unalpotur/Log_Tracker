@@ -1,0 +1,43 @@
+# Replace logscope-example with an existing namespace before applying.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: logscope-reader
+  namespace: logscope-example
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: logscope-reader
+  namespace: logscope-example
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "daemonsets", "statefulsets"]
+    verbs: ["list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: logscope-reader
+  namespace: logscope-example
+subjects:
+  - kind: ServiceAccount
+    name: logscope-reader
+    namespace: logscope-example
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: logscope-reader

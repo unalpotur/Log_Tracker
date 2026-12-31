@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"logscope/internal/model"
 	"net/http"
 	"regexp"
 	"slices"
@@ -154,15 +156,41 @@ func (s *Server) analysisInput(ctx context.Context, id int64, alarm bool) (analy
 	if err != nil {
 		return event, mask, err
 	}
+	if event.Kind == model.Kubernetes {
+		var data, state string
+		var r model.KubeResource
+		if err = tx.QueryRowContext(ctx, `SELECT k.resource,CASE WHEN s.present=1 THEN s.state ELSE 'unknown' END
+        FROM kube_sources k JOIN sources s ON s.id=k.source_id WHERE s.id=?`, source).Scan(&data, &state); err != nil {
+			return event, mask, err
+		}
+		if err = json.Unmarshal([]byte(data), &r); err != nil {
+			return event, mask, err
+		}
+		event.Message = fmt.Sprintf("%s · son durum %s · hazır %d/%d · son 5 dk en fazla %d yeniden başlatma · %s", r.Kind, state, r.Ready, r.Desired, r.RecentRestarts, event.Message)
+	}
 	event.Message = redactAnalysis(mask, event.Message, 640)
 	if source != 0 {
 		seen := map[string]bool{redactAnalysis(mask, event.Message, 180): true}
+		if event.Kind == model.Kubernetes {
+			var l analysis.Line
+			err = tx.QueryRowContext(ctx, `SELECT time,level,substr(message,1,8192) FROM logs l JOIN kube_records k ON k.log_id=l.id
+                WHERE l.source_id=? AND k.event=1 AND l.id<>? AND l.time BETWEEN ? AND ?
+                AND NOT EXISTS(SELECT 1 FROM log_exclusions e WHERE e.log_id=l.id) ORDER BY l.time DESC,l.id DESC LIMIT 1`, source, skip, event.At-2*minute, event.At+minute).Scan(&l.Time, &l.Level, &l.Message)
+			if err != nil && err != sql.ErrNoRows {
+				return event, mask, err
+			}
+			if err == nil {
+				l.Message = redactAnalysis(mask, l.Message, 180)
+				seen[l.Message] = true
+				event.Nearby = append(event.Nearby, l)
+			}
+		}
 		for _, before := range []bool{true, false} {
 			lines, err := nearby(ctx, tx, mask, seen, source, skip, event.At, before)
 			if err != nil {
 				return event, mask, err
 			}
-			event.Nearby = append(event.Nearby, lines...)
+			event.Nearby = append(event.Nearby, lines[:min(len(lines), 4-len(event.Nearby))]...)
 		}
 	}
 	return event, mask, tx.Commit()

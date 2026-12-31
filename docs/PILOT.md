@@ -198,3 +198,25 @@ Linux amd64 üzerinde RTX 3050 6 GB ve llama.cpp b11684 ile Chrome'dan gerçek g
 2. `LOGSCOPE_PILOT=1 go test -count=1 -v -run '^TestQueuePilot$' ./internal/api` için yerel Docker görüntüsü ve systemd kullanıcı oturumu gerekir. Test geçici bir servis ve konteyner başlatır. Eşitleme uç noktası `503` dönerken iki kez log üretir ve ajanı yeniden açar. Kaynakları durdurur, konteyneri kaldırır ve bağlantıyı açar. Dört kayıt birer kez arşivlenmeli ve kuyruk boşalmalıdır.
 3. `cd web && npm test -- queue.spec.ts` ile bekleyen, dolu, boş, çevrimdışı ve kuyruk desteği olmayan ajanları kontrol edin. Derlenmiş güncel merkez gerekir.
 4. Saha denemesinde yalnızca ayrılmış test makinesinde hedef kesinti süresini ve en yoğun log akışını birlikte deneyin. Kaynakta üretilen, diske alınan ve merkeze ulaşan kimlikleri karşılaştırın. Kuyruk kotasına ek SQLite alanını, kaynakların rotasyon süresini ve yeniden bağlantıda kuyruğun boşalma hızını ölçün.
+
+## Faz 20 — Kubernetes
+
+Bu pilot gerçek merkezi veya bildirim kanallarını kullanmaz. Test bağımsız SQLite veritabanı, HTTP sunucusu, şifreli ajan kuyruğu ve bellekte çalışan test alıcısı başlatır. Küme kullanıcı bilgileri yalnız yerel okuma yapılandırmasında kalır.
+
+1. İzinli test kümesinde bağlamı, düğüm durumunu, mevcut namespace ve Pod sayılarını kaydedin. Yeni ve benzersiz boş bir namespace oluşturun. [Okuma rolünü](kubernetes-rbac.yaml) yalnızca bu namespace içinde oluşturun. Ajan kimliğiyle komşu namespace’leri ve Secret’ları okuyamadığınızı doğrulayın. [Küme yapılandırmasında](KUBERNETES.md) yalnızca test namespace’ini belirtin.
+2. `face-engine-probe` adlı, iki replikalı bir Deployment hazırlayın. Konteyner adı `engine` olmalı. Komut yalnız sizin ürettiğiniz benzersiz deneme satırlarını standart çıktıya yazmalı. Örneğin yazılabilir geçici bir birimdeki işaret dosyasını bir kez okuyup kaldırabilir. Hazırlık kontrolünü ayrı bir işaret dosyasıyla geçici olarak başarısız yapın. Kaynak sınırları kullanın. Yeni namespace dışında Pod silmeyin ve iş yükü değiştirmeyin.
+3. Depo kökünde aşağıdaki komutu çalıştırın. Tam yolları kullanın. İkinci terminalde yalnız pilot namespace’inde çalışan operatör olarak ilerleyin. Test her aşama için iki dakika bekler. İzin verilmiş okuma hesabının kendisi ölçekleme veya hata üretme yetkisi taşımaz.
+
+```bash
+export LOGSCOPE_KUBE_PILOT_CONFIG=/absolute/path/to/pilot.json
+export LOGSCOPE_KUBE_PILOT_DIR="$(mktemp -d)"
+printf '%s\n' "$LOGSCOPE_KUBE_PILOT_DIR"
+go test ./internal/api -run '^TestKubernetesPilot$' -v -count=1 -timeout=12m
+```
+
+4. Test dizininde `initial.ready` oluşunca her replikaya bir farklı satır yazdırın. Satır boşluk içermesin. `kubectl logs` çıktısından doğruladığınız iki değeri satır satır geçici bir dosyaya yazın. Dosyayı atomik olarak `initial.done` adına taşıyın. `scaled.ready` aşamasında üç replikaya çıkın ve üç yeni değerle `scaled.done` hazırlayın. Bu aşamada test merkeze erişilememesini de sınar.
+5. `replaced.ready` aşamasında yalnız bu test Deployment’ının tek bir Pod’unu yenileyin. Üç replika hazır olduğunda üç yeni satırla `replaced.done` oluşturun. Toplam 8 satır ve 4 farklı Pod UID’si beklenir.
+6. `fault.ready` geldiğinde yalnız test replikalarından birinin hazırlık kontrolünü başarısız yapın. Hazır sayısı 2/3 olduğunda boş `fault.done` oluşturun. `recover.ready` dosyasını gördükten sonra kontrolü düzeltin ve durum 3/3 olduğunda `recover.done` oluşturun. Bir açılış, bir iyileşme, arşivde en az bir Kubernetes olayı ve aynı kaynakta korunmuş eşikler beklenir.
+7. Başarısız denemede de pilot namespace’inin oluşturduğunuz UID ile aynı olduğunu doğrulayın ve yalnız bu namespace’i temizleyin. Geçici token’ı kaldırın, mevcut Pod’ları ve Logscope ajanını yeniden kontrol edin. Düğüm kaybı ve bellek tükenmesi için gerçek kesinti üretmek yerine `go test ./internal/collector ./internal/api -run '^TestKubernetes'` çalıştırın.
+
+`192.168.1.104` pilotunda kısa ömürlü hesapla 8/8 kayıt, 12 Kubernetes olayı, bir açılış ve bir düzelme alındı. Pilot sonrası düğüm hazırdı. Başlangıçtaki 24 çalışan, 2 tamamlanmış Pod ve mevcut Logscope ajanı korundu. Kümenin Metrics API’si yoktu. Düğüm ve GPU ölçüm yanıtları için benzetim kullanıldı.

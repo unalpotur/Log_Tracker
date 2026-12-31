@@ -35,11 +35,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
       coalesce((SELECT removed FROM agent_state WHERE agent_id=a.id),0),p.docker,
       count(CASE WHEN present=1 AND kind='service' THEN 1 END),
       count(CASE WHEN present=1 AND kind='docker' THEN 1 END),
+      count(CASE WHEN present=1 AND kind='kubernetes' THEN 1 END),
       count(CASE WHEN tracked=1 THEN 1 END),
       count(CASE WHEN tracked=1 AND (present=0 OR s.issue!='') AND (s.kind!='docker' OR coalesce(p.docker,1)=1) THEN 1 END),
       coalesce(active.total,0),coalesce(active.health,0),
       coalesce((SELECT ends FROM maintenance_windows w
        WHERE w.agent_id=a.id AND w.source_id IS NULL AND w.stopped=0 AND ? BETWEEN w.starts AND w.ends-1),0),
+      coalesce((SELECT inventory FROM kube_clusters WHERE agent_id=a.id),'null'),
       coalesce((SELECT status FROM agent_queues WHERE agent_id=a.id),'null'),
       coalesce((SELECT payload FROM agent_metrics WHERE agent_id=a.id AND bucket>=? ORDER BY bucket DESC LIMIT 1),'null')
       FROM agents a LEFT JOIN sources s ON a.id=s.agent_id LEFT JOIN active ON active.machine=a.id
@@ -53,14 +55,14 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	agents := []object{}
 	var open, healthOpen int64
 	for rows.Next() {
-		var id, last, removed, services, dockers, tracked, issues, alarms, health, pauseUntil int64
-		var name, host, ip, issue, sample, group, queue string
+		var id, last, removed, services, dockers, kubernetes, tracked, issues, alarms, health, pauseUntil int64
+		var name, host, ip, issue, sample, group, queue, cluster string
 		var dockerEnabled *bool
-		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &group, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &pauseUntil, &queue, &sample)) {
+		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &group, &removed, &dockerEnabled, &services, &dockers, &kubernetes, &tracked, &issues, &alarms, &health, &pauseUntil, &cluster, &queue, &sample)) {
 			return
 		}
 		agents = append(agents, object{"id": id, "pauseUntil": pauseUntil, "name": name, "host": host, "ip": ip, "group": group, "lastSeen": last, "issue": issue, "services": services, "dockerEnabled": dockerEnabled,
-			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "queue": json.RawMessage(queue), "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
+			"dockers": dockers, "kubernetes": kubernetes, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "cluster": json.RawMessage(cluster), "queue": json.RawMessage(queue), "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
 		open += alarms
 		healthOpen += health
 	}
@@ -119,21 +121,25 @@ func filter(r *http.Request) (string, []any) {
 }
 
 type logRow struct {
-	ID        int64  `json:"id"`
-	Time      int64  `json:"time"`
-	Level     string `json:"level"`
-	Message   string `json:"message"`
-	SourceID  int64  `json:"sourceId"`
-	Source    string `json:"source"`
-	Kind      string `json:"kind"`
-	AgentID   int64  `json:"agentId"`
-	Agent     string `json:"agent"`
-	Exclusion string `json:"exclusion"`
-	Truncated bool   `json:"truncated,omitempty"`
+	Kube      json.RawMessage `json:"kube,omitempty"`
+	ID        int64           `json:"id"`
+	Time      int64           `json:"time"`
+	Level     string          `json:"level"`
+	Message   string          `json:"message"`
+	SourceID  int64           `json:"sourceId"`
+	Source    string          `json:"source"`
+	Kind      string          `json:"kind"`
+	AgentID   int64           `json:"agentId"`
+	Agent     string          `json:"agent"`
+	Exclusion string          `json:"exclusion"`
+	Truncated bool            `json:"truncated,omitempty"`
 }
 
 func logFilter(r *http.Request) (string, []any) {
 	where, args := filter(r)
+	if r.URL.Query().Get("events") == "1" {
+		where += " AND EXISTS(SELECT 1 FROM kube_records kr WHERE kr.log_id=x.id AND kr.event=1)"
+	}
 	if level := r.URL.Query().Get("level"); level != "" {
 		where += " AND x.level=?"
 		args = append(args, level)
@@ -168,7 +174,7 @@ func (s *Server) readLogs(ctx context.Context, clause string, args []any, previe
 	if preview {
 		message = "coalesce(substr(cast(x.message AS blob),1," + strconv.Itoa(previewBytes+1) + "),'')"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT x.id,x.time,x.level,`+message+`,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,'')
+	rows, err := s.db.QueryContext(ctx, `SELECT x.id,x.time,x.level,`+message+`,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,''),coalesce((SELECT origin FROM kube_records WHERE log_id=x.id),'')
  FROM logs x JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id
  LEFT JOIN log_exclusions e ON e.log_id=x.id WHERE 1=1 `+clause+" LIMIT "+strconv.Itoa(pageSize+1), args...)
 	if err != nil {
@@ -178,8 +184,12 @@ func (s *Server) readLogs(ctx context.Context, clause string, args []any, previe
 	results := []logRow{}
 	for rows.Next() {
 		var row logRow
-		if err := rows.Scan(&row.ID, &row.Time, &row.Level, &row.Message, &row.SourceID, &row.Source, &row.Kind, &row.AgentID, &row.Agent, &row.Exclusion); err != nil {
+		var kube string
+		if err := rows.Scan(&row.ID, &row.Time, &row.Level, &row.Message, &row.SourceID, &row.Source, &row.Kind, &row.AgentID, &row.Agent, &row.Exclusion, &kube); err != nil {
 			return nil, err
+		}
+		if kube != "" {
+			row.Kube = json.RawMessage(kube)
 		}
 		if preview && len(row.Message) > previewBytes {
 			end := previewBytes
@@ -227,7 +237,7 @@ func (s *Server) alarms(w http.ResponseWriter, r *http.Request) {
 	case "", "all":
 	case "health":
 		where += " AND x.category!='log'"
-	case "log", "agent_offline", "gpu_driver", "service_down", "container_down":
+	case "log", "agent_offline", "gpu_driver", "service_down", "container_down", "kubernetes":
 		where += " AND x.category=?"
 		args = append(args, c)
 	default:

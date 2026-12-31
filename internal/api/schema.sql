@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS agent_metrics (
 CREATE INDEX IF NOT EXISTS metrics_age ON agent_metrics(bucket);
 CREATE TABLE IF NOT EXISTS sources (
  id INTEGER PRIMARY KEY, agent_id INTEGER NOT NULL REFERENCES agents(id),
- kind TEXT NOT NULL CHECK(kind IN ('service','docker')), key TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('service','docker','kubernetes')), key TEXT NOT NULL,
  name TEXT NOT NULL, detail TEXT NOT NULL, state TEXT NOT NULL,
  present INTEGER NOT NULL DEFAULT 1, tracked INTEGER NOT NULL DEFAULT 0,
  since INTEGER NOT NULL DEFAULT 0, cursor INTEGER NOT NULL DEFAULT 0,
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS log_exclusions (
 );
 CREATE TABLE IF NOT EXISTS alarms (
  id INTEGER PRIMARY KEY, source_id INTEGER REFERENCES sources(id), agent_id INTEGER REFERENCES agents(id),
- category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','gpu_driver','service_down','container_down')),
+ category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','gpu_driver','service_down','container_down','kubernetes')),
  fingerprint BLOB NOT NULL, severity TEXT NOT NULL, message TEXT NOT NULL,
  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1,
  resolved INTEGER, resolution TEXT NOT NULL DEFAULT '',
@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS alarms (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS open_alarms ON alarms(source_id,fingerprint) WHERE resolved IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS open_agent_health ON alarms(agent_id,category) WHERE resolved IS NULL AND agent_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS open_source_health ON alarms(source_id) WHERE resolved IS NULL AND category!='log';
+CREATE UNIQUE INDEX IF NOT EXISTS open_source_health ON alarms(source_id) WHERE resolved IS NULL AND category NOT IN ('log','kubernetes');
 CREATE INDEX IF NOT EXISTS alarms_time ON alarms(last_seen);
 CREATE TABLE IF NOT EXISTS source_health (
  source_id INTEGER PRIMARY KEY REFERENCES sources(id),
@@ -204,4 +204,25 @@ CREATE INDEX IF NOT EXISTS windows_by_end ON maintenance_windows(ends) WHERE sto
 CREATE TABLE IF NOT EXISTS agent_queues (
   agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
   status TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kube_sources (
+ source_id INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+ resource TEXT NOT NULL, observed INTEGER NOT NULL,
+ delay_seconds INTEGER NOT NULL DEFAULT 60, restart_limit INTEGER NOT NULL DEFAULT 3
+);
+CREATE TABLE IF NOT EXISTS kube_health (
+ source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+ reason TEXT NOT NULL, started INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+ alarm_id INTEGER REFERENCES alarms(id),
+ PRIMARY KEY(source_id,reason)
+);
+CREATE TABLE IF NOT EXISTS kube_records (
+ log_id INTEGER PRIMARY KEY REFERENCES logs(id) ON DELETE CASCADE,
+ origin TEXT NOT NULL, event INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kube_clusters (
+ agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+ inventory TEXT NOT NULL
 );

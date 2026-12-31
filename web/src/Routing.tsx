@@ -21,7 +21,10 @@ const logTypes: RouteType[] = ['error', 'critical', 'custom']
 function typesFor(kind?: Source['kind'] | 'agent'): RouteType[] {
   if (!kind) return allTypes
   if (kind === 'agent') return ['agent_offline', 'gpu_driver']
-  return [...logTypes, kind === 'docker' ? 'container_down' : 'service_down']
+  return [
+    ...logTypes,
+    kind === 'kubernetes' ? 'kubernetes' : kind === 'docker' ? 'container_down' : 'service_down',
+  ]
 }
 
 function TargetFields({
@@ -91,7 +94,9 @@ function TargetFields({
             )}
             {sources.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} · {s.kind === 'docker' ? 'Docker' : 'systemd'} #{s.id}
+                {s.name} ·{' '}
+                {s.kind === 'kubernetes' ? 'Kubernetes' : s.kind === 'docker' ? 'Docker' : 'systemd'} #
+                {s.id}
               </option>
             ))}
           </select>

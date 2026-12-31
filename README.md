@@ -1,6 +1,6 @@
 # Logscope
 
-Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimlerini [müşteri grubuna, ajana veya kaynağa göre yönlendirebilirsiniz](#bildirim-yönlendirme). [Planlı bakım](#planlı-bakım) sırasında seçtiğiniz makinenin veya kaynağın bildirimlerini geçici olarak bekletebilirsiniz.
+Logscope, Linux makinelerindeki **seçili systemd servislerinin, Docker konteynerlerinin ve [Kubernetes kaynaklarının](#kubernetes-takibi)** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimlerini [müşteri grubuna, ajana veya kaynağa göre yönlendirebilirsiniz](#bildirim-yönlendirme). [Planlı bakım](#planlı-bakım) sırasında seçtiğiniz makinenin veya kaynağın bildirimlerini geçici olarak bekletebilirsiniz.
 
 **Ajanlar → Sistem ölçümleri** ekranında CPU, RAM, disk ve NVIDIA GPU kullanımını makineler arasında karşılaştırabilirsiniz. Bir makineyi açarak son 24 saatin grafiğini ve ölçüm tablosunu inceleyebilirsiniz.
 
@@ -257,7 +257,7 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 
 | İşlem | Panelde izlenecek yol |
 |---|---|
-| İzlemeye başlama | **Ajanlar → makine → Servisler / Docker → Takip et** |
+| İzlemeye başlama | **Ajanlar → makine → Servisler / Docker / Kubernetes → Takip et** |
 | Makine yükünü inceleme | **Ajanlar → Sistem ölçümleri** ile karşılaştırın. Makineyi açıp **CPU**, **RAM**, **Disk** veya **GPU** seçin. |
 | Docker takibini ayarlama | **Ajanlar → makine → Docker** bölümünde konteyner adına tıklayın. Takip biçimini ve kimlik değişikliklerini görebilirsiniz. |
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
@@ -368,6 +368,19 @@ sudo systemctl is-active logscope-agent
 
 Sonraki eşitlemede panelde **Compose** yazısını, proje ve servis adlarını doğrulayın. Ajan kurulumu için tekrar SSH parolası girmeniz gerekmez.
 
+### Kubernetes takibi
+
+**Ajanlar → makine → Kubernetes → Pod’lar** yolundan Pod listesini açın. Namespace seçin veya kaynak adını arayın. İsim üzerindeki düğme hazır sayısını, Pod kimliğini, düğümü, ölçümleri ve Kubernetes olaylarını gösterir.
+
+![Bir namespace içindeki örnek Pod listesi](docs/kubernetes.png)
+
+- Tüm replikaları izlemek için tür listesinden **Deployment** seçin ve örneğin `face-engine` satırında **Takip et** düğmesine basın. Pod yenileme ve ölçeklemede aynı kural korunur.
+- Tek bir Pod veya konteyner seçimi Pod UID’sine bağlıdır. Yeni bir Pod aynı adı kullansa bile eski takibin kayıtlarına eklenmez.
+- Arşiv ve canlı akışta **Kayıt türü → Kubernetes olayları** seçeneğini kullanabilirsiniz. Ayrıntı ekranında Pod ve konteyner bilgisi korunur.
+- **Alarm kuralı → Genel** üzerinden bekleme süresini ve beş dakikadaki yeniden başlatma eşiğini ayarlayın. Eksik ölçümler nedenleriyle gösterilir.
+
+Kubernetes erişimi isteğe bağlıdır. [Salt okunur hesap, ajan ayarları ve ölçümler](docs/KUBERNETES.md) kılavuzunu izleyin. Her kümeyi veya müşteri erişim sınırını ayrı bir ajan kimliği ile bağlayın. `Kubernetes 0` görülmesi ajanın henüz envanter bildirmediği veya izin verilen alanda kaynak bulunmadığı anlamına gelebilir.
+
 ### Akıllı alarm kuralı
 
 **Ajanlar → makine → kaynak satırındaki alarm kuralı** yolunu izleyin. Takipten önce de kural hazırlayabilirsiniz. Kurallar yalnızca seçilen kaynaktan takip sırasında gelen yeni kayıtlara uygulanır.
@@ -408,7 +421,7 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 
 ![Örnek servis ve konteyner kesintileri](docs/health.png)
 
-**Alarmlar** ekranında **Sistem sağlığı** filtresini seçin. **Ajan bağlantısı**, **GPU sürücüsü**, **Servis durumu** ve **Docker durumu** filtreleriyle listeyi daraltabilirsiniz. **Kapananlar** önceki kesintileri gösterir. Ajan ayrıntısındaki açık sağlık alarmı bağlantısı listeyi o makineye göre süzer.
+**Alarmlar** ekranında **Sistem sağlığı** filtresini seçin. **Ajan bağlantısı**, **GPU sürücüsü**, **Servis durumu**, **Docker durumu** ve **Kubernetes sağlığı** filtreleriyle listeyi daraltabilirsiniz. **Kapananlar** önceki kesintileri gösterir. Ajan ayrıntısındaki açık sağlık alarmı bağlantısı listeyi o makineye göre süzer.
 
 | Denetim | Alarm açılır | Alarm kapanır |
 |---|---|---|
@@ -416,6 +429,7 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 | GPU sürücüsü | NVML sürüm uyuşmazlığı bildirirse veya çalışan sürüm diskteki modül ya da sistem NVML sürümünden farklıysa | Sürüm farkı görülmeden geçerli GPU ölçümü geldiğinde |
 | systemd servisi | İzlenen servis iki ardışık kontrolde durmuş, başarısız veya envanterden kaybolmuşsa | Aynı birim yeniden etkin olduğunda |
 | Docker konteyneri | İzlenen konteyner iki ardışık kontrolde çalışmıyorsa veya envanterde yoksa | Mevcut veya otomatik eşleşen yeni konteyner çalıştığında |
+| Kubernetes sağlığı | İzlenen kaynakta hata nedeni, süre veya yeniden başlatma eşiği saptandığında | Aynı koşulun düzeldiği doğrulandığında |
 
 Merkez ilk açılışta ajanlara 60 saniye tanır ve ardından bağlantıları beş saniyede bir denetler. İlk bağlantıyı bekleyen ajanlar için alarm açılmaz. Ajan çevrimdışı kaldığında altındaki kaynakların son durumu korunur. Erişilemeyen envanter tek başına kaynak kesintisi sayılmaz. Aralarında en az bir dakika olan iki ölçüm birleştirilmez. systemd'nin etkin kabul ettiği `exited` durumundaki tek seferlik servisler çalışmasını tamamlamış sayılır.
 

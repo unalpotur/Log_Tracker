@@ -1,6 +1,6 @@
 # Logscope geliştirme planı
 
-**Hedef** — Operatör, bir Linux makinesini seçer, servis veya Docker konteyneri için takibi açar ve yeni kayıtları merkezi sunucuda arar. Hata geldiğinde hangi makinede, hangi kaynakta ve ne sıklıkta oluştuğunu görür.
+**Hedef** — Operatör, bir Linux makinesini seçer, servis, Docker konteyneri veya Kubernetes kaynağı için takibi açar ve yeni kayıtları merkezi sunucuda arar. Hata geldiğinde hangi makinede, hangi kaynakta ve ne sıklıkta oluştuğunu görür.
 
 İlk sürüm yalnızca Linux ajanlarını kapsar. Takip açıldığı andan sonraki tüm seviyeler merkeze yazılır. Alarm kuralları depolanan kayıtların kapsamını daraltmaz. Takibi bırakmak kaynak sürecine veya arşive dokunmaz. Genel amaçlı uzaktan komut yürütme kapsam dışıdır.
 
@@ -32,6 +32,7 @@
 | 17. Planlı bakım | Uygulandı, yeniden başlatma ve bir dakikalık otomatik bitiş yerel test alıcısıyla doğrulandı | Onaylı bir alıcıyla gerçek bakım takvimini deneme |
 | 18. Bildirim yönlendirme | Uygulandı, systemd ve Docker pilotunda yerel alıcıyla ve tarayıcıda doğrulandı | Gerçek kanal alıcıları ile müşteri gruplarının eşleşmesini yöneticiyle doğrulama |
 | 19. Kalıcı ajan kuyruğu | Uygulandı, iki yeniden başlatma ve konteyner kaldırma yerel pilotta doğrulandı | Gerçek ağda uzun kesinti, disk doluluğu ve hızlı rotasyon ölçümleri |
+| 20. Kubernetes takibi | Uygulandı, `192.168.1.104` pilotunda ölçekleme, Pod değişimi, kuyruk ve alarm döngüsü doğrulandı | Metrics API ve GPU adaptörü bulunan bir kümede gerçek ölçümler |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -85,9 +86,10 @@
 
 ## Faz 6 — Ölçek ve entegrasyonlar
 
-Öncelik pilot ölçümleriyle belirlenecek.
+Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log toplamadır.
 
 - Yerel kalıcı kuyruk ve journald imleçleri Faz 19 kapsamında uygulandı. Saha pilotunda rotasyon ve uzun kesinti sınırları ölçülecek.
+- Birden fazla Kubernetes kümesinde iş yükü, Pod ve konteyner takibi Faz 20 kapsamında uygulandı.
 - Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
 - Bildirim kanalları ve kaynak sessize alma Faz 7, planlı bakım Faz 17, kanal bazında yönlendirme Faz 18 kapsamında uygulandı.
 - İmzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15, denetim izi Faz 16 kapsamında uygulandı.
@@ -232,5 +234,27 @@
 - journald imleci geçersizse zaman aralığına dön. Docker kimliğini değiştirmeden önce bekleyen paketleri aktar. Ajan ayrıntısında son kuyruk durumunu ve kota uyarısını göster.
 
 **Kabul ölçütü** — Merkez kapalıyken kaydedilen paketler, ajan yeniden başlasa ve eski konteyner silinse bile bir kez işlenir. Kota dolunca mevcut kayıtlar korunur. Yetkilendirmesi reddedilen ajan eski listeyle okumaya devam etmez. Eski ajanlar merkez güncellemesinden sonra çalışır.
+
+## Faz 20 — Kubernetes takibi
+
+- **Envanter** — Panelde birden fazla Kubernetes kümesini ayrı göster. Küme altında düğümleri (Node) ve namespace'leri listele. Her namespace içinde Deployment, StatefulSet, DaemonSet, Pod ve konteynerleri keşfet. Yalnızca yetki verilen kaynakları salt okunur Kubernetes erişimiyle izle.
+- **Kalıcı takip** — Operatör bir iş yükünü, tek bir Pod'u veya belirli bir konteyneri seçebilsin. İş yükü takibinde küme, namespace ve sahiplik zincirindeki kaynak kimliklerini (UID) kullan. Pod yenilendiğinde veya replika sayısı değiştiğinde yeni Pod'ları otomatik izle. Tek Pod seçimini aynı adlı başka bir Pod'a taşıma.
+- **Loglar ve olaylar** — Seçili kaynakların loglarını merkezi arşive ve canlı akışa bağla. Her kayıtta küme, namespace, iş yükü, Pod ve konteyner bilgisini koru. Kubernetes olaylarını (Events) ilgili kaynağın zaman çizelgesinde göster. Bağlantı kesintilerinde Faz 19 kuyruğunu kullan.
+- **Ölçümler** — Düğüm ve iş yükü düzeyinde erişilebilen CPU, RAM ve GPU kullanımını göster. Ölçüm alınamıyorsa nedenini belirt. Eksik değeri sıfır olarak gösterme.
+- **Alarmlar** — `CrashLoopBackOff`, `OOMKilled`, `ImagePullBackOff`, uzun süren `Pending`, sık yeniden başlatma, `NodeNotReady` ve hazır replika sayısının hedefin altında kalmasını izle. Süre ve tekrar eşiklerini ayarlanabilir yap. Düzelme, bakım penceresi ve bildirim yönlendirme kurallarını uygula.
+- **Hata analizi** — Kullanıcı **Analiz et** seçtiğinde ilgili maskelenmiş logları, olayları ve kaynak durumunu mevcut yerel LLM analizine dahil et. Müşteri gruplarının erişim sınırlarını arşiv, canlı akış, alarm ve analizde koru.
+
+### Saha pilotu
+
+**Sonuç** — Bir Deployment iki replikadan üçe çıkarıldı ve bir Pod yenilendi. Dört farklı Pod kimliğinden toplam 8 deneme kaydı, kesinti sonrası kuyruk aktarımı dahil, birer kez arşivlendi. Merkeze 12 Kubernetes olayı geldi. Hazırlık kontrolü başarısız olduğunda açılış, düzelince kapanış yerel alıcıda doğrulandı. Test namespace’i silindi. İlgisiz namespace ve Secret erişimleri reddedildi. Kümede Metrics API yoktu. CPU, RAM, GPU, düğüm kesintisi ve OOMKilled senaryoları benzetimli API ile sınandı.
+
+[Kurulum ve kullanım](docs/KUBERNETES.md) · [Pilotu tekrarlama](docs/PILOT.md#faz-20--kubernetes)
+
+
+1. `192.168.1.104` üzerindeki Kubernetes kümesinde önce salt okunur erişimi, görülebilen namespace'leri ve kullanılabilen ölçümleri doğrula. Mevcut servisleri ve iş yüklerini değiştirme.
+2. Ayrı bir test namespace'inde `face-engine` örneğine benzer bir Deployment oluştur. Takibi aç, iki replikadan üçe çık ve bir Pod'u yenile. Her adımda benzersiz deneme kayıtlarını kaynak ve merkez tarafında karşılaştır.
+3. Test iş yükünde kontrollü hata ve iyileşme üret. Bildirimleri yerel test alıcısında doğrula. Düğüm kesintisi ve bellek tükenmesi gibi riskli durumları benzetilmiş olaylarla sına. Yalnızca pilot için oluşturulan kaynakları temizle.
+
+**Kabul ölçütü** — Pod değişimi ve ölçekleme sonrasında aynı takip ve alarm ayarları korunur. Deneme kayıtları merkezde birer kez görünür. Farklı kümelerde veya namespace'lerde aynı adı taşıyan kaynaklar birbirine karışmaz. Yetkisiz kaynakların verileri gösterilmez. Test alarmı açılır, iyileşince kapanır ve mevcut systemd ile Docker takipleri kesintisiz sürer.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

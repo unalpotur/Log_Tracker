@@ -1,3 +1,4 @@
+import { KubeOrigin } from './Kubernetes'
 import { memo, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight, Pause, Play, WrapText } from 'lucide-react'
 import { Clock, num, when, type Agent, type Log, type Source } from './api'
@@ -114,6 +115,7 @@ const LiveRow = memo(function LiveRow({
         <span title={row.source}>{row.source}</span>
       </span>
       <span className="log-text">
+        <KubeOrigin row={row} />
         {row.message || '—'}
         {row.truncated && '…'}
       </span>

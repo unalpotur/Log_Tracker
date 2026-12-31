@@ -241,7 +241,7 @@ func (q *diskQueue) reconcile(remote []model.Watch) error {
 		return err
 	}
 	for _, w := range remote {
-		if w.ID <= 0 || w.Since <= 0 || w.Since > w.From || w.Key == "" || (w.Kind != "docker" && w.Kind != "service") {
+		if w.ID <= 0 || w.Since <= 0 || w.Since > w.From || w.Key == "" || (w.Kind != "docker" && w.Kind != "service" && w.Kind != model.Kubernetes) {
 			return errors.New("merkez geçerli bir kuyruk takip bilgisi döndürmedi")
 		}
 		old, ok := prev[w.ID]
