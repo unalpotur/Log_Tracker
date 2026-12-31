@@ -22,6 +22,14 @@ export type Policy = {
   quietMinutes: number
   muted: boolean
 }
+export type Join = 'all' | 'any'
+export type Condition = { type: 'contains' | 'regex' | 'level'; value: string }
+export type RuleSet = {
+  mode: 'extend' | 'filter'
+  join: Join
+  groups: { join: Join; conditions: Condition[] }[]
+  exclude: Condition[]
+}
 export type Source = {
   id: number
   kind: 'service' | 'docker'
@@ -35,6 +43,7 @@ export type Source = {
   since: number
   cursor: number
   rule: string
+  rules: RuleSet | null
   healthEnabled: boolean
   policy: Policy
   alarms: number
@@ -62,7 +71,7 @@ export type Alarm = Row & {
   category: 'log' | keyof typeof healthKinds
   resolution: '' | 'recovered' | 'resolved' | 'monitoring_stopped'
 }
-export type Log = Row & { time: number }
+export type Log = Row & { time: number; exclusion: '' | 'excluded' | 'filtered' }
 export type Page<T> = { rows: T[]; more: boolean }
 export type Overview = {
   agents: Agent[]
@@ -74,6 +83,15 @@ export type Overview = {
   end: number
   demo: boolean
   installURL: string
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message)
+  }
 }
 
 export async function api<T>(
@@ -91,7 +109,7 @@ export async function api<T>(
   })
   if (res.status === 401 && path !== 'login') window.dispatchEvent(new Event('signedout'))
   const data = await res.json().catch(() => null)
-  if (!res.ok || !data) throw new Error(data?.error || 'Merkezi sunucuya ulaşılamadı.')
+  if (!res.ok || !data) throw new ApiError(data?.error || 'Merkezi sunucuya ulaşılamadı.', data?.field)
   return data
 }
 

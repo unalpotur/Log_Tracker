@@ -18,6 +18,15 @@ CREATE TABLE IF NOT EXISTS logs (
 );
 CREATE INDEX IF NOT EXISTS logs_time ON logs(time,level);
 CREATE INDEX IF NOT EXISTS logs_source ON logs(source_id,id);
+CREATE TABLE IF NOT EXISTS source_rules (
+ source_id INTEGER PRIMARY KEY REFERENCES sources(id), config TEXT NOT NULL
+);
+-- Only suppressed entries need extra storage. A retransmission must keep
+-- the original verdict, including when a rule changed between fragments.
+CREATE TABLE IF NOT EXISTS log_exclusions (
+ log_id INTEGER PRIMARY KEY REFERENCES logs(id) ON DELETE CASCADE,
+ reason TEXT NOT NULL CHECK(reason IN ('excluded','filtered'))
+);
 CREATE TABLE IF NOT EXISTS alarms (
  id INTEGER PRIMARY KEY, source_id INTEGER REFERENCES sources(id), agent_id INTEGER REFERENCES agents(id),
  category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','service_down','container_down')),

@@ -184,6 +184,13 @@ function LogDetail({ log, close }: { log: Log; close: () => void }) {
         {log.agent} · {log.source} <ArrowRight />
       </a>
       <pre>{log.message}</pre>
+      {log.exclusion && (
+        <p className="notice">
+          {log.exclusion === 'excluded'
+            ? 'Bu kayıt, alındığı sırada bir istisnayla eşleştiği için alarm dışında tutuldu.'
+            : 'Bu kayıt, alındığı sırada alarm koşullarını karşılamadı.'}
+        </p>
+      )}
       <CopyButton text={log.message} />
     </Modal>
   )

@@ -159,7 +159,7 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 | İzlemeye başlama | **Ajanlar → makine → Servisler / Docker → Takip et** |
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
 | Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
-| Kural ekleme | Kaynağın alarm kuralı simgesinden örneğin `connection refused` yazın. Bu metin yeni bilgi ve uyarı kayıtlarında da alarm açar. |
+| Kural ekleme | Kaynağın **Alarm kuralı** simgesinden **Genel** bölümünü açın. Örneğin `connection refused` yazın. Birden fazla koşul ve istisna için **Koşullar** bölümünü kullanın. |
 | Log alarmını kapatma | **Alarmlar → alarm → İlgili loglar** ile son olayın önceki ve sonraki beş dakikasını inceleyin. Sorun giderildiğinde **Çözüldü olarak işaretle** seçin. |
 | Kesintileri izleme | **Alarmlar → Alarm türü → Sistem sağlığı** ile kesintileri listeleyin. Ayrıntıda başlangıç, süre ve kapanış görünür. |
 | Güncellemeyi duraklatma | Üst çubuktaki duraklatma düğmesi ekranı dondurur. Sunucu ve ajan veri toplamaya devam eder. |
@@ -170,7 +170,7 @@ Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journ
 
 ### Akıllı alarm kuralı
 
-**Ajanlar → makine → kaynak satırındaki alarm kuralı** yolunu izleyin. **Takip et** açık olmalıdır. Kurallar yalnızca seçilen kaynağın yeni kayıtlarını etkiler.
+**Ajanlar → makine → kaynak satırındaki alarm kuralı** yolunu izleyin. Takipten önce de kural hazırlayabilirsiniz. Kurallar yalnızca seçilen kaynaktan takip sırasında gelen yeni kayıtlara uygulanır.
 
 | Ayar | Örnek değer | Etki |
 |---|---|---|
@@ -182,6 +182,27 @@ Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journ
 | Sessize al | Kapalı | Açıldığında kaynağın harici gönderimleri durur. Panel alarmı ve log kaydı sürer. |
 
 Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 dakika, hatırlatma ve otomatik kapanma 0 dakikadır. Eşik sayımında olay zamanı kullanılır. Tekrar gönderilen bir kayıt ikinci kez sayılmaz. Açık eşik alarmı kapandıktan sonra sayım yeniden başlar. Otomatik kapanma için ajanın güncel veriye yetişmiş olması gerekir. Ajanın bağlantısının kesilmesi bir iyileşme sayılmaz. Otomatik kapanma yalnızca hatanın tekrar görülmediğini bildirir.
+
+### Koşul grupları ve istisnalar
+
+Ödeme isteği 5xx yanıtı aldığında, uygulama mesajı bilgi seviyesinde yazsa bile alarm açmak için **Alarm kuralı → Koşullar** bölümüne gidin.
+
+1. **Grup ekle** ile bir grup açın. **Tümü (VE)** seçiliyken ilk koşulu **Metin içerir** yapın ve `checkout` yazın.
+2. **Koşul ekle** ile **Regex** seçin ve `status=5[0-9]{2}\b` girin. İki koşulun da aynı mesajda gerçekleşmesi gerekir.
+3. **Hariç tut → İstisna ekle** ile `healthcheck` metnini ekleyin.
+4. **Kuralı dene** bölümünde `INFO checkout status=503` ve `ERROR checkout status=503 healthcheck` satırlarını tek tek deneyin. İlk satır özel alarm açar, ikincisi yalnızca arşive girer. Deneme sırasında örnek saklanmaz, alarm açılmaz ve bildirim gönderilmez.
+5. **Kaydet** ile kuralı uygulayın. **Log arşivi** içinde bir kaydı açarak alarm dışında kalma nedenini görebilirsiniz.
+
+![Checkout isteklerindeki 5xx yanıtlarını izleyen ve healthcheck kayıtlarını hariç tutan kural](docs/rules.png)
+
+| Kural modu | Yeni kayıtlara etkisi |
+|---|---|
+| **Ek eşleşme** (varsayılan) | Hatalar mevcut eşiğe tabidir. Basit metin veya koşul gruplarıyla eşleşen bilgi ve uyarı kayıtları da alarm açar. |
+| **Yalnızca eşleşenler** | Sadece gruplardan geçen hatalar eşiğe sayılır. Eşleşen bilgi ve uyarı kayıtları hemen alarm açar. **Genel** bölümündeki basit metin saklanır ve bu modda kullanılmaz. |
+
+**Kritik kayıtlar her iki modda da hemen alarm açar.** Diğer seviyelerde tek bir istisna eşleşmesi alarmı ve eşik sayımını engeller. Kuralı sonradan değiştirmek arşivi, geçmiş alarm kararlarını veya sağlık takibini değiştirmez.
+
+**Tümü (VE)** ve **En az biri (VEYA)** seçeneklerini hem grup içinde hem gruplar arasında kullanabilirsiniz. Aynı kayıt birden çok koşulu sağlasa da bir kez sayılır. Bir kaynakta en fazla 6 grup, grup başına 6 koşul ve ayrıca 8 istisna tanımlanabilir. **Metin içerir** büyük ve küçük harf ayrımı yapmaz. Regex bu ayrımı yapar. Örneğin `(?i)timeout` hem `timeout` hem de `TIMEOUT` ile eşleşir.
 
 ### Sistem sağlığı
 

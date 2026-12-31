@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -112,17 +113,25 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Tracked       *bool   `json:"tracked"`
-		Rule          *string `json:"rule"`
-		Policy        *policy `json:"policy"`
-		HealthEnabled *bool   `json:"healthEnabled"`
+		Tracked       *bool    `json:"tracked"`
+		Rule          *string  `json:"rule"`
+		Rules         *ruleSet `json:"rules"`
+		Policy        *policy  `json:"policy"`
+		HealthEnabled *bool    `json:"healthEnabled"`
 	}
 	if !parse(w, r, &req) {
 		return
 	}
-	if (req.Tracked == nil) == (req.Rule == nil && req.Policy == nil && req.HealthEnabled == nil) {
-		fail(w, 400, "Tek bir ayar gönderin.")
+	hasSettings := req.Rule != nil || req.Rules != nil || req.Policy != nil || req.HealthEnabled != nil
+	if (req.Tracked != nil) == hasSettings {
+		fail(w, 400, "Takip durumu ve alarm ayarlarını ayrı gönderin.")
 		return
+	}
+	if req.Rules != nil {
+		if problem := req.Rules.prepare(""); problem != nil {
+			problem.send(w)
+			return
+		}
 	}
 	id := number(r.PathValue("id"))
 	tx, err := s.db.BeginTx(r.Context(), nil)
@@ -142,8 +151,8 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		if req.Rule != nil {
 			rule = strings.TrimSpace(*req.Rule)
 		}
-		if len(rule) > 200 {
-			fail(w, 400, "Kural en fazla 200 bayt olabilir.")
+		if problem := validateSimple(rule); problem != nil {
+			problem.send(w)
 			return
 		}
 		if failed(w, tx.QueryRow("UPDATE sources SET rule=? WHERE id=? RETURNING id", rule, id).Scan(&id)) {
@@ -151,6 +160,9 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Policy != nil {
 			err = savePolicy(tx, id, *req.Policy)
+		}
+		if err == nil && req.Rules != nil {
+			err = saveRules(tx, id, *req.Rules)
 		}
 		if err == nil && req.HealthEnabled != nil {
 			_, err = tx.Exec(`INSERT INTO source_health(source_id,enabled) VALUES(?,?)
@@ -175,8 +187,9 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
  COALESCE(p.threshold,1),COALESCE(p.window_min,5),COALESCE(p.repeat_min,0),COALESCE(p.quiet_min,0),COALESCE(p.muted,0),
-        (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL), COALESCE(h.enabled,1)
+        (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL), COALESCE(h.enabled,1),COALESCE(r.config,'null')
         FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id LEFT JOIN source_health h ON h.source_id=s.id
+        LEFT JOIN source_rules r ON r.source_id=s.id
         WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, number(r.PathValue("id")))
 	if failed(w, err) {
 		return
@@ -185,13 +198,13 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	result := []object{}
 	for rows.Next() {
 		var id, since, cursor, alarms int64
-		var kind, key, name, detail, state, issue, rule string
+		var kind, key, name, detail, state, issue, rule, rules string
 		var present, tracked, healthEnabled bool
 		var p policy
-		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled)) {
+		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled, &rules)) {
 			return
 		}
-		result = append(result, object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "policy": p, "alarms": alarms, "healthEnabled": healthEnabled})
+		result = append(result, object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "rules": json.RawMessage(rules), "policy": p, "alarms": alarms, "healthEnabled": healthEnabled})
 	}
 	if !failed(w, rows.Err()) {
 		respond(w, result)

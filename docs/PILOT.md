@@ -14,7 +14,7 @@ Kaynak dizininde `./scripts/build.sh` sonrasında aşağıdaki kontrolleri çal�
 
 Docker pilotu varsayılan olarak zaten yerelde bulunan `postgres:16-alpine` görüntüsünün `/bin/sh` kabuğunu kullanır. Ağ erişimi yoktur ve PostgreSQL başlatılmaz. Farklı bir yerel görüntü için `LOGSCOPE_TEST_IMAGE` tanımlayın. Test, `/bin/sh`, `sleep` ve `echo` gerektirir. Docker görüntüsü çekmez. Geçici isimler `logscope-test-` ile başlar. Bitince yalnızca oluşturduğu iki kaynağı kapatır.
 
-**Yerel sonuç** — Linux amd64 üzerindeki gerçek Docker ve kullanıcıya ait journald denemesinde altı test kaydı alındı. İki kaynakta iki tekrarlı birer alarm oluştu. Her iki kaynak da ikinci eşitlemede tekrar sayılmadı. HTTPS denemesi ayrı süreçler ile aynı makinede çalıştı. ARM64 paketi çapraz derlendi. Bu kontroller saha pilotunun tümünü kapsamaz.
+**Yerel sonuç** — Linux amd64 üzerindeki Docker ve kullanıcıya ait journald denemesinde altı temel test kaydı alındı. İki kaynakta iki tekrarlı birer alarm oluştu. Dört ek kayıttan ikisi özel alarm açtı, diğer ikisi istisna olarak arşivlendi. İkinci eşitleme sayıları değiştirmedi. HTTPS denemesi ayrı süreçler ile aynı makinede çalıştı. ARM64 paketi çapraz derlendi. Bu kontroller saha pilotunun tümünü kapsamaz.
 
 ## Sanal makinede SSH kurulumu
 
@@ -57,6 +57,13 @@ Yalnızca ayrılmış test makineleri kullanın. Kritik servislerin durumunu de�
 3. Yukarıdaki `TestLocalPilot` geçici kullanıcı servisini ve konteynerini durdurur. İki sağlık alarmı oluşmalı. Aynı birim ve konteyner yeniden çalışmaya başlayınca iki sağlık alarmı otomatik kapanmalı, önceki log alarmları açık kalmalı.
 4. Test kaynağının sağlık denetimini kapatıp log göndermeyi sürdürün. Yeni log görünmeli. Açık kesinti varsa **İzleme durduruldu** olarak kapanmalı ve iyileşme bildirimi gönderilmemeli.
 5. `go test -race ./internal/api ./internal/notify` ile bekleyen eski bildirimlerin korunmasını, geçersiz envanteri, mükerrerliği ve kanal içeriklerini denetleyin. `npm --prefix web test -- health.spec.ts` ile sağlık filtrelerini, ayarları ve açık ayrıntı penceresindeki iyileşmeyi doğrulayın.
+
+## Faz 9 kabul kontrolleri
+
+1. `go test -count=1 -run '^TestRule' ./internal/api` ile koşul gruplarını, istisna önceliğini, eşik sayımını, parçalı paketleri, önceki sürümden geçişi ve hatalı pakette geri almayı sınayın.
+2. `npm --prefix web test -- rules.spec.ts` ile geçersiz regex sonrasında odağın ilgili alana döndüğünü, örneklerin yazılmadığını ve kaydedilen kuralın yalnızca seçilen kaynağa uygulandığını kontrol edin.
+3. `TestLocalPilot` sırasında her iki kaynak için `INFO checkout status=502` birer özel alarm açmalı. `ERROR checkout status=502 healthcheck` arşive girmeli ve hiçbir alarm açmamalı. Kaynaklar durunca ayrı sağlık alarmları oluşmalı.
+4. Test kaynağında **Yalnızca eşleşenler** modunu seçin. **Kuralı dene** ile grup dışı bir hatayı ve istisna metni içeren bir `FATAL` satırını kontrol edin. İlki yalnızca arşivlenmeli, ikincisi kritik alarm olarak değerlendirilmelidir.
 
 ## Hacim ve yayın kararı
 

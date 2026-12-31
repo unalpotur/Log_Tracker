@@ -51,7 +51,7 @@ func classify(level, message string) string {
 }
 
 // store records every level. A repeated transmission must not increment alarms.
-func store(tx *sql.Tx, sourceID int64, rule string, p policy, e model.Event) error {
+func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, e model.Event) error {
 	level := classify(e.Level, e.Message)
 	inserted, err := tx.Exec("INSERT INTO logs(source_id,uid,time,level,message) VALUES(?,?,?,?,?) ON CONFLICT(source_id,uid) DO NOTHING", sourceID, e.UID, e.At, level, e.Message)
 	if err != nil {
@@ -61,14 +61,16 @@ func store(tx *sql.Tx, sourceID int64, rule string, p policy, e model.Event) err
 	if err != nil || count == 0 {
 		return err
 	}
-	severity := level
-	if severity != "error" && severity != "critical" {
-		if rule == "" || !strings.Contains(strings.ToLower(e.Message), strings.ToLower(rule)) {
-			return nil
+	severity := rules.decide(level, e.Message, p.Threshold)
+	switch severity {
+	case "excluded", "filtered":
+		logID, err := inserted.LastInsertId()
+		if err != nil {
+			return err
 		}
-		severity = "custom"
-	}
-	if severity == "error" && p.Threshold > 1 {
+		_, err = tx.Exec("INSERT INTO log_exclusions(log_id,reason) VALUES(?,?)", logID, severity)
+		return err
+	case "none", "threshold":
 		return nil
 	}
 	fp := digest(severity + "\n" + strings.TrimSpace(e.Message))
@@ -107,12 +109,19 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	if failed(w, err) {
 		return
 	}
+	var rules ruleSet
+	if len(b.Events) > 0 {
+		rules, err = loadRules(tx, b.SourceID, rule)
+		if failed(w, err) {
+			return
+		}
+	}
 	for _, event := range b.Events {
 		if event.UID == "" || len(event.UID) > 1024 || event.At < b.From || event.At >= b.To || len(event.Level) > 32 {
 			fail(w, 400, "Geçersiz log kaydı.")
 			return
 		}
-		if failed(w, store(tx, b.SourceID, rule, p, event)) {
+		if failed(w, store(tx, b.SourceID, rules, p, event)) {
 			return
 		}
 	}

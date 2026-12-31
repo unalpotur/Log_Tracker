@@ -149,6 +149,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"POST /api/v1/agents/{id}/rotate":        s.rotate,
 		"GET /api/v1/agents/{id}/sources":        s.sources,
 		"PATCH /api/v1/sources/{id}":             s.changeWatch,
+		"POST /api/v1/rules/preview":             s.previewRule,
 		"GET /api/v1/logs":                       s.logs,
 		"GET /api/v1/alarms":                     s.alarms,
 		"POST /api/v1/alarms/{id}/resolve":       s.resolve,

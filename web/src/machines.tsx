@@ -10,7 +10,6 @@ import {
   Plus,
   CircleAlert,
   Radio,
-  Activity,
   HeartPulse,
 } from 'lucide-react'
 import {
@@ -25,11 +24,11 @@ import {
   type Overview,
   type Agent,
   type Source,
-  type Policy,
   type Alarm,
 } from './api'
-import { ErrorNote, SearchBox, Status, Modal, Filter, FaultIcon } from './ui'
+import { ErrorNote, SearchBox, Status, Filter, FaultIcon } from './ui'
 import { AlarmDetail } from './history'
+import { RuleEditor } from './RuleEditor'
 
 type AgentProps = { data: Overview; add: () => void }
 type Period = { hours: string; setHours: (s: string) => void }
@@ -350,7 +349,6 @@ export function Sources({ agent }: { agent: Agent }) {
   const { data: sources, error } = useQuery<Source[]>('agents/' + agent.id + '/sources')
   const [type, select] = useState('')
   const [term, set] = useState('')
-  const [rule, setRule] = useState('')
   const [edit, show] = useState<Source>()
   const [busy, wait] = useState<number>()
   const [failure, report] = useState('')
@@ -359,16 +357,12 @@ export function Sources({ agent }: { agent: Agent }) {
   const filtered = sources?.filter(
     (s) => group(s, type) && (s.name + ' ' + s.detail).toLowerCase().includes(term.toLowerCase()),
   )
-  async function save(
-    id: number,
-    change: { rule: string; policy: Policy; healthEnabled: boolean } | { tracked: boolean },
-  ) {
+  async function save(id: number, tracked: boolean) {
     wait(id)
     report('')
     try {
-      await api('sources/' + id, 'PATCH', change)
+      await api('sources/' + id, 'PATCH', { tracked })
       reload()
-      show(undefined)
     } catch (e) {
       report(message(e))
     } finally {
@@ -476,6 +470,7 @@ export function Sources({ agent }: { agent: Agent }) {
                     className={
                       'icon ' +
                       (s.rule ||
+                      s.rules ||
                       s.policy.threshold > 1 ||
                       s.policy.quietMinutes ||
                       s.policy.repeatMinutes ||
@@ -486,6 +481,7 @@ export function Sources({ agent }: { agent: Agent }) {
                     }
                     aria-label={s.name + ' alarm kuralı'}
                     title={
+                      (s.rules && 'Gelişmiş alarm kuralı') ||
                       s.rule ||
                       (s.policy.threshold > 1
                         ? s.policy.windowMinutes + ' dk içinde ' + s.policy.threshold + ' hata'
@@ -493,7 +489,6 @@ export function Sources({ agent }: { agent: Agent }) {
                     }
                     onClick={() => {
                       report('')
-                      setRule(s.rule)
                       show(s)
                     }}
                   >
@@ -502,7 +497,7 @@ export function Sources({ agent }: { agent: Agent }) {
                   <button
                     className={'secondary follow ' + (s.tracked ? 'tracked' : '')}
                     disabled={busy === s.id || (!s.present && !s.tracked)}
-                    onClick={() => save(s.id, { tracked: !s.tracked })}
+                    onClick={() => save(s.id, !s.tracked)}
                   >
                     {s.tracked ? <Check /> : <Plus />}
                     {s.tracked ? 'Takibi bırak' : 'Takip et'}
@@ -527,126 +522,7 @@ export function Sources({ agent }: { agent: Agent }) {
           </p>
         )}
       </section>
-      {edit && (
-        <Modal title="Alarm kuralı" close={() => show(undefined)}>
-          <h3 className="with-icon">
-            <Activity />
-            {edit.name}
-          </h3>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              const values = new FormData(e.currentTarget)
-              void save(edit.id, {
-                rule,
-                healthEnabled: values.has('healthEnabled'),
-                policy: {
-                  threshold: Number(values.get('threshold')),
-                  windowMinutes: Number(values.get('window')),
-                  repeatMinutes: Number(values.get('repeat')),
-                  quietMinutes: Number(values.get('quiet')),
-                  muted: values.has('muted'),
-                },
-              })
-            }}
-          >
-            <div className="notify-pair">
-              <label className="field">
-                Hata eşiği
-                <input
-                  name="threshold"
-                  type="number"
-                  min={1}
-                  max={1000}
-                  defaultValue={edit.policy.threshold}
-                  required
-                />
-              </label>
-              <label className="field">
-                Süre (dk)
-                <input
-                  name="window"
-                  type="number"
-                  min={1}
-                  max={1440}
-                  defaultValue={edit.policy.windowMinutes}
-                  required
-                />
-              </label>
-            </div>
-            <p className="notify-hint">
-              Eşik 1 ise her farklı hata hemen alarm açar. Daha yüksek bir eşik, süre içinde aynı
-              kaynaktan gelen hataları birlikte sayar. Kritik kayıtlar her zaman anında alarm açar.
-            </p>
-            <label className="field">
-              Mesajda geçen ifade
-              <input
-                value={rule}
-                maxLength={100}
-                placeholder="Ör. connection refused"
-                onChange={(e) => setRule(e.target.value)}
-              />
-            </label>
-            <p className="notify-hint">
-              İsteğe bağlı ifade diğer seviyelerde de hemen alarm açar. Kaldırmak için boş bırakın.
-            </p>
-            <div className="notify-pair">
-              <label className="field">
-                Hatırlatma (dk)
-                <input
-                  name="repeat"
-                  type="number"
-                  min={0}
-                  max={1440}
-                  defaultValue={edit.policy.repeatMinutes}
-                  required
-                />
-              </label>
-              <label className="field">
-                Otomatik kapanma (dk)
-                <input
-                  name="quiet"
-                  type="number"
-                  min={0}
-                  max={1440}
-                  defaultValue={edit.policy.quietMinutes}
-                  required
-                />
-              </label>
-            </div>
-            <p className="notify-hint">
-              Süre dolduktan sonraki ilk tekrar hatırlatma gönderir. Belirlenen süre boyunca hata
-              tekrarlanmazsa alarm kapanır. 0 ilgili özelliği kapatır.
-            </p>
-            <label className="notify-check">
-              <input
-                type="checkbox"
-                role="switch"
-                name="healthEnabled"
-                defaultChecked={edit.healthEnabled}
-              />
-              {edit.kind === 'docker' ? 'Konteyner durduğunda alarm aç' : 'Servis durduğunda alarm aç'}
-            </label>
-            <p className="notify-hint">
-              Takip sırasında iki ardışık kontrolde kesinti görülürse alarm açılır. Kaynak yeniden
-              çalıştığında alarm kapanır.
-            </p>
-            <label className="notify-check">
-              <input type="checkbox" name="muted" defaultChecked={edit.policy.muted} />
-              Bu kaynağın dış bildirimlerini sessize al
-            </label>
-            <ErrorNote text={failure} />
-            <div className="spread wrap">
-              <a className="link" href="#notifications">
-                Bildirim kanalları
-              </a>
-              <button className="primary" disabled={busy !== undefined}>
-                Kaydet
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+      {edit && <RuleEditor source={edit} close={() => show(undefined)} />}
     </>
   )
 }

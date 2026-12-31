@@ -98,8 +98,10 @@ func windowAlarm(tx *sql.Tx, src, from, to, since int64, p policy) error {
 	// incoming error crosses the threshold. Do not retain the full log history.
 	rows, err := tx.Query(`SELECT time FROM (
  SELECT time,id FROM logs WHERE source_id=? AND level='error' AND id>? AND time>=? AND time<?
+ AND NOT EXISTS (SELECT 1 FROM log_exclusions WHERE log_id=logs.id)
  ORDER BY time DESC,id DESC LIMIT ?) UNION ALL
- SELECT time FROM logs WHERE source_id=? AND level='error' AND id>? AND time>=? AND time<? ORDER BY time`,
+ SELECT time FROM logs WHERE source_id=? AND level='error' AND id>? AND time>=? AND time<?
+ AND NOT EXISTS (SELECT 1 FROM log_exclusions WHERE log_id=logs.id) ORDER BY time`,
 		src, p.after, max(since, from-window), from, p.Threshold-1, src, p.after, from, to)
 	if err != nil {
 		return err

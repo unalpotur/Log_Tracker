@@ -33,7 +33,13 @@ func TestLocalPilot(t *testing.T) {
 	if image == "" {
 		image = "postgres:16-alpine"
 	}
-	script := `sleep 7; echo 'INFO logscope-probe'; echo 'ERROR logscope-probe' >&2; echo 'ERROR logscope-probe' >&2; sleep 45`
+	script := `sleep 7
+echo 'INFO logscope-probe'
+echo 'ERROR logscope-probe' >&2
+echo 'ERROR logscope-probe' >&2
+echo 'INFO checkout status=502'
+echo 'ERROR checkout status=502 healthcheck' >&2
+sleep 45`
 	f := start(t, filepath.Join(t.TempDir(), "pilot.db"))
 	f.login()
 	key := f.register(name)
@@ -55,10 +61,18 @@ func TestLocalPilot(t *testing.T) {
 		Kind, Name, Issue string
 	}
 	f.call("GET", "agents/1/sources", nil, "", 200, &sources)
+	rules := ruleSet{
+		Groups: []ruleGroup{{Join: "all", Conditions: []ruleCondition{
+			{Type: "contains", Value: "checkout"}, {Type: "regex", Value: `status=5[0-9]{2}\b`},
+		}}},
+		Exclude: []ruleCondition{{Type: "contains", Value: "healthcheck"}},
+	}
 	enabled := 0
 	for _, s := range sources {
 		if s.Name == name || s.Name == name+".service" {
-			f.call("PATCH", fmt.Sprintf("sources/%d", s.ID), object{"tracked": true}, "", 200, nil)
+			path := fmt.Sprintf("sources/%d", s.ID)
+			f.call("PATCH", path, object{"rules": rules}, "", 200, nil)
+			f.call("PATCH", path, object{"tracked": true}, "", 200, nil)
 			enabled++
 		}
 	}
@@ -92,6 +106,13 @@ func TestLocalPilot(t *testing.T) {
 		t.Fatalf("unexpected sample: %#v %#v", logs, alarms)
 	}
 	t.Log("journal + Docker: 6 new entries, 2 open alarms, 2 occurrences each")
+	if f.n(`SELECT count(DISTINCT source_id) FROM alarms WHERE severity='custom' AND message='INFO checkout status=502' AND occurrences=1`) != 2 ||
+		f.n(`SELECT count(DISTINCT source_id) FROM logs JOIN log_exclusions e ON e.log_id=logs.id
+ WHERE level='error' AND message='ERROR checkout status=502 healthcheck' AND e.reason='excluded'`) != 2 ||
+		f.n("SELECT count(*) FROM alarms WHERE message LIKE '%healthcheck%'") != 0 {
+		t.Fatal("expected one custom checkout alarm and one archived exception per source")
+	}
+	t.Log("journal + Docker: 2 custom checkout alarms, 2 healthcheck errors archived without alarms")
 
 	// Only our disposable resources are stopped. Reuse the same Docker ID
 	// and systemd unit name so that the original watches can recover.

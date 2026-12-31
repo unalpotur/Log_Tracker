@@ -275,8 +275,9 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           <h3>Alarmı inceleyin</h3>
           <p>
             Kaynağın alarm kuralından hata eşiğini, tekrar ve otomatik kapanma sürelerini ayarlayın.
-            Kritik kayıtlar hemen alarm açar. Bildirimler ekranında bir kanal bağlayıp deneme
-            gönderebilirsiniz.
+            Koşullar bölümünde metin, regex ve seviyeyi birleştirin. Hariç tutulan kayıtlar arşivde
+            kalır. Kritik kayıtlar hemen alarm açar. Kuralı dene bölümünde örnek bir mesajla sonucu
+            kontrol edin. Bildirimler ekranında bir kanal bağlayıp deneme gönderebilirsiniz.
           </p>
           <h3>Sistem sağlığını izleyin</h3>
           <p>

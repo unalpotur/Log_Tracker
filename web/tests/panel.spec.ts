@@ -31,7 +31,7 @@ test('Kaynak seçimi, kural, klavye ve arama', async ({ page }) => {
   await expect(row.getByText('Takibi bırak')).toBeVisible()
   await row.getByRole('button', { name: 'cache alarm kuralı' }).click()
   await page.getByLabel('Mesajda geçen ifade').fill('sample timeout')
-  await page.getByText('Kaydet').click()
+  await page.getByRole('button', { name: 'Kaydet', exact: true }).click()
   await expect(row.getByTitle('sample timeout')).toBeVisible()
   await row.getByText('Takibi bırak').click()
   await expect(row.getByText('Takip et')).toBeVisible()

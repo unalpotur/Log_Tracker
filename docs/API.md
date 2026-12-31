@@ -31,9 +31,10 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `GET /overview?hours=24` | Ajanlar, açık alarm sayısı, en son güncellenen dört açık alarm ve 96 zaman dilimi. `hours` için 1, 6, 24 veya 168. Genel ve ajan bazlı `healthOpen` sayıları açık alarmlara dahildir. |
 | `POST /agents` | `{"name":"api-prod-01"}` ile bekleyen ajan oluşturur. Dönen `id` ve `token` alanlarından anahtar sadece bu yanıtta görülür. |
 | `POST /agents/{id}/rotate` | Yeni anahtar üretir ve eskisini geçersiz kılar. |
-| `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu ve ek kural. `present=false` son envanterde bulunmayan kaynaktır. |
-| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `{"rule":"timeout"}` ek kuralı ayarlar, boş metin kaldırır. Takip isteği tek başına gönderilir. `rule`, `policy` ve `healthEnabled` ayrı veya birlikte kaydedilebilir. |
-| `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before` filtreleri. Seviyeler `info`, `warning`, `error`, `critical`. |
+| `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu, `rule`, `rules` ve `policy`. Gelişmiş kural yoksa `rules` alanı `null` döner. `present=false` son envanterde bulunmayan kaynaktır. |
+| `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. Takip isteği tek başına gönderilir. `rule`, `rules`, `policy` ve `healthEnabled` ayrı veya birlikte kaydedilebilir. |
+| `POST /rules/preview` | Bir kural taslağıyla tek örneği değerlendirir. Yönetici oturumu gerekir. Kaynak ayarı, log, alarm veya bildirim oluşturmaz. |
+| `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before` filtreleri. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
 | `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
 | `POST /alarms/{id}/resolve` | Açık log alarmını çözüldü olarak işaretler. Açık sağlık alarmının elle kapatılması `409` döndürür. |
 
@@ -59,6 +60,57 @@ Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır dön
 ```
 
 `policy` nesnesini tam gönderin. `threshold` 1–1000, `windowMinutes` 1–1440 ve diğer süreler 0–1440 arasında tam sayıdır. `repeatMinutes` ve `quietMinutes` için sıfır özelliği kapatır. `muted` yalnızca dış gönderimi durdurur. Eşik 1 ise önceki tekil hata davranışı geçerlidir. Daha yüksek eşikler aynı kaynağın `error` kayıtlarını olay zamanına göre birlikte sayar. Parçalı veride değerlendirme son paketle yapılır. `critical` kayıtlar eşiği beklemez. `rule` seviye dışı ek metin eşleşmesidir.
+
+### Kaynak kuralları
+
+`PATCH /sources/{id}` isteğinde `{"rule":"timeout"}` basit metni ayarlar, `{"rule":""}` temizler. Baş ve sondaki boşluklar çıkarıldıktan sonra sınır 200 bayttır. Gelişmiş kuralı değiştirirken `rules` nesnesinin tamamını gönderin. `{"rules":{}}` yalnızca grupları ve istisnaları temizler. Gönderilmeyen ayarlar korunur.
+
+Aşağıdaki örnek, `checkout` ile bir 5xx yanıtının aynı kayıtta bulunmasını veya kaydın uyarı seviyesinde olmasını arar. `healthcheck` geçen mesajlar istisnadır.
+
+```json
+{
+  "rules": {
+    "mode": "extend",
+    "join": "any",
+    "groups": [
+      {
+        "join": "all",
+        "conditions": [
+          {"type": "contains", "value": "checkout"},
+          {"type": "regex", "value": "status=5[0-9]{2}\\b"}
+        ]
+      },
+      {
+        "conditions": [{"type": "level", "value": "warning"}]
+      }
+    ],
+    "exclude": [{"type": "contains", "value": "healthcheck"}]
+  }
+}
+```
+
+- `join` için `all` tümünün, `any` en az birinin eşleşmesini gerektirir. Varsayılan grup içinde `all`, gruplar arasında `any` değeridir. Bir mesaj birden fazla gruba uysa da tek kez işlenir.
+- En fazla 6 grup, grup başına 1–6 koşul ve en fazla 8 istisna kabul edilir. Her değer en fazla 256 bayttır ve yalnız boşluk olamaz. `contains` harf büyüklüğünü yok sayar. `regex` Go düzenli ifade sözdizimini kullanır ve varsayılan olarak harf büyüklüğüne duyarlıdır. `level` sınıflandırma sonrası `info`, `warning`, `error` veya `critical` değerini karşılaştırır. İstisnalarda yalnızca `contains` ve `regex` kullanılabilir.
+- `critical` her zaman önceliklidir. Diğer seviyelerde herhangi bir istisna eşleşirse kayıt arşivlenir, alarm açılmaz ve eşik artmaz. Sağlık denetimleri bu kurallardan bağımsızdır.
+- Varsayılan `extend` modunda hatalar eşiğe tabidir. Bilgi ve uyarılar, `rule` veya grup sonucu eşleşirse `custom` alarmı açar. `filter` en az bir grup ister ve basit metni kullanmaz. Grup sonucunu geçemeyen kayıtları alarm ve eşik dışında tutar. Geçen hatalar eşiğe sayılır, geçen bilgi ve uyarılar `custom` alarmı açar.
+- İstisnalar veya hataları süzen grup kuralları değiştiğinde eşik sayımı yeni kayıtlardan başlar. Açık alarmlar ve eski loglar korunur. `GET /logs` içindeki `exclusion` değeri istisna eşleşmesinde `excluded`, filtre dışı kayıtta `filtered`, diğerlerinde boş metindir. Tekrar gönderilen kaydın ilk kararı korunur.
+
+### Kaydetmeden deneme
+
+`POST /rules/preview` isteğine bir `message` (en fazla 16 KiB) ve isteğe bağlı `level`, `rule`, `rules`, `policy` gönderin. Seviye boşsa ajan paketlerindeki otomatik sınıflandırma çalışır. Kaydedilmiş kaynak ayarları okunmaz. Eşik verilmezse 1 kabul edilir.
+
+```json
+{
+  "message": "INFO checkout status=503",
+  "rules": {
+    "groups": [{"conditions": [{"type": "regex", "value": "status=5[0-9]{2}\\b"}]}]
+  }
+}
+```
+
+Yanıt `{"level":"info","decision":"custom"}` olur. `decision` değeri `critical`, `error` veya `custom` ise anlık alarm kuralı uygulanır. `threshold` kaydın eşiğe sayılacağını bildirir. Deneme geçmiş kayıtları saymaz. `excluded`, `filtered` ve `none` için alarm açılmaz.
+
+Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı, `field` ise örneğin `group-0-1` ile ilk grubun ikinci koşulunu belirtir. Geçersiz istek mevcut ayarları değiştirmez.
 
 ## Sağlık alarmları
 

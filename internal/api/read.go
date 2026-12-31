@@ -105,8 +105,9 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		where += " AND x.level=?"
 		args = append(args, level)
 	}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT x.id,x.time,x.level,x.message,s.id,s.name,s.kind,a.id,a.name
-    FROM logs x JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id WHERE 1=1 `+where+" ORDER BY x.id DESC LIMIT 101", args...)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT x.id,x.time,x.level,x.message,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,'')
+    FROM logs x JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id
+    LEFT JOIN log_exclusions e ON e.log_id=x.id WHERE 1=1 `+where+" ORDER BY x.id DESC LIMIT 101", args...)
 	if failed(w, err) {
 		return
 	}
@@ -114,11 +115,11 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	results := []object{}
 	for rows.Next() {
 		var id, t, src, aid int64
-		var level, msg, sourceName, kind, agent string
-		if failed(w, rows.Scan(&id, &t, &level, &msg, &src, &sourceName, &kind, &aid, &agent)) {
+		var level, msg, sourceName, kind, agent, exclusion string
+		if failed(w, rows.Scan(&id, &t, &level, &msg, &src, &sourceName, &kind, &aid, &agent, &exclusion)) {
 			return
 		}
-		results = append(results, object{"id": id, "time": t, "level": level, "message": msg, "sourceId": src, "source": sourceName, "kind": kind, "agentId": aid, "agent": agent})
+		results = append(results, object{"id": id, "time": t, "level": level, "message": msg, "sourceId": src, "source": sourceName, "kind": kind, "agentId": aid, "agent": agent, "exclusion": exclusion})
 	}
 	if !failed(w, rows.Err()) {
 		page(w, results)

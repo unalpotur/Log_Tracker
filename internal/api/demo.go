@@ -90,7 +90,7 @@ func (s *Server) seed() error {
 	}
 	sort.Slice(logs, func(i, j int) bool { return logs[i].e.At < logs[j].e.At })
 	for _, l := range logs {
-		if err = store(tx, l.src, "", policy{}, l.e); err != nil {
+		if err = store(tx, l.src, ruleSet{}, policy{}, l.e); err != nil {
 			return err
 		}
 	}
@@ -142,7 +142,11 @@ func (s *Server) DemoTick(t time.Time) error {
 		if err != nil {
 			return err
 		}
-		if err = store(tx, id, rules[id], p, model.Event{At: t.UnixMilli() - 1, UID: fmt.Sprint(t.UnixMilli()), Message: "INFO Health check completed in 12 ms"}); err != nil {
+		matcher, err := loadRules(tx, id, rules[id])
+		if err != nil {
+			return err
+		}
+		if err = store(tx, id, matcher, p, model.Event{At: t.UnixMilli() - 1, UID: fmt.Sprint(t.UnixMilli()), Message: "INFO Health check completed in 12 ms"}); err != nil {
 			return err
 		}
 	}

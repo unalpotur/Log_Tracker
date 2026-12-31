@@ -86,7 +86,7 @@ test('Servis ve Docker kesintisi, açık pencerede iyileşme ve kaynağa özel a
   const toggle = page.getByRole('switch', { name: 'Servis durduğunda alarm aç' })
   await expect(toggle).toBeChecked()
   await toggle.uncheck()
-  await dialog.getByText('Kaydet').click()
+  await dialog.getByRole('button', { name: 'Kaydet', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await sync('dead', 'running')
   await sync('dead', 'running')

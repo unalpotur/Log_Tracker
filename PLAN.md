@@ -17,7 +17,7 @@
 | 6. Genişletme | Planlandı | Pilot ölçümlerine göre önceliklendirme |
 | 7. Akıllı alarm ve bildirim | Uygulandı | Kurumun seçtiği gerçek alıcılarla teslim kontrolü |
 | 8. Ajan ve servis sağlığı | Uygulandı | Gerçek ağda kesinti ve iyileşme bildirimleri |
-| 9. Gelişmiş kurallar | Başlatılmadı | Düzenli ifadeler ve koşul grupları |
+| 9. Gelişmiş kurallar | Uygulandı | Gerçek log örnekleriyle istisnaları ve yanlış alarm oranını değerlendirme |
 | 10. Canlı log ekranı | Başlatılmadı | Anlık akış ve duraklatma |
 | 11. Sistem ölçümleri | Başlatılmadı | CPU, RAM, disk ve GPU |
 | 12. Veri koruma | Başlatılmadı | Saklama, temizleme ve maskeleme |
@@ -104,5 +104,13 @@
 - Kesinti ve iyileşme bildirimleri Faz 7 kuyruğunu kullanır. Bir ajan kesintisi o makinedeki tüm servislerin durduğu anlamına gelmez. Sağlık olayları arşive yapay log eklemez.
 
 **Kabul ölçütü** — İlk bağlantıyı bekleyen ajan, anlık duraklama ve eksik tarama yanlış alarm üretmez. Süregelen kesinti yeniden başlatma sonrasında ikinci bir alarm açmaz. Takipten çıkmak iyileşme bildirimi göndermez. Gerçek systemd ve Docker denemesinde iki kaynak için ayrı açılış ve iyileşme kaydedilir. Eski loglar, takipler, alarm kimlikleri ve gönderim sırası korunur.
+
+## Faz 9 — Gelişmiş kurallar
+
+- Her servis ve konteyner için metin, düzenli ifade ve seviye koşulları. Koşulları ve grupları ayrı ayrı **VE** veya **VEYA** ile birleştirme.
+- Varsayılan hata takibine ek eşleşme tanımlama veya değerlendirmeyi eşleşen kayıtlarla sınırlama. Metin veya regex ile istisna tanımlama. Kritik kayıtlar ve kaynak sağlığı denetimleri her iki modda da korunur.
+- Kaydetmeden önce örnek bir logla kuralı sınama. Hatalı koşulu gösterme ve kayıt sırasında alarm dışında kalan logların nedenini arşivde saklama.
+
+**Kabul ölçütü** — Aynı kayıt birkaç gruba uysa da bir kez sayılır. İstisnalar arşivde kalır, eşiği ve gönderim kuyruğunu etkilemez. Kural denemesi veri yazmaz. Geçersiz regex mevcut ayarları değiştirmez. Önceki sürümün takipleri, metin kuralları ve açık alarmları korunur. Geçici systemd servisi ve Docker konteynerinde eşleşme ve istisna ayrı ayrı doğrulanır.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.
