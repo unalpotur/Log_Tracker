@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './routed'
 import AxeBuilder from '@axe-core/playwright'
 
 test('Ajan izinleri, GPU tanısı ve SSH üzerinden anahtar yenileme', async ({ page, baseURL }) => {

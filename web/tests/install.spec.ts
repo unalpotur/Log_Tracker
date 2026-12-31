@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './routed'
 import AxeBuilder from '@axe-core/playwright'
 
 // A test-only HTTPS origin serves the compiled UI with a deterministic inventory.
@@ -102,7 +102,6 @@ test('SSH kurulumu, makine kimliği ve ilk envanter', async ({ page, baseURL }) 
   await expect(page).toHaveURL(/#agents\/1$/)
   await expect(page.getByRole('button', { name: /Servisler/ })).toBeVisible()
   await expect(page.locator('.source-row.data-row').first()).toBeVisible()
-  await page.unrouteAll({ behavior: 'wait' })
   expect(installs).toBe(2)
 })
 
@@ -149,5 +148,4 @@ test('Geciken envanter geldiğinde doğru ajan açılır', async ({ page, baseUR
   await expect(page).toHaveURL(/#agents\/1$/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.source-row.data-row').first()).toBeVisible()
-  await page.unrouteAll({ behavior: 'wait' })
 })

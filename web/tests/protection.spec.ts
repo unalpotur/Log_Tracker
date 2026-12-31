@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './routed'
 import AxeBuilder from '@axe-core/playwright'
 
 async function checkAccessibility(page: Page) {

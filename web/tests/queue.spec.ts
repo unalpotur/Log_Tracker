@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './routed'
 import AxeBuilder from '@axe-core/playwright'
 
 test('Yerel log kuyruğu, kapasite uyarısı ve eski ajan desteği', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './routed'
 import AxeBuilder from '@axe-core/playwright'
 
 test('Demo bakım ekranı parola istemez ve Escape odağı geri verir', async ({ page }) => {
@@ -195,5 +195,6 @@ test('Çevrimdışı ajan yalnızca merkezden çıkarılırken SSH kullanılmaz'
   await dialog.getByLabel('Onay için ajan adını yazın').fill(name)
   await submit.click()
   await expect(dialog).toContainText('Tamamlandı')
+  await expect(page.locator('.agent-title .status')).toHaveText('Kaldırıldı')
   expect(calls).toEqual(['/api/v1/agents/1/maintenance'])
 })
