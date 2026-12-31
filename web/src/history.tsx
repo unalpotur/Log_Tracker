@@ -451,7 +451,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
                   }}
                 >
                   <option value="">Tüm zamanlar</option>
-                  {!!at && <option value="around">Alarmın 5 dk öncesi ve sonrası</option>}
+                  {!!at && <option value="around">Seçilen zamanın 5 dk öncesi ve sonrası</option>}
                   <option value="1">Son 1 saat</option>
                   <option value="6">Son 6 saat</option>
                   <option value="24">Son 24 saat</option>

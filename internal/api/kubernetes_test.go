@@ -114,6 +114,17 @@ func TestKubernetesOriginIsolation(t *testing.T) {
 		var watches []model.Watch
 		f.call("POST", "agent/sync", inv, key, 200, &watches)
 		from := watches[0].From
+		checkLastLog := func(want int64) {
+			t.Helper()
+			var sources []struct {
+				LastLogAt *int64 `json:"lastLogAt"`
+			}
+			f.call("GET", fmt.Sprintf("agents/%d/sources", id), nil, "", 200, &sources)
+			if len(sources) != 1 || sources[0].LastLogAt == nil || *sources[0].LastLogAt != want {
+				t.Fatalf("unexpected last application log time, want %d", want)
+			}
+		}
+		checkLastLog(0)
 		origin := model.KubeOrigin{Cluster: cluster, Namespace: "other", WorkloadKind: "Deployment", Workload: "engine", Pod: "engine-1", PodUID: "pod-1", Container: "engine"}
 		b := model.Batch{SourceID: id, From: from, To: from + 100, Events: []model.Event{{UID: "line", At: from, Message: "ERROR password=hidden-log", Kube: &origin}}}
 		f.call("POST", "agent/batch", b, key, 400, nil)
@@ -125,6 +136,7 @@ func TestKubernetesOriginIsolation(t *testing.T) {
 		f.call("POST", "agent/batch", b, key, 200, nil)
 		b.Partial = false
 		f.call("POST", "agent/batch", b, key, 200, nil)
+		checkLastLog(from) // The event at from+1 and the read cursor at from+100 are not logs.
 		inv.Sources[0].Key = "bogus"
 		f.call("POST", "agent/sync", inv, key, 400, nil)
 	}

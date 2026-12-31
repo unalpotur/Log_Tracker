@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useState, useEffect, useRef } from 'react'
 import {
   ArrowRight,
   ChevronRight,
@@ -33,7 +33,8 @@ import {
 import { ErrorNote, SearchBox, Status, Filter, FaultIcon } from './ui'
 import { AlarmDetail } from './history'
 import { RuleEditor } from './RuleEditor'
-import { KubeDetails, KubeSource, KubeFilters } from './Kubernetes'
+import { KubeDetails, KubeSource, KubeLastLog } from './Kubernetes'
+import { KubeInventory, type KubeRowView } from './KubeInventory'
 import { DockerSettings, DockerSource } from './DockerSettings'
 import { MetricList, SystemMetrics } from './SystemMetrics'
 
@@ -432,16 +433,32 @@ function LogQueue({ agent }: { agent: Agent }) {
   )
 }
 
-export function Sources({ agent, end, manage }: { agent: Agent; end: number; manage?: () => void }) {
+export function Sources({
+  agent,
+  end,
+  manage,
+  initialKube,
+}: {
+  agent: Agent
+  end: number
+  manage?: () => void
+  initialKube?: boolean
+}) {
   const { reload } = useContext(Clock)
   const role = useContext(RoleContext)
   const { data: sources, error } = useQuery<Source[]>(
     agent.removedAt ? '' : 'agents/' + agent.id + '/sources',
   )
   const clusterOnly = !!agent.cluster && !agent.services && !agent.dockers
-  const [type, select] = useState(clusterOnly ? 'kubernetes' : '')
-  const [namespace, selectNamespace] = useState('')
-  const [kind, selectKind] = useState('')
+  const [type, select] = useState(clusterOnly || initialKube ? 'kubernetes' : '')
+  const list = useRef<HTMLElement>(null)
+  const jump = useRef(initialKube)
+  useEffect(() => {
+    if (jump.current && sources) {
+      jump.current = false
+      list.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    }
+  }, [sources])
   const [kubeID, inspect] = useState<number>()
   const kube = sources?.find((s) => s.id === kubeID)
   const hasKube = !!agent.cluster || sources?.some((s) => s.kube)
@@ -467,18 +484,24 @@ export function Sources({ agent, end, manage }: { agent: Agent; end: number; man
     )
   const group = (s: Source, t: string) =>
     (!s.kube || s.present || s.tracked) && (t === 'tracking' ? s.tracked : !t || s.kind === t)
-  const filtered = sources?.filter(
-    (s) =>
-      group(s, type) &&
-      (type !== 'kubernetes' ||
-        ((!namespace ||
-          (namespace === '@nodes' ? s.kube?.kind === 'Node' : s.kube?.namespace === namespace)) &&
-          (!kind || kind === s.kube?.kind))) &&
-      [s.name, s.kube?.node, s.kube?.uid, s.detail, s.key, s.compose?.project, s.compose?.service]
-        .join(' ')
-        .toLowerCase()
-        .includes(term.toLowerCase()),
-  )
+  const search = term.trim().toLowerCase()
+  const matches = (s: Source) =>
+    !search ||
+    [
+      s.name,
+      s.kube?.node,
+      s.kube?.uid,
+      s.kube?.owner,
+      s.detail,
+      s.key,
+      s.compose?.project,
+      s.compose?.service,
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(search)
+  const grouped = type === 'kubernetes' && hasKube
+  const filtered = sources?.filter((s) => group(s, type) && (grouped || matches(s)))
   async function save(id: number, tracked: boolean) {
     wait(id)
     report('')
@@ -491,6 +514,138 @@ export function Sources({ agent, end, manage }: { agent: Agent; end: number; man
       wait(undefined)
     }
   }
+  const renderRow = (s: Source, view?: KubeRowView) => (
+    <div
+      key={s.id}
+      className={
+        s.kube
+          ? 'source-row data-row kube-row' + (view?.nested ? ' kube-child' : '')
+          : 'source-row data-row'
+      }
+    >
+      {s.kube ? (
+        <KubeSource source={s} view={view} open={() => inspect(s.id)} />
+      ) : s.kind === 'docker' ? (
+        <DockerSource source={s} open={() => setTrackingId(s.id)} />
+      ) : (
+        <div className="machine">
+          <Settings2 />
+          <div className="cut">
+            <b>{s.name}</b>
+            <small title={s.detail}>systemd · {s.detail || s.key}</small>
+          </div>
+        </div>
+      )}
+      <span className={'status ' + (s.present && s.state === 'running' ? 'online' : '')}>
+        <i />
+        {s.present
+          ? s.kind === 'service' && s.state === 'exited'
+            ? 'Tamamlandı'
+            : s.kube
+              ? (
+                  {
+                    running: 'Hazır',
+                    NotReady: 'Hazır değil',
+                    unknown: 'Bilinmiyor',
+                    completed: 'Tamamlandı',
+                    Pending: 'Bekliyor',
+                    ReplicaUnavailable: 'Replika eksik',
+                    NodeNotReady: 'Hazır değil',
+                    ImagePullBackOff: 'İmaj hatası',
+                    CrashLoopBackOff: 'Çökme döngüsü',
+                    Failed: 'Başarısız',
+                  } as Record<string, string>
+                )[s.state] || s.state
+              : states[s.state] || s.state
+          : s.kind === 'docker' && agent.dockerEnabled === false
+            ? 'Erişim kapalı'
+            : 'Bulunamadı'}
+      </span>
+      <a
+        className={s.alarms ? 'count-danger' : ''}
+        href={'#alarms?agent=' + agent.id + '&source=' + s.id}
+      >
+        {s.alarms} <small>alarm</small>
+        {!!s.pauseUntil && !agent.pauseUntil && (
+          <small className="window-label" title={'Bakım bitişi ' + when(s.pauseUntil)}>
+            Bakımda
+          </small>
+        )}
+      </a>
+      {view ? (
+        <KubeLastLog source={s} related={view.related} agent={agent.id} end={end} />
+      ) : (
+        <span title={s.since ? 'Takip başlangıcı ' + when(s.since) : undefined}>
+          {!s.tracked ? '—' : s.cursor > s.since ? when(s.cursor) : 'Bekliyor'}
+        </span>
+      )}
+      <div className="actions">
+        {s.tracked && (
+          <a
+            className="icon"
+            href={'#live?agent=' + agent.id + '&source=' + s.id}
+            aria-label={s.name + ' canlı logları'}
+            title="Canlı izle"
+          >
+            <SquareTerminal />
+          </a>
+        )}
+        {(!view || s.tracked || !!s.lastLogAt || !!s.since) && (
+          <a
+            className="icon"
+            href={'#logs?agent=' + agent.id + '&source=' + s.id}
+            aria-label={s.name + ' logları'}
+            title="Logları gör"
+          >
+            <ScrollText />
+          </a>
+        )}
+        {role === 'viewer' ? (
+          <span className={s.tracked ? 'accent' : 'muted'}>{s.tracked ? 'Takipte' : 'Takip dışı'}</span>
+        ) : (
+          <>
+            <button
+              className={
+                'icon ' +
+                (s.rule ||
+                s.rules ||
+                s.policy.threshold > 1 ||
+                s.policy.quietMinutes ||
+                s.policy.repeatMinutes ||
+                !s.healthEnabled ||
+                s.policy.muted
+                  ? 'accent'
+                  : '')
+              }
+              aria-label={s.name + ' alarm kuralı'}
+              title={
+                (s.rules && 'Gelişmiş alarm kuralı') ||
+                s.rule ||
+                (s.policy.threshold > 1
+                  ? s.policy.windowMinutes + ' dk içinde ' + s.policy.threshold + ' hata'
+                  : 'Alarm kuralı')
+              }
+              onClick={() => {
+                report('')
+                show(s)
+              }}
+            >
+              <Radio />
+            </button>
+            <button
+              className={'secondary follow ' + (s.tracked ? 'tracked' : '')}
+              disabled={busy === s.id || (!s.present && !s.tracked)}
+              onClick={() => save(s.id, !s.tracked)}
+            >
+              {s.tracked ? <Check /> : <Plus />}
+              {s.tracked ? 'Takibi bırak' : 'Takip et'}
+            </button>
+          </>
+        )}
+      </div>
+      {s.issue && <p className="notice">{s.issue}</p>}
+    </div>
+  )
   return (
     <>
       <div className="spread agent-info">
@@ -538,7 +693,7 @@ export function Sources({ agent, end, manage }: { agent: Agent; end: number; man
         </a>
       )}
       {!clusterOnly && <SystemMetrics agent={agent} end={end} />}
-      <section className="panel list sources kube-panel">
+      <section className="panel list sources kube-panel" ref={list}>
         <div className="panel-head spread">
           <div className="tabs">
             {[
@@ -558,6 +713,13 @@ export function Sources({ agent, end, manage }: { agent: Agent; end: number; man
                 onClick={() => {
                   select(key)
                   more(50)
+                  if (key === 'kubernetes' || type === 'kubernetes') {
+                    history.replaceState(
+                      null,
+                      '',
+                      '#agents/' + agent.id + (key === 'kubernetes' ? '?tab=kubernetes' : ''),
+                    )
+                  }
                 }}
               >
                 {label} <span>{sources?.filter((s) => group(s, key)).length ?? '—'}</span>
@@ -576,21 +738,17 @@ export function Sources({ agent, end, manage }: { agent: Agent; end: number; man
             )}
           </p>
         )}
-        {type === 'kubernetes' && hasKube && (
-          <KubeFilters
-            agent={agent}
-            sources={sources || []}
-            namespace={namespace}
-            kind={kind}
-            change={(ns, k) => {
-              selectNamespace(ns)
-              selectKind(k)
-              more(50)
-            }}
-          />
-        )}
         <ErrorNote text={error || (!edit ? failure : '')} retry={reload} />
-        {filtered?.length ? (
+        {grouped && filtered ? (
+          <KubeInventory
+            agent={agent}
+            sources={filtered}
+            matches={matches}
+            searching={!!search}
+            viewer={role === 'viewer'}
+            render={renderRow}
+          />
+        ) : filtered?.length ? (
           <>
             <div className="source-row labels" aria-hidden="true">
               <span>Kaynak</span>
@@ -599,130 +757,7 @@ export function Sources({ agent, end, manage }: { agent: Agent; end: number; man
               <span>Son okuma</span>
               <span>İşlemler</span>
             </div>
-            {filtered.slice(0, limit).map((s) => (
-              <div
-                key={s.id}
-                className={s.kube ? 'source-row data-row kube-row' : 'source-row data-row'}
-              >
-                {s.kube ? (
-                  <KubeSource source={s} open={() => inspect(s.id)} />
-                ) : s.kind === 'docker' ? (
-                  <DockerSource source={s} open={() => setTrackingId(s.id)} />
-                ) : (
-                  <div className="machine">
-                    <Settings2 />
-                    <div className="cut">
-                      <b>{s.name}</b>
-                      <small title={s.detail}>systemd · {s.detail || s.key}</small>
-                    </div>
-                  </div>
-                )}
-                <span className={'status ' + (s.present && s.state === 'running' ? 'online' : '')}>
-                  <i />
-                  {s.present
-                    ? s.kind === 'service' && s.state === 'exited'
-                      ? 'Tamamlandı'
-                      : s.kube
-                        ? (
-                            {
-                              running: 'Hazır',
-                              NotReady: 'Hazır değil',
-                              unknown: 'Bilinmiyor',
-                              completed: 'Tamamlandı',
-                              Pending: 'Bekliyor',
-                              ReplicaUnavailable: 'Replika eksik',
-                              NodeNotReady: 'Hazır değil',
-                              ImagePullBackOff: 'İmaj hatası',
-                              CrashLoopBackOff: 'Çökme döngüsü',
-                              Failed: 'Başarısız',
-                            } as Record<string, string>
-                          )[s.state] || s.state
-                        : states[s.state] || s.state
-                    : s.kind === 'docker' && agent.dockerEnabled === false
-                      ? 'Erişim kapalı'
-                      : 'Bulunamadı'}
-                </span>
-                <a
-                  className={s.alarms ? 'count-danger' : ''}
-                  href={'#alarms?agent=' + agent.id + '&source=' + s.id}
-                >
-                  {s.alarms} <small>alarm</small>
-                  {!!s.pauseUntil && !agent.pauseUntil && (
-                    <small className="window-label" title={'Bakım bitişi ' + when(s.pauseUntil)}>
-                      Bakımda
-                    </small>
-                  )}
-                </a>
-                <span title={s.since ? 'Takip başlangıcı ' + when(s.since) : undefined}>
-                  {!s.tracked ? '—' : s.cursor > s.since ? when(s.cursor) : 'Bekliyor'}
-                </span>
-                <div className="actions">
-                  {s.tracked && (
-                    <a
-                      className="icon"
-                      href={'#live?agent=' + agent.id + '&source=' + s.id}
-                      aria-label={s.name + ' canlı logları'}
-                      title="Canlı izle"
-                    >
-                      <SquareTerminal />
-                    </a>
-                  )}
-                  <a
-                    className="icon"
-                    href={'#logs?agent=' + agent.id + '&source=' + s.id}
-                    aria-label={s.name + ' logları'}
-                    title="Logları gör"
-                  >
-                    <ScrollText />
-                  </a>
-                  {role === 'viewer' ? (
-                    <span className={s.tracked ? 'accent' : 'muted'}>
-                      {s.tracked ? 'Takipte' : 'Takip dışı'}
-                    </span>
-                  ) : (
-                    <>
-                      <button
-                        className={
-                          'icon ' +
-                          (s.rule ||
-                          s.rules ||
-                          s.policy.threshold > 1 ||
-                          s.policy.quietMinutes ||
-                          s.policy.repeatMinutes ||
-                          !s.healthEnabled ||
-                          s.policy.muted
-                            ? 'accent'
-                            : '')
-                        }
-                        aria-label={s.name + ' alarm kuralı'}
-                        title={
-                          (s.rules && 'Gelişmiş alarm kuralı') ||
-                          s.rule ||
-                          (s.policy.threshold > 1
-                            ? s.policy.windowMinutes + ' dk içinde ' + s.policy.threshold + ' hata'
-                            : 'Alarm kuralı')
-                        }
-                        onClick={() => {
-                          report('')
-                          show(s)
-                        }}
-                      >
-                        <Radio />
-                      </button>
-                      <button
-                        className={'secondary follow ' + (s.tracked ? 'tracked' : '')}
-                        disabled={busy === s.id || (!s.present && !s.tracked)}
-                        onClick={() => save(s.id, !s.tracked)}
-                      >
-                        {s.tracked ? <Check /> : <Plus />}
-                        {s.tracked ? 'Takibi bırak' : 'Takip et'}
-                      </button>
-                    </>
-                  )}
-                </div>
-                {s.issue && <p className="notice">{s.issue}</p>}
-              </div>
-            ))}
+            {filtered.slice(0, limit).map((s) => renderRow(s))}
             {filtered.length > limit && (
               <button className="link empty" onClick={() => more((n) => n + 50)}>
                 Daha fazla göster ({limit} / {filtered.length})

@@ -3,28 +3,6 @@
   flex-wrap: wrap;
   row-gap: 0;
 }
-.kube-filters,
-.kube-filters > span {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.kube-filters {
-  border-block: 1px solid var(--line);
-  padding: 12px 20px;
-  font-size: 0.875rem;
-}
-.kube-filters > span {
-  color: var(--accent);
-  margin-right: auto;
-  overflow-wrap: anywhere;
-}
-.kube-filters .select,
-.kube-filters select {
-  min-height: 44px;
-  max-width: 100%;
-}
 button.kube-name {
   min-width: 0;
   text-align: left;
@@ -58,31 +36,6 @@ button.kube-name {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-@media (max-width: 700px) {
-  .kube-filters {
-    padding: 12px 14px;
-  }
-  .kube-filters .select,
-  .kube-filters select {
-    width: 100%;
-  }
-  .sources.kube-panel .tabs {
-    justify-content: flex-start;
-    column-gap: 15px;
-  }
-  .sources.kube-panel .tabs button {
-    min-height: 44px;
-  }
-  .kube-row .status {
-    max-width: 108px;
-  }
-}
-
-.kube-pods[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
 .kube-row .kube-name .cut b,
 .kube-row .kube-name .cut small,
 .agent-row .cut .kube-cluster {
@@ -92,15 +45,269 @@ button.kube-name {
 .kube-name svg {
   flex-shrink: 0;
 }
-.kube-row .status {
-  max-width: 100%;
-}
-@media (max-width: 700px) {
-  .source-row.data-row .machine.kube-name {
+
+@media (max-width: 730px) {
+  .source-row.data-row .kube-title {
     width: 100%;
   }
   .source-row.kube-row .status {
     margin-left: 0;
     margin-right: auto;
+  }
+}
+
+.kube-panel {
+  scroll-margin-top: calc(var(--head) + 14px);
+}
+.kube-filters,
+.kube-filters .kube-cluster,
+.kube-views,
+.kube-totals,
+.kube-guidance,
+.kube-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.kube-filters {
+  padding: 9px 20px;
+  border-top: 1px solid var(--line);
+  gap: 8px 16px;
+  font-size: 0.84rem;
+}
+.kube-cluster {
+  color: var(--secondary);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.kube-filters .kube-cluster svg {
+  color: var(--accent);
+}
+.kube-views {
+  gap: 2px;
+  margin-right: auto;
+}
+.kube-views button {
+  color: var(--secondary);
+  min-height: 44px;
+  padding: 7px 12px;
+  font-size: 0.83rem;
+  border-radius: 6px;
+  font-weight: 540;
+}
+.kube-views button span {
+  color: var(--muted);
+  padding-left: 4px;
+  font-size: 0.78rem;
+}
+.kube-views button:hover,
+.kube-group-toggle:hover {
+  background: var(--raised);
+}
+.kube-views button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+}
+.kube-views button[aria-pressed='true'] span {
+  color: inherit;
+}
+.list .kube-filters .select {
+  height: 44px;
+  flex: 0 1 auto;
+  max-width: min(260px, 100%);
+}
+.kube-guidance {
+  border-top: 1px solid var(--rule);
+  gap: 9px;
+  padding: 11px 20px;
+  font-size: 0.81rem;
+  color: var(--secondary);
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.kube-guidance svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.kube-guidance b {
+  font-weight: 570;
+  color: var(--ink);
+}
+.kube-group h2 {
+  margin: 0;
+  line-height: 1.5;
+}
+.kube-group-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  min-height: 50px;
+  background: var(--ground);
+  padding: 10px 20px;
+  border-block-start: 1px solid var(--line);
+  color: var(--secondary);
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+.kube-group-toggle:focus-visible {
+  outline-offset: -3px;
+}
+.kube-group-toggle svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.kube-group-toggle svg:nth-child(2) {
+  color: var(--accent);
+}
+.kube-group-toggle strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 580;
+  margin-right: 8px;
+}
+.kube-group-toggle strong span {
+  font-size: 0.79rem;
+  font-weight: 450;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.kube-totals {
+  gap: 4px 14px;
+  flex-shrink: 0;
+}
+.kube-watched {
+  margin-left: auto;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.kube-title {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.kube-title .kube-name {
+  flex: 1;
+}
+.kube-title .kube-disclosure:focus-visible {
+  outline-offset: -2px;
+}
+.kube-title .kube-disclosure {
+  flex-basis: 44px;
+  height: 44px;
+  margin-left: -10px;
+  margin-right: 3px;
+}
+.kube-disclosure[aria-expanded='true'] {
+  color: var(--accent);
+}
+.kube-child {
+  background: color-mix(in srgb, var(--ground) 60%, var(--surface));
+}
+.kube-child .kube-title {
+  padding-left: 36px;
+}
+.kube-child .kube-title::before {
+  content: '';
+  width: 12px;
+  height: 14px;
+  margin-right: 9px;
+  margin-top: -10px;
+  border-inline-start: 1px solid var(--control);
+  border-bottom: 1px solid var(--control);
+  border-radius: 0 0 0 4px;
+  flex-shrink: 0;
+}
+.kube-row .status {
+  max-width: 100%;
+}
+.kube-row .kube-last {
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.kube-row .kube-last .link {
+  display: inline-flex;
+  white-space: normal;
+  text-align: inherit;
+  height: auto;
+  min-height: 36px;
+  font-size: inherit;
+}
+
+.kube-row .kube-name .cut small {
+  color: var(--muted);
+}
+.kube-row .kube-last a + :is(time, span) {
+  display: block;
+  padding-bottom: 4px;
+}
+@media (max-width: 960px) {
+  .source-row.kube-row.data-row > .kube-last:nth-child(4)::before {
+    content: 'Son log · ';
+  }
+  .kube-filters {
+    gap: 8px;
+    padding-inline: 14px;
+  }
+  .kube-views button {
+    padding-inline: 9px;
+  }
+  .kube-group-toggle,
+  .kube-guidance {
+    padding-inline: 14px;
+  }
+  .kube-row .kube-last .link {
+    min-height: 24px;
+  }
+  .kube-totals {
+    flex-shrink: 1;
+  }
+}
+@media (max-width: 730px) {
+  .kube-filters .kube-cluster {
+    width: 100%;
+    margin-block: 4px;
+  }
+  .kube-views {
+    order: 1;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .list .kube-filters .select {
+    flex: 1 1 160px;
+    max-width: 100%;
+  }
+  .kube-views button {
+    padding-inline: 2px;
+    font-size: 0.8rem;
+  }
+  .kube-group-toggle {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .kube-group-toggle strong {
+    flex: 1;
+    min-width: 55%;
+    margin: 0;
+  }
+  .kube-totals {
+    flex-basis: 100%;
+    gap: 4px 9px;
+    padding-left: 23px;
+  }
+  .kube-watched {
+    margin-left: 23px;
+  }
+  .kube-child .kube-title {
+    padding-left: 12px;
+  }
+  .kube-row .kube-last .link {
+    min-height: 44px;
   }
 }

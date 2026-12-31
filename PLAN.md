@@ -34,6 +34,7 @@
 | 19. Kalıcı ajan kuyruğu | Uygulandı, iki yeniden başlatma ve konteyner kaldırma yerel pilotta doğrulandı | Gerçek ağda uzun kesinti, disk doluluğu ve hızlı rotasyon ölçümleri |
 | 20. Kubernetes takibi | Uygulandı, `192.168.1.104` pilotunda ölçekleme, Pod değişimi, kuyruk ve alarm döngüsü doğrulandı | Metrics API ve GPU adaptörü bulunan bir kümede gerçek ölçümler |
 | 20.1. Panelden Kubernetes erişimi | Uygulandı. Pilot makinede erişim açma, yetki sınırı ve belirteç yenileme doğrulandı | Yerel kubeadm ve ajan başına tek namespace. Diğer kurulumlar için elle yapılandırma |
+| 20.2. Kubernetes kaynak görünümü | Uygulandı. Namespace grupları, Pod ve konteyner ağacı, son uygulama logu ve üst kaynak bağlantıları doğrulandı | Mevcut seçimler korunur |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -265,5 +266,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Yeni ajan sürecinin envanterini doğrula. Elle kurulan bağlantıları koru. Kapatırken yalnızca bu kurulumun oluşturduğu izinleri geri al.
 
 **Doğrulama** — Pilot makinede panelden tek bir namespace için verilen erişimle 18 Pod, 27 konteyner, 14 Deployment ve 2 DaemonSet listelendi. Yedi mevcut takip korundu. Yeni log takibi başlatılmadı. Belirteç değişirken ajan süreci aynı kaldı. Secret okuma, Pod içinde komut çalıştırma, başka namespace’te Pod listeleme ve Deployment silme reddedildi. Kapatma ve geri alma yalıtılmış testlerde sınandı.
+
+## Faz 20.2 — Kubernetes kaynak görünümü
+
+- Pod listesini namespace’e göre grupla. Aynı adlı kaynakları ayrı tut ve konteynerleri Pod kimliğiyle eşleştir.
+- İş yükleri ile konteynerleri ayrı görünümlerde sun. Kaynak araması, klavye erişimi ve dar ekran desteğini koru.
+- Merkezi arşivdeki son uygulama logunun zamanını göster. Üst kaynak takip ediliyorsa ilgili arşive bağlantı ver. Envanter görüntülemek yeni bir takip başlatmasın.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

@@ -1,8 +1,16 @@
 # Kubernetes takibi
 
-**Ajanlar → makine → Kubernetes → Pod’lar** ile başlayın. Aynı ekranda namespace ve tür filtreleri bulunur. Bir kaynağın adına dokunduğunuzda kimliği, son ölçümleri, hazır sayısı ve olay bağlantısı açılır. İzin verilen boş bir namespace de listede görünür.
+**Ajanlar → makine → Kubernetes** sekmesinde önce **Pod’lar** görünür. Namespace başlığında hazır ve tamamlanmış Pod’ların sayısı bulunur. Başlığa tıklayarak grubu kapatıp açın. Birden çok namespace varsa seçim listesinden tek birine geçebilirsiniz. İzin verilen boş namespace’ler de bu listede görünür.
 
-![Örnek ajan üzerinde vision namespace'indeki Pod'lar](kubernetes.png)
+Pod satırının solundaki oku açarak konteynerlerini inceleyin. Bir konteyner adını ararsanız ilgili Pod açılır. Kaynak adına tıklayarak kimliğini, son ölçümlerini, hazır sayısını ve olay bağlantısını inceleyin. **İş yükleri**, **Konteynerler** ve **Tüm türler** aynı envanteri farklı düzeylerde listeler.
+
+![İki namespace içinde aynı isimli Pod’lar ve vision grubunda açılmış konteyner](kubernetes.png)
+
+## Loglar nerede?
+
+Pod listesi, Kubernetes API’den okunabilen kaynakları gösterir. **Takip dışı** görünen kaynak için merkez yeni log toplamaz. **Takip et** seçildikten sonra ilk uygulama satırı gelene kadar **Log bekleniyor** görünür. Seçimden önce üretilmiş loglar geriye dönük alınmaz.
+
+**Son log** sütunundaki zaman arşivdeki son uygulama satırına götürür. Kubernetes olayları ve boş okumalar bu zamanı değiştirmez. Bir Pod için **Deployment logları** görünüyorsa bu bağlantı, o iş yükünün tüm replikalarının ortak arşivini açar. Zaman da iş yüküne aittir. Pod’u ikinci kez takibe almak aynı satırın iki ayrı kaynağa yazılmasına yol açabilir.
 
 ## Takip biçimi
 
@@ -14,7 +22,7 @@
 | Konteyner | Aynı Pod UID’si içinde bu adı taşıyan konteyner |
 | Node | Düğümün hazır olma durumu ve erişim verilen namespace’lerdeki düğüm olayları |
 
-Örneğin `face-engine` güncellendiğinde veya ölçeklendiğinde yeni Pod’lara geçmek için **Deployment → face-engine → Takip et** seçin. Bir replikayı incelemek için **Pod’lar** düğmesini kullanın. Yeni bir Deployment aynı adla baştan kurulursa UID değişir. Eski takip o kaynağa geçmez. Sahiplik [Kubernetes ownerReferences](https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/) üzerinden doğrulanır.
+Örneğin `face-engine` güncellendiğinde veya ölçeklendiğinde yeni Pod’lara geçmek için **İş yükleri → Deployment → face-engine → Takip et** seçin. Bir replikayı incelemek için **Pod’lar** düğmesini kullanın. Yeni bir Deployment aynı adla baştan kurulursa UID değişir. Eski takip o kaynağa geçmez. Sahiplik [Kubernetes ownerReferences](https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/) üzerinden doğrulanır.
 
 Takip başladıktan sonraki log ve ilgili Events kayıtları aynı arşiv ve canlı akışta görünür. Yalnız olayları görmek için **Kayıt türü → Kubernetes olayları** seçin. Üst iş yükünü ve altındaki Pod’u ayrı ayrı seçmek iki bağımsız takip oluşturur. Aynı satır her takipte bir kez yer alabilir. **Takibi bırak** kümede değişiklik yapmaz.
 

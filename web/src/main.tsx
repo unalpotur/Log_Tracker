@@ -259,7 +259,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               key={url}
               title={title}
               href={'#' + url}
-              aria-label={title}
+              aria-label={title.split(' ')[0] === short ? title : short + ' · ' + title}
               aria-current={
                 url === current.url
                   ? 'page'
@@ -269,7 +269,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                     : undefined
               }
             >
-              <Icon size={19} />
+              <Icon size={19} aria-hidden />
               {url === 'alarms' && !!data?.open && <i className="unread" />}
               <span>{short}</span>
             </a>
@@ -405,7 +405,8 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                 <AgentList data={data} add={() => open('add')} />
               ) : agent ? (
                 <Sources
-                  key={id}
+                  key={route}
+                  initialKube={new URLSearchParams(query).get('tab') === 'kubernetes'}
                   agent={agent}
                   end={data.end}
                   manage={admin && !data.demo ? () => open('manage') : undefined}

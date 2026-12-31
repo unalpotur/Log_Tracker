@@ -367,7 +367,12 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
         (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL), COALESCE(h.enabled,1),COALESCE(r.config,'null'),
         COALESCE(d.automatic,1),COALESCE(d.project,''),COALESCE(d.service,''),COALESCE(d.one_off,0),coalesce(k.resource,'null'),coalesce(k.observed,0),coalesce(k.delay_seconds,0),coalesce(k.restart_limit,0),
         coalesce((SELECT ends FROM maintenance_windows w WHERE w.agent_id=s.agent_id AND w.stopped=0
-        AND (w.source_id IS NULL OR w.source_id=s.id) AND ? BETWEEN w.starts AND w.ends-1),0)
+        AND (w.source_id IS NULL OR w.source_id=s.id) AND ? BETWEEN w.starts AND w.ends-1),0),
+        CASE WHEN k.source_id IS NOT NULL THEN coalesce((
+          SELECT l.time FROM logs l WHERE l.source_id=s.id
+          AND EXISTS(SELECT 1 FROM kube_records kr WHERE kr.log_id=l.id AND kr.event=0)
+          ORDER BY l.time DESC,l.id DESC LIMIT 1
+        ),0) ELSE 0 END
         FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id LEFT JOIN source_health h ON h.source_id=s.id
         LEFT JOIN source_rules r ON r.source_id=s.id
         LEFT JOIN docker_tracking d ON d.source_id=s.id LEFT JOIN kube_sources k ON k.source_id=s.id
@@ -386,8 +391,8 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 		var compose model.Compose
 		var kube string
 		var kp kubePolicy
-		var observed int64
-		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled, &rules, &automatic, &compose.Project, &compose.Service, &compose.OneOff, &kube, &observed, &kp.Delay, &kp.Restarts, &pauseUntil)) {
+		var observed, lastLogAt int64
+		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled, &rules, &automatic, &compose.Project, &compose.Service, &compose.OneOff, &kube, &observed, &kp.Delay, &kp.Restarts, &pauseUntil, &lastLogAt)) {
 			return
 		}
 		item := object{"id": id, "pauseUntil": pauseUntil, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "rules": json.RawMessage(rules), "policy": p, "alarms": alarms, "healthEnabled": healthEnabled}
@@ -395,6 +400,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 			item["kube"] = json.RawMessage(kube)
 			item["kubePolicy"] = kp
 			item["observed"] = observed
+			item["lastLogAt"] = lastLogAt
 		}
 		if kind == "docker" {
 			item["followReplacements"] = automatic && !compose.OneOff

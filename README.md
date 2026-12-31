@@ -375,11 +375,11 @@ Sonraki eşitlemede panelde **Compose** yazısını, proje ve servis adlarını 
 
 **Kubernetes** sayısı iş yüklerini, Pod’ları ve konteynerleri birlikte sayar. Yeni izin verilmesiyle yalnızca envanter gelir. Loglar için **Takip et** seçin.
 
-**Ajanlar → makine → Kubernetes → Pod’lar** yolundan Pod listesini açın. Namespace seçin veya kaynak adını arayın. İsim üzerindeki düğme hazır sayısını, Pod kimliğini, düğümü, ölçümleri ve Kubernetes olaylarını gösterir.
+**Ajanlar → makine → Kubernetes** ekranı Pod’ları namespace başlıkları altında toplar. Başlığa dokunarak grubu daraltın. Pod’un solundaki ok konteynerleri, adı ise ölçümleri ve Kubernetes olaylarını açar. **Son log** sütunundaki zamana tıklayarak arşive gidin. Yeni bir takipte ilk satır gelene kadar **Log bekleniyor** görünür.
 
 ![Bir namespace içindeki örnek Pod listesi](docs/kubernetes.png)
 
-- Tüm replikaları izlemek için tür listesinden **Deployment** seçin ve örneğin `face-engine` satırında **Takip et** düğmesine basın. Pod yenileme ve ölçeklemede aynı kural korunur.
+- Tüm replikaları izlemek için **İş yükleri** sekmesinden **Deployment** seçin ve örneğin `face-engine` satırında **Takip et** düğmesine basın. Pod yenileme ve ölçeklemede aynı kural korunur.
 - Tek bir Pod veya konteyner seçimi Pod UID’sine bağlıdır. Yeni bir Pod aynı adı kullansa bile eski takibin kayıtlarına eklenmez.
 - Arşiv ve canlı akışta **Kayıt türü → Kubernetes olayları** seçeneğini kullanabilirsiniz. Ayrıntı ekranında Pod ve konteyner bilgisi korunur.
 - **Alarm kuralı → Genel** üzerinden bekleme süresini ve beş dakikadaki yeniden başlatma eşiğini ayarlayın. Eksik ölçümler nedenleriyle gösterilir.

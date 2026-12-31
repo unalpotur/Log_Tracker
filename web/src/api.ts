@@ -128,6 +128,7 @@ export type Source = {
   kind: 'service' | 'docker' | 'kubernetes'
   kube?: KubeResource
   observed?: number
+  lastLogAt?: number
   kubePolicy?: { delaySeconds: number; restartLimit: number }
   key: string
   name: string

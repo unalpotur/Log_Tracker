@@ -355,7 +355,9 @@ Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı
 
 `POST /agent/sync` ile tek ajana ait `cluster` nesnesi gönderilir. `name` kalıcı küme adıdır. `namespaces` listesinde sadece başarıyla okunan namespace’ler bulunur. `nodeInventory: true` düğüm listesinin başarıyla okunduğunu bildirir. `cluster.issue` kısmi hatayı taşır. Bir kapsam okunamadığında önceki sağlık alarmları bu gözlemle değişmez. `GET /overview` her ajan için `cluster` ve o an mevcut `kubernetes` kaynak sayısını döndürür. Bir küme yapılandırılmamışsa `cluster` değeri `null` olur. Kimlik dosyaları, erişim token’ı ve API adresi ajan tarafında kalır.
 
-`GET /agents/{id}/sources` yanıtında `kind: "kubernetes"` kaynakları `kube`, son sunucu gözlem zamanı `observed` ve `kubePolicy` içerir. `kube` örneği aşağıdadır.
+`GET /agents/{id}/sources` yanıtında `kind: "kubernetes"` kaynakları `kube`, son sunucu gözlem zamanı `observed`, `kubePolicy` ve `lastLogAt` alanlarını içerir. `lastLogAt` bu kaynak kimliğiyle arşivlenmiş son uygulama logunun Unix zamanıdır (milisaniye). Yalnızca Kubernetes olayı varsa veya hiç satır kalmadıysa sıfırdır. `cursor` okuma konumunu gösterir. Bir iş yükünün logları o iş yükünün kaynak kimliğiyle sorgulanır.
+
+`kube` örneği aşağıdadır.
 
 ```json
 {

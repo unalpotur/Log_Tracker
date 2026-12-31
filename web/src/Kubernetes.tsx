@@ -1,6 +1,7 @@
-import { ArrowRight, Boxes, Box, Network, Server } from 'lucide-react'
-import { size, when, type Agent, type Log, type Source } from './api'
-import { Filter, Modal } from './ui'
+import { ArrowRight, Boxes, Box, Server } from 'lucide-react'
+import { size, when, relative, type Agent, type Log, type Source } from './api'
+import { Modal } from './ui'
+import type { KubeRowView } from './KubeInventory'
 import './kubernetes.css'
 
 const missing: Record<string, string> = {
@@ -10,95 +11,102 @@ const missing: Record<string, string> = {
   incomplete: 'Güncel örnek eksik',
   noPods: 'Ölçülecek Pod yok',
 }
-const kinds = ['Node', 'Deployment', 'StatefulSet', 'DaemonSet', 'Pod', 'Container']
 
-export function KubeFilters({
-  agent,
-  sources,
-  namespace,
-  kind,
-  change,
+export function KubeSource({
+  source,
+  open,
+  view,
 }: {
-  agent: Agent
-  sources: Source[]
-  namespace: string
-  kind: string
-  change: (ns: string, kind: string) => void
+  source: Source
+  open: () => void
+  view?: KubeRowView
 }) {
-  const namespaces = new Set([
-    ...(agent.cluster?.namespaces || []),
-    ...sources.flatMap((s) => (s.kube?.namespace && (s.present || s.tracked) ? [s.kube.namespace] : [])),
-  ])
-  const pods = sources.filter(
-    (s) => s.kube?.kind === 'Pod' && s.present && (!namespace || s.kube.namespace === namespace),
-  ).length
-  const nodes = sources.filter((s) => s.kube?.kind === 'Node' && s.present).length
+  const r = source.kube!
+  const Icon = r.kind === 'Node' ? Server : r.kind === 'Container' || r.kind === 'Pod' ? Box : Boxes
+  const label = !view
+    ? r.kind + ' · ' + (r.namespace || r.cluster) + (r.kind === 'Container' ? ' / ' + r.pod : '')
+    : view.nested
+      ? 'Konteyner'
+      : r.kind === 'Container'
+        ? 'Pod · ' + r.pod
+        : r.kind === 'Pod' && r.owner
+          ? r.ownerKind + ' · ' + r.owner
+          : r.kind
   return (
-    <div className="kube-filters">
-      <span>
-        <Network size={18} aria-hidden />
-        <b>{agent.cluster?.name || 'Kubernetes'}</b>
-      </span>
-      {namespace !== '@nodes' && (
-        <button
-          className="secondary kube-pods"
-          aria-pressed={kind === 'Pod'}
-          onClick={() => change(namespace, kind === 'Pod' ? '' : 'Pod')}
-        >
-          Pod’lar {pods}
-        </button>
-      )}
-      <Filter name="Namespace veya düğümler" value={namespace} onChange={(ns) => change(ns, '')}>
-        <option value="">{nodes > 0 ? 'Tüm namespace’ler ve düğümler' : 'Tüm namespace’ler'}</option>
-        {nodes > 0 && <option value="@nodes">Düğümler ({nodes})</option>}
-        {[...namespaces].sort().map((ns) => (
-          <option key={ns} value={ns}>
-            {ns}
-          </option>
-        ))}
-      </Filter>
-      {namespace !== '@nodes' && (
-        <Filter name="Kubernetes kaynak türü" value={kind} onChange={(k) => change(namespace, k)}>
-          <option value="">Tüm türler</option>
-          {kinds
-            .filter((k) => !namespace || k !== 'Node')
-            .map((k) => (
-              <option value={k} key={k}>
-                {k === 'Container' ? 'Konteyner' : k}
-              </option>
-            ))}
-        </Filter>
-      )}
+    <div className="kube-title">
+      {view?.disclosure}
+      <button
+        className="machine kube-name"
+        title={source.name + ' · Ayrıntılar ve ölçümler'}
+        aria-haspopup="dialog"
+        onClick={open}
+      >
+        {!view?.disclosure && <Icon aria-hidden />}
+        <span className="cut">
+          <b>{r.name}</b>
+          <small>
+            {view?.disambiguate && r.cluster + ' · '}
+            {label}
+            {source.present &&
+              source.state !== 'completed' &&
+              r.kind !== 'Container' &&
+              ' · ' + r.ready + '/' + r.desired + ' hazır'}
+            {source.present && r.recentRestarts > 0 && ' · ' + r.recentRestarts + ' yeniden başlatma'}
+          </small>
+          <span className="sr-only"> {view && r.namespace} ayrıntıları</span>
+        </span>
+      </button>
     </div>
   )
 }
 
-export function KubeSource({ source, open }: { source: Source; open: () => void }) {
-  const r = source.kube!
-  const Icon = r.kind === 'Node' ? Server : r.kind === 'Container' || r.kind === 'Pod' ? Box : Boxes
-  return (
-    <button
-      className="machine kube-name"
-      title={source.name + ' · Ayrıntılar ve ölçümler'}
-      aria-label={source.name + ' ayrıntıları'}
-      aria-haspopup="dialog"
-      onClick={open}
-    >
-      <Icon aria-hidden />
-      <span className="cut">
-        <b>{r.name}</b>
-        <small>
-          {r.kind} · {r.namespace || r.cluster}
-          {r.kind === 'Container' && ' / ' + r.pod}
-        </small>
-        {source.present && (
-          <small>
-            {r.ready}/{r.desired} hazır
-            {r.recentRestarts > 0 && ' · ' + r.recentRestarts + ' yeniden başlatma'}
-          </small>
-        )}
+export function KubeLastLog({
+  source,
+  related,
+  agent,
+  end,
+}: {
+  source: Source
+  related?: Source
+  agent: number
+  end: number
+}) {
+  const via = source.present && !source.tracked ? related : undefined
+  const target = via || source
+  const last = target.lastLogAt
+  const href = '#logs?agent=' + agent + '&source=' + target.id + (last ? '&at=' + last : '')
+  if (source.kube?.kind === 'Node')
+    return (
+      <span className="kube-last">
+        <a className="link" href={href + '&events=1'}>
+          Olaylar
+        </a>
       </span>
-    </button>
+    )
+  return (
+    <span className="kube-last">
+      {via ? (
+        <>
+          <a className="link" href={href} title={via.name}>
+            {via.kube!.kind} logları
+          </a>
+          {last ? <time title={when(last)}>{relative(last, end)}</time> : <span>Log bekleniyor</span>}
+        </>
+      ) : last ? (
+        <a
+          className="link"
+          href={href}
+          title={when(last)}
+          aria-label={relative(last, end) + ' · ' + source.name + ' son logu · ' + when(last)}
+        >
+          {relative(last, end)}
+        </a>
+      ) : source.tracked ? (
+        'Log bekleniyor'
+      ) : (
+        'Takip dışı'
+      )}
+    </span>
   )
 }
 
@@ -136,6 +144,22 @@ export function KubeDetails({
           <dt>Son gözlem</dt>
           <dd>{when(source.observed || 0)}</dd>
         </div>
+        {r.kind !== 'Node' && (
+          <div>
+            <dt>Son uygulama logu</dt>
+            <dd>
+              {source.lastLogAt ? (
+                <a className="link" href={'#logs' + href + '&at=' + source.lastLogAt}>
+                  {when(source.lastLogAt)} <ArrowRight />
+                </a>
+              ) : source.tracked ? (
+                'Log bekleniyor'
+              ) : (
+                'Bu kaynak için doğrudan takip yok'
+              )}
+            </dd>
+          </div>
+        )}
         {r.owner && (
           <div>
             <dt>{r.ownerKind}</dt>
