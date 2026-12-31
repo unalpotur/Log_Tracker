@@ -3,7 +3,6 @@ package api
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	_ "embed"
 	"encoding/base64"
@@ -36,7 +35,8 @@ type Server struct {
 	demo                bool
 	mu                  sync.Mutex
 	logUpdates          chan struct{}
-	sessions            map[string]time.Time
+	sessions            map[string]panelSession
+	accessMu            sync.Mutex
 	previews            map[string]cleanupPreview
 	loginAttempts       map[string][]time.Time
 	publicURL           string
@@ -68,7 +68,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]time.Time{}, loginAttempts: map[string][]time.Time{}}
+	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]panelSession{}, loginAttempts: map[string][]time.Time{}}
 	s.analyzer = analysis.New(os.Getenv("LOGSCOPE_AI_SOCKET"), demo)
 	s.logUpdates = make(chan struct{})
 	s.previews = make(map[string]cleanupPreview)
@@ -145,6 +145,19 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	if !s.demo {
 		mux.HandleFunc("POST /api/v1/login", s.login)
 		mux.HandleFunc("POST /api/v1/logout", s.logout)
+		for pattern, fn := range map[string]http.HandlerFunc{
+			"GET /api/v1/session":               s.sessionInfo,
+			"PUT /api/v1/session/password":      s.changePassword,
+			"GET /api/v1/access":                s.accessList,
+			"POST /api/v1/access/users":         s.saveUser,
+			"PUT /api/v1/access/users/{id}":     s.saveUser,
+			"DELETE /api/v1/access/users/{id}":  s.removeAccess,
+			"POST /api/v1/access/groups":        s.saveGroup,
+			"PUT /api/v1/access/groups/{id}":    s.saveGroup,
+			"DELETE /api/v1/access/groups/{id}": s.removeAccess,
+		} {
+			mux.HandleFunc(pattern, s.panelHandler(pattern, fn))
+		}
 		mux.HandleFunc("POST /api/v1/agent/sync", s.syncAgent)
 		mux.HandleFunc("POST /api/v1/agent/batch", s.ingest)
 		mux.HandleFunc("POST /api/v1/agent/metrics", s.ingestMetrics)
@@ -183,13 +196,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"POST /api/v1/alarms/{id}/analyze":       s.analyzeAlarm,
 		"POST /api/v1/alarms/{id}/resolve":       s.resolve,
 	} {
-		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if !s.authorized(r) {
-				fail(w, 401, "Yönetici oturumu gerekli.")
-				return
-			}
-			fn(w, r)
-		})
+		mux.HandleFunc(pattern, s.panelHandler(pattern, fn))
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "Bilinmeyen API adresi.") })
 	if ui != nil {
@@ -213,59 +220,6 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		protected.ServeHTTP(w, r)
 	})
-}
-func (s *Server) authorized(r *http.Request) bool {
-	if s.demo {
-		return true
-	}
-	c, err := r.Cookie("logscope")
-	if err != nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return time.Now().Before(s.sessions[c.Value])
-}
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Password string `json:"password"`
-	}
-	if !parse(w, r, &req) {
-		return
-	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t := time.Now()
-	for key, end := range s.sessions {
-		if t.After(end) {
-			delete(s.sessions, key)
-		}
-	}
-	for host, times := range s.loginAttempts {
-		for len(times) > 0 && t.Sub(times[0]) > time.Minute {
-			times = times[1:]
-		}
-		if len(times) == 0 {
-			delete(s.loginAttempts, host)
-		} else {
-			s.loginAttempts[host] = times
-		}
-	}
-	if len(s.loginAttempts[ip]) >= 8 {
-		fail(w, 429, "Bir dakika sonra tekrar deneyin.")
-		return
-	}
-	if subtle.ConstantTimeCompare(s.password[:], digest(req.Password)) != 1 {
-		s.loginAttempts[ip] = append(s.loginAttempts[ip], t)
-		fail(w, 401, "Yönetici parolası hatalı.")
-		return
-	}
-	delete(s.loginAttempts, ip)
-	key := secret()
-	s.sessions[key] = t.Add(8 * time.Hour)
-	http.SetCookie(w, &http.Cookie{Name: "logscope", Value: key, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: 28800})
-	respond(w, object{"ok": true})
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, e := r.Cookie("logscope"); e == nil {

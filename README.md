@@ -6,6 +6,8 @@ Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker kontey
 
 Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve önerilen adımları](#hata-analizi) görebilirsiniz. İsteğe bağlı yapay zekâ modeli merkezde çalışır.
 
+[Erişim yönetimi](#kullanıcılar-ve-müşteri-grupları) ile her kullanıcıya kendi hesabını verin. Operatörler ve izleyiciler yalnızca sorumlu oldukları müşteri gruplarındaki ajanları görür.
+
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
 
 [Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)
@@ -84,6 +86,28 @@ curl --fail http://127.0.0.1:8080/healthz
 ```
 
 Bu modda sadece aynı makinedeki tarayıcı ve ajanlar bağlanır. İki kurulum yolundan birini seçin. Betikler mevcut kurulum dosyalarının üzerine yazmaz.
+
+### Kullanıcılar ve müşteri grupları
+
+Kurulum yöneticisinin kullanıcı adı `admin`. Mevcut merkez parolanız geçerlidir. **Genel bakış** veya **Ajanlar** sayfasında **Erişim yönetimi** seçin. Küçük ekranda iki kişi simgesini kullanın. Doğrudan bağlantı için panel adresinin sonuna `/#access` ekleyin. Paylaşılan demoda hesap işlemleri kapalıdır.
+
+1. **Grup ekle** ile müşteriye bir ad verin, o müşterinin makinelerini seçin ve **Grup oluştur** düğmesine basın. Mevcut ve yeni ajanlar bir gruba atanıncaya kadar yalnızca yöneticilere görünür.
+2. **Kullanıcı ekle** ile kullanıcı adı, en az 12 karakterlik kişisel parola ve rol belirleyin. İlk seçim **İzleyici** olur. Birden çok grup seçebilirsiniz. Grup seçmezseniz izleyici ve operatör hiç ajan göremez.
+3. Ayrı bir tarayıcı profilinde kullanıcıyla giriş yapın. Beklenen ajanları, toplamları ve logları kontrol edin. Kişisel parolayı değiştirmek için üst çubuktan **Hesabım → Parolamı değiştir** yolunu izleyin.
+
+| Rol | Erişim |
+|---|---|
+| İzleyici | Gruplarındaki ajanları, servisleri, konteynerleri, ölçümleri, arşivi, canlı logları ve alarmları okur. |
+| Operatör | İzleyici erişimine ek olarak kendi gruplarında takip ve alarm kurallarını değiştirir, kayıtları analiz eder ve log alarmlarını çözer. |
+| Yönetici | Tüm ajanlara ve müşteri gruplarına erişir. Hesapları, kurulumları, anahtarları, bakım işlemlerini, bildirimleri, model ayarlarını ve veri korumayı yönetir. |
+
+**Grup değişikliği geçmişi de etkiler.** Bir ajan aynı anda yalnızca bir gruptadır. Başka bir müşteriye taşımak için önce eski gruptan çıkarıp kaydedin. Yeni gruptakiler bu ajanın saklanan eski kayıtlarını da görebilir. Önceki müşterinin kayıtları paylaşılmamalıysa yeni bir ajan kimliği kullanın. Grup ataması merkezi bildirim alıcılarını değiştirmez. Etkin kanallar tüm gruplardan bildirim alabilir.
+
+Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etkin** işaretini kaldırmak girişi kapatır. Kullanıcı düzenlendiğinde o kullanıcının, ajan atamaları değiştiğinde ilgili grup üyelerinin oturumları ve canlı akışları kapanır. Yalnızca devre dışı kullanıcılar ve üyesi ya da ajanı olmayan gruplar silinebilir. Kendi yetkinizi panelden değiştiremezsiniz.
+
+**Yükseltme** için merkez veritabanını ve bildirim anahtarını yedekleyin. Yalnızca merkez sunucuyu güncellemeniz yeterlidir. İlk açılışta erişim tabloları eklenir. Kurulum yöneticisi `LOGSCOPE_PASSWORD` ile çalışır ve panelden silinemez. Diğer hesaplar, [Argon2id ile türetilen parola özetleri](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) ve üyelikleriyle birlikte SQLite yedeğine dahildir. Eski bir yedeğe döndüğünüzde erişim izinlerini ve devre dışı hesapları tekrar kontrol edin.
+
+![Örnek hesaplarla müşteri grupları, grupsuz ajanlar ve kullanıcı yetkileri](docs/access.png)
 
 ## 3. Linux ajanını bağlama
 
@@ -274,7 +298,7 @@ Son olarak panelde **GPU** satırında kartı ve güncel ölçüm zamanını do�
 - **Duraklat** ile veya yukarı kaydırarak görüntüyü sabitleyin. Yeni eşleşmeler sayılır, arşiv ve alarmlar çalışmaya devam eder. **Devam et** sizi en sona götürür. Arada 100'den fazla kayıt geldiyse daha eskilerine arşivden ulaşabilirsiniz.
 - **Satırları sar** uzun metinleri alt satıra geçirir. Bir kayda tıklayarak tam metni açabilir ve kopyalayabilirsiniz. Klavyede ok tuşları kayıtlar arasında, **Home** ve **End** listenin başı ve sonu arasında geçiş yapar. **Enter** ayrıntıyı açar, **Escape** kapatır.
 - **Bağlı** ifadesi tarayıcının merkezle bağlantısını gösterir. Ajan çevrimdışıysa veya seçilen kaynak artık envanterde yoksa ekran ayrıca uyarır. Otomatik Docker geçişinde açık ekran aynı kaynağı izlemeyi sürdürür.
-- Sekme arka plana geçtiğinde bağlantı kapanır. Tekrar görünür olduğunda veya ağ geri geldiğinde akış son alınan konumdan devam eder. Sunucu yeniden başlarsa yönetici oturumu yenilenmelidir.
+- Sekme arka plana geçtiğinde bağlantı kapanır. Tekrar görünür olduğunda veya ağ geri geldiğinde akış son alınan konumdan devam eder. Sunucu yeniden başlarsa tekrar oturum açın.
 
 Canlı log akışı mevcut Linux ajanlarıyla çalışır. Ters vekil kullanıyorsanız `/api/v1/logs/stream` için yanıt tamponlamasını kapatın ve okuma zaman aşımını 10 saniyelik bağlantı kontrolünden uzun tutun.
 
@@ -476,7 +500,7 @@ Maskeleme, `alan=değer`, `alan: değer` ve JSON içindeki metin alanları gibi 
 - Okuma konumu sunucunun başarılı yazımıyla ilerler. Bağlantı geri döndüğünde ajan, kaynakta kalan kayıtları tekrar okur. Merkez ve ajan saatlerini eşitleyin. Kaynakta silinmiş veya rotasyona uğramış veriler kurtarılamaz. Ajanın ayrı bir kalıcı kuyruğu yoktur. Takip hemen kapatılırsa henüz aktarılmamış son kayıtlar alınmayabilir.
 - Ajan bir kaynağı tur başına en çok bir saatlik aralıklarla ve iki saniyelik gecikme payıyla okur. Okunamayan veya 2 MiB tarayıcı sınırını aşan satır ilgili kaynağın ilerlemesini durdurabilir. Hata sonraki eşitlemede panelde gösterilir.
 - Yalnızca dosyaya yazan uygulamalar ve `docker logs` üzerinden okunamayan [log sürücüleri](https://docs.docker.com/engine/logging/) ek yapılandırma gerektirir.
-- Tek yönetici ve tek veritabanı kullanan bir pilot sürümdür. Büyük hacimdeki arama süresi ve yazma kapasitesi hedef ortamda ölçülmelidir.
+- Merkez, birden çok kullanıcı ve tek SQLite veritabanıyla çalışır. Büyük hacimdeki arama süresi ve yazma kapasitesi hedef ortamda ölçülmelidir.
 
 ### Yedek ve anahtar yenileme
 

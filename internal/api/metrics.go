@@ -77,15 +77,19 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Ölçüm aralığı 1, 6 veya 24 saat olmalı.")
 		return
 	}
-	var exists int
-	if failed(w, s.db.QueryRowContext(r.Context(), "SELECT 1 FROM agents WHERE id=?", id).Scan(&exists)) {
+	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	if !visibleAgent(w, r, tx, id) {
 		return
 	}
 	end := now()
 	start := end - hours*hour
 	// Select one complete sample per interval, never mix devices from
 	// independent samples or fabricate zeroes during an outage.
-	rows, err := s.db.QueryContext(r.Context(), `SELECT payload FROM agent_metrics WHERE agent_id=? AND bucket IN (
+	rows, err := tx.Query(`SELECT payload FROM agent_metrics WHERE agent_id=? AND bucket IN (
  SELECT max(bucket) FROM agent_metrics WHERE agent_id=? AND bucket BETWEEN ? AND ?
  AND (bucket>? OR json_extract(payload,'$.at')>=?) GROUP BY bucket/?
  ) ORDER BY bucket`, id, id, start/minute, end/minute, start/minute, start, step)
@@ -101,7 +105,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		}
 		samples = append(samples, json.RawMessage(data))
 	}
-	if !failed(w, rows.Err()) {
+	if !failed(w, rows.Err()) && !failed(w, tx.Commit()) {
 		respond(w, object{"agentId": id, "start": start, "end": end, "interval": step * minute, "samples": samples})
 	}
 }

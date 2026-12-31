@@ -15,6 +15,7 @@ import {
 import {
   api,
   Clock,
+  RoleContext,
   clock,
   relative,
   num,
@@ -201,15 +202,24 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
       {active.length === 0 ? (
         <section className="panel start">
           <Server className="accent" size={28} />
-          <h2>İlk Linux makinenizi bağlayın</h2>
-          <p>
-            {data.installURL
-              ? 'SSH bilgilerini girin. Kurulum bitince servisleri seçip log takibini başlatabilirsiniz.'
-              : 'Ajan anahtarı oluşturup Linux paketini kurun. Ardından servislerinizi seçebilirsiniz.'}
-          </p>
-          <button className="primary" onClick={add}>
-            Makine bağla <ArrowRight />
-          </button>
+          {data.user.role !== 'admin' ? (
+            <>
+              <h2>Görüntülenecek etkin ajan yok</h2>
+              <p>Yöneticinizden grup üyeliğinizi ve gruptaki ajanları kontrol etmesini isteyin.</p>
+            </>
+          ) : (
+            <>
+              <h2>İlk Linux makinenizi bağlayın</h2>
+              <p>
+                {data.installURL
+                  ? 'SSH bilgilerini girin. Kurulum bitince servisleri seçip log takibini başlatabilirsiniz.'
+                  : 'Ajan anahtarı oluşturup Linux paketini kurun. Ardından servislerinizi seçebilirsiniz.'}
+              </p>
+              <button className="primary" onClick={add}>
+                Makine bağla <ArrowRight />
+              </button>
+            </>
+          )}
         </section>
       ) : (
         <>
@@ -256,7 +266,9 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
   const [status, filter] = useState('')
   const agents = data.agents.filter(
     (a) =>
-      (a.name + ' ' + a.host + ' ' + a.ip).toLowerCase().includes(search.toLowerCase()) &&
+      (a.name + ' ' + a.host + ' ' + a.ip + ' ' + a.group)
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
       (status === 'removed'
         ? !!a.removedAt
         : !a.removedAt && (!status || (status === 'up' ? a.online : !a.online))),
@@ -313,7 +325,10 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
           <a href={'#agents/' + a.id} key={a.id} className="agent-row data-row">
             <span className="machine">
               <Server size={17} />
-              <b>{a.name}</b>
+              <span className="cut">
+                <b>{a.name}</b>
+                {a.group && <small className="customer-name">{a.group}</small>}
+              </span>
               {!!(a.issue || a.issues) && (
                 <CircleAlert className="warning-text" aria-label="Kaynak erişim sorunu" size={15} />
               )}
@@ -343,6 +358,8 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
       {!agents.length &&
         (data.agents.length ? (
           <p className="empty">Aramanızla eşleşen ajan yok.</p>
+        ) : data.user.role !== 'admin' ? (
+          <p className="empty">Grubunuza atanmış ajan yok.</p>
         ) : (
           <button className="link empty" onClick={add}>
             İlk ajanı ekle <Plus />
@@ -367,6 +384,7 @@ const states: Record<string, string> = {
 }
 export function Sources({ agent, end }: { agent: Agent; end: number }) {
   const { reload } = useContext(Clock)
+  const role = useContext(RoleContext)
   const { data: sources, error } = useQuery<Source[]>(
     agent.removedAt ? '' : 'agents/' + agent.id + '/sources',
   )
@@ -415,6 +433,7 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
     <>
       <div className="spread agent-info">
         <p>
+          {agent.group && agent.group + ' · '}
           {agent.host || 'İlk bağlantı bekleniyor'} · {agent.ip || '—'} · Son bağlantı{' '}
           {when(agent.lastSeen)}
         </p>
@@ -425,8 +444,8 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
       {agent.issue && <p className="notice">{agent.issue}</p>}
       {agent.dockerEnabled === false && sources?.some((s) => s.kind === 'docker' && s.tracked) && (
         <p className="notice">
-          Docker erişimi kapalı. Konteyner takibi duraklatıldı. Ajanı yönet bölümünden erişimi yeniden
-          açabilirsiniz.
+          Docker erişimi kapalı. Konteyner takibi duraklatıldı.{' '}
+          {role === 'admin' && 'Ajanı yönet bölümünden erişimi yeniden açabilirsiniz.'}
         </p>
       )}
       {!!agent.issues && (
@@ -529,42 +548,50 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
                   >
                     <ScrollText />
                   </a>
-                  <button
-                    className={
-                      'icon ' +
-                      (s.rule ||
-                      s.rules ||
-                      s.policy.threshold > 1 ||
-                      s.policy.quietMinutes ||
-                      s.policy.repeatMinutes ||
-                      !s.healthEnabled ||
-                      s.policy.muted
-                        ? 'accent'
-                        : '')
-                    }
-                    aria-label={s.name + ' alarm kuralı'}
-                    title={
-                      (s.rules && 'Gelişmiş alarm kuralı') ||
-                      s.rule ||
-                      (s.policy.threshold > 1
-                        ? s.policy.windowMinutes + ' dk içinde ' + s.policy.threshold + ' hata'
-                        : 'Alarm kuralı')
-                    }
-                    onClick={() => {
-                      report('')
-                      show(s)
-                    }}
-                  >
-                    <Radio />
-                  </button>
-                  <button
-                    className={'secondary follow ' + (s.tracked ? 'tracked' : '')}
-                    disabled={busy === s.id || (!s.present && !s.tracked)}
-                    onClick={() => save(s.id, !s.tracked)}
-                  >
-                    {s.tracked ? <Check /> : <Plus />}
-                    {s.tracked ? 'Takibi bırak' : 'Takip et'}
-                  </button>
+                  {role === 'viewer' ? (
+                    <span className={s.tracked ? 'accent' : 'muted'}>
+                      {s.tracked ? 'Takipte' : 'Takip dışı'}
+                    </span>
+                  ) : (
+                    <>
+                      <button
+                        className={
+                          'icon ' +
+                          (s.rule ||
+                          s.rules ||
+                          s.policy.threshold > 1 ||
+                          s.policy.quietMinutes ||
+                          s.policy.repeatMinutes ||
+                          !s.healthEnabled ||
+                          s.policy.muted
+                            ? 'accent'
+                            : '')
+                        }
+                        aria-label={s.name + ' alarm kuralı'}
+                        title={
+                          (s.rules && 'Gelişmiş alarm kuralı') ||
+                          s.rule ||
+                          (s.policy.threshold > 1
+                            ? s.policy.windowMinutes + ' dk içinde ' + s.policy.threshold + ' hata'
+                            : 'Alarm kuralı')
+                        }
+                        onClick={() => {
+                          report('')
+                          show(s)
+                        }}
+                      >
+                        <Radio />
+                      </button>
+                      <button
+                        className={'secondary follow ' + (s.tracked ? 'tracked' : '')}
+                        disabled={busy === s.id || (!s.present && !s.tracked)}
+                        onClick={() => save(s.id, !s.tracked)}
+                      >
+                        {s.tracked ? <Check /> : <Plus />}
+                        {s.tracked ? 'Takibi bırak' : 'Takip et'}
+                      </button>
+                    </>
+                  )}
                 </div>
                 {s.issue && <p className="notice">{s.issue}</p>}
               </div>

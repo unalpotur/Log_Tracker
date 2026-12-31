@@ -41,7 +41,13 @@ type logFrame struct {
 func (s *Server) logFrame(r *http.Request, after int64) (logFrame, int64, error) {
 	ctx := r.Context()
 	var high int64
-	if err := s.db.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM logs").Scan(&high); err != nil {
+	watermark := "SELECT coalesce(max(id),0) FROM logs"
+	if scope := agentScope(ctx, "s.agent_id"); scope != "" {
+		// Restrict the checkpoint too, even when the filter returns no rows.
+		watermark = `SELECT coalesce(max((SELECT max(id) FROM logs WHERE source_id=s.id)),0)
+ FROM sources s WHERE 1=1` + scope
+	}
+	if err := s.db.QueryRowContext(ctx, watermark).Scan(&high); err != nil {
 		return logFrame{}, after, err
 	}
 	frame := logFrame{Rows: []logRow{}, Reset: after < 0 || after > high}

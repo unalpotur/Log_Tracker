@@ -2,9 +2,9 @@
 
 Temel yol `/api/v1`. Canlı log akışı SSE, diğer yanıtlar JSON biçimindedir. İstek gövdelerinde `Content-Type: application/json` kullanın. Zamanlar UTC tabanlı Unix milisaniyesidir. Web paneli bunları tarayıcının yerel saatine çevirir.
 
-## Yönetici oturumu
+## Panel oturumu
 
-`POST /login` için `{"password":"…"}` gönderin. Başarılı giriş sekiz saat geçerli, HttpOnly ve SameSite=Strict bir oturum çerezi döndürür. HTTPS bağlantısında Secure kullanılır. Sunucu yeniden başlayınca oturumlar sona erer. `POST /logout` oturumu iptal eder. `GET /healthz` API öneki olmadan ve çerez gerektirmeden veritabanı bağlantısını kontrol eder.
+`POST /login` için `{"username":"ayse","password":"…"}` gönderin. Kurulum yöneticisi `admin` için eski `{"password":"…"}` biçimi de geçerlidir. Hatalı kullanıcı adı, parola veya devre dışı hesap aynı `401` yanıtını verir. Bir IP adresinden bir dakika içinde sekiz başarısız denemeden sonra `429` döner. Başarılı giriş sekiz saat geçerli, HttpOnly ve SameSite=Strict bir oturum çerezi döndürür. HTTPS bağlantısında Secure kullanılır. Sunucu yeniden başlayınca oturumlar sona erer. `POST /logout` oturumu iptal eder. `GET /healthz` API öneki olmadan ve çerez gerektirmeden veritabanı bağlantısını kontrol eder.
 
 Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir. Uzak sunucuda `base` değerini güvenilir HTTPS adresinizle değiştirin.
 
@@ -26,6 +26,45 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 )
 ```
 
+## Kullanıcılar ve müşteri kapsamı
+
+`GET /session` ve `GET /overview` içindeki `user` alanı `{"id":3,"username":"ayse","role":"operator"}` biçimindedir. Kurulum yöneticisinin numarası `0` olur. Ajan nesnesinin `group` alanı müşteri adını, atama yoksa boş metin içerir. `installURL` yalnızca yöneticiye gösterilir. Ajanların Bearer anahtarları panel oturumu açmaz.
+
+| Yetki | Uçlar |
+|---|---|
+| `viewer` | Kendi gruplarında genel bakış, ajan kaynakları ve ölçümleri, konteyner geçmişi, log arşivi, canlı akış ve alarmlar için `GET` istekleri. |
+| `operator` | Aynı okuma izinleri, `PATCH /sources/{id}`, `POST /rules/preview`, log ve alarm analizi, log alarmı çözümü. |
+| `admin` | Grup kısıtı olmadan tüm işlemler. Hesaplar, gruplar, kurulum ve bakım, anahtarlar, bildirimler, analiz ayarları ve veri koruma bu role özeldir. |
+
+Gruplar sunucuda, sayım ve sayfalama öncesi uygulanır. Kapsam dışı bir kimlik için arşiv ve alarm listeleri boş döner. Tekil kaynak, ölçüm, analiz ve çözüm uçları `404`, rolün izin vermediği işlem `403`, geçersiz oturum `401` döndürür. Grup ataması ajanın arşivini de kapsar. Merkezi bildirim kanalları gruba göre süzülmez.
+
+**Kişisel parola** — Kurulum yöneticisi dışındaki kullanıcılar `PUT /session/password` ile `{"current":"…","password":"…"}` gönderir. Yeni parola en az 12 karakter, en fazla 1024 bayt olmalıdır. İşlem başarılı olunca kullanıcının tüm oturumları kapanır. Kurulum yöneticisinin parolası `LOGSCOPE_PASSWORD` ile yapılandırılır.
+
+**Hesap yönetimi** — Gerçek merkezde yönetici oturumuyla `GET /access` çağrısı yapın. Örnek yanıt aşağıdaki gibidir.
+
+```json
+{
+  "version": 3,
+  "users": [
+    {"id": 0, "username": "admin", "role": "admin", "enabled": true, "groupIds": []},
+    {"id": 1, "username": "ayse", "role": "viewer", "enabled": true, "groupIds": [1]}
+  ],
+  "groups": [{"id": 1, "name": "Ankara", "agentIds": [2, 5]}]
+}
+```
+
+Değişikliklerde en son okunan `version` değerini gönderin. Başarı yanıtındaki `id` ve yeni `version` değerlerini sonraki istek için kullanabilirsiniz. Eski sürüm, mükerrer kayıt ya da atama çakışması `409` döndürür. Başarısız işlem önceki atamaları korur.
+
+| Yöntem ve yol | İstek |
+|---|---|
+| `POST /access/groups`, `PUT /access/groups/{id}` | `{"version":3,"name":"İzmir","agentIds":[7]}`. Ajanların tam listesini verin. Başka grupta olan ajanı önce oradan çıkarın. |
+| `POST /access/users`, `PUT /access/users/{id}` | `{"version":4,"username":"berk","role":"operator","enabled":true,"groupIds":[1,2],"password":"…"}`. Düzenlemede kullanıcı adı sabittir. Parola atlanır veya boşsa önceki değer korunur. |
+| `DELETE /access/users/{id}`, `DELETE /access/groups/{id}` | `{"version":5}`. Kullanıcı önceden devre dışı bırakılmış, grup üyesiz ve ajansız olmalıdır. |
+
+Kullanıcı adı 3–48 karakterden oluşur, İngilizce harf veya rakamla başlar. Devamında nokta, alt çizgi ve tire de kullanılabilir. Adlar küçük harfle kaydedilir. `admin` adı ayrılmıştır. Yönetici rolü için `groupIds` boş dizi olmalıdır. Diğer rollere boş dizi gönderilirse hiçbir ajan görünmez. Bir kullanıcı kendi rolünü ve hesap durumunu değiştiremez. Paylaşılan demoda `/access` ve `/session` uçları bulunmaz.
+
+## Panel işlemleri
+
 | Yöntem ve yol | İşlev |
 |---|---|
 | `GET /overview?hours=24` | Ajanlar, açık alarm sayısı, en son güncellenen dört açık alarm ve 96 zaman dilimi. `hours` için 1, 6, 24 veya 168. Genel ve ajan bazlı `healthOpen` sayıları açık alarmlara dahildir. |
@@ -37,7 +76,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `GET /agents/{id}/metrics?hours=1` | Tek ajanın sistem ölçümleri. `hours` için 1, 6 veya 24. Varsayılan 1 saattir. |
 | `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `rule`, `rules`, `policy` ve `healthEnabled` takip durumundan ayrı gönderilir. Docker için `followReplacements` tek başına veya bu iki istek türünden biriyle kullanılabilir. |
 | `GET /sources/{id}/replacements` | Docker kaynağının en son 20 kimlik değişikliğini döndürür. Daha eski kayıtlar için son satırın `id` değerini `before` ile gönderin. |
-| `POST /rules/preview` | Bir kural taslağıyla tek örneği değerlendirir. Yönetici oturumu gerekir. Kaynak ayarı, log, alarm veya bildirim oluşturmaz. |
+| `POST /rules/preview` | Bir kural taslağıyla tek örneği değerlendirir. Yönetici veya operatör oturumu gerekir. Kaynak ayarı, log, alarm veya bildirim oluşturmaz. |
 | `GET /protection` | Arşiv sayısı, en eski log, son temizlik ve iki ayar grubunun güncel sürümleri. |
 | `POST /protection/mask-preview` | Örnek mesajı taslak ayarlarla maskeler. Veri yazmaz. |
 | `PUT /protection/masking` | Yeni loglar için maskeleme tercihlerini kaydeder. |
@@ -60,7 +99,7 @@ Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır dön
 
 ## Hata analizi
 
-Her iki uç da yönetici oturumu ve `Content-Type: application/json` ile boş nesne (`{}`) bekler. Ajan anahtarı yeterli değildir. İstemci metin, komut, model adı veya sunucu adresi veremez. Eksik oturumda `401`, geçersiz gövdede `400`, bulunamayan kayıtta `404` döner. Kaynak log arşivden silinmiş olsa da mevcut alarm incelenebilir. Demo yalnızca kendi örnek kayıtlarıyla ve kurallarla çalışır.
+Her iki uç da yönetici veya ilgili müşteri grubunda operatör oturumu ve `Content-Type: application/json` ile boş nesne (`{}`) bekler. Ajan anahtarı yeterli değildir. İstemci metin, komut, model adı veya sunucu adresi veremez. Eksik oturumda `401`, geçersiz gövdede `400`, bulunamayan kayıtta `404` döner. Kaynak log arşivden silinmiş olsa da mevcut alarm incelenebilir. Demo yalnızca kendi örnek kayıtlarıyla ve kurallarla çalışır.
 
 `POST /api/v1/alarms/42/analyze` için örnek yanıt
 
@@ -192,7 +231,7 @@ Docker kaynaklarında `id` merkezdeki kalıcı kaynak numarası, `key` güncel k
 
 ## Canlı akış
 
-`GET /api/v1/logs/stream` yönetici oturumunu kullanır. Yukarıdaki Bash örneğinde çıkış satırından önce aşağıdaki komutla akışı izleyebilirsiniz. `--max-time` örneği 30 saniye sonra sonlandırır.
+`GET /api/v1/logs/stream` panel oturumunun erişebildiği ajanlardan kayıt gönderir. Akış konumu yalnızca bu kapsamdaki kayıtlardan hesaplanır. Yukarıdaki Bash örneğinde çıkış satırından önce aşağıdaki komutla akışı izleyebilirsiniz. `--max-time` örneği 30 saniye sonra sonlandırır.
 
 ```bash
 curl -fsSN --max-time 30 -b "$jar" "$base/logs/stream?agent=1&level=error" || test "$?" -eq 28

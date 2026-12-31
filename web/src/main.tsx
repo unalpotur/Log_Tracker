@@ -18,11 +18,23 @@ import {
   ListFilter,
   Send,
   Cpu,
+  UsersRound,
+  CircleUserRound,
 } from 'lucide-react'
 import '@fontsource-variable/public-sans'
 import './styles.css'
 import './data.css'
-import { api, Clock, clock, message, useQuery, type Overview } from './api'
+import {
+  api,
+  Clock,
+  clock,
+  message,
+  useQuery,
+  RoleContext,
+  roles,
+  sessionChanged,
+  type Overview,
+} from './api'
 import { Enrollment, ErrorNote, Modal, Status } from './ui'
 import { AgentList, Dashboard, Sources } from './machines'
 import { Install } from './Install'
@@ -30,6 +42,7 @@ import { Maintenance } from './Maintenance'
 import { History } from './history'
 import { Notifications } from './notifications'
 import { Protection } from './Protection'
+import { Access, Account } from './Access'
 import { AnalysisSettings } from './AnalysisSettings'
 
 const links = [
@@ -42,13 +55,15 @@ const links = [
 ]
 
 function Login({ onSuccess }: { onSuccess: () => void }) {
+  const [username, setUsername] = useState('admin')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit() {
     setBusy(true)
     try {
-      await api('login', 'POST', { password })
+      await api('login', 'POST', { username, password })
+      sessionChanged()
       onSuccess()
     } catch (e) {
       setError(message(e))
@@ -67,7 +82,19 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
         <div className="brand">
           <img src="/mark.svg" width="32" alt="" /> Logscope
         </div>
-        <h1>Yönetici girişi</h1>
+        <h1>Oturum açın</h1>
+        <label className="field">
+          Kullanıcı adı
+          <input
+            required
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+        </label>
         <label className="field">
           Parola
           <input
@@ -90,21 +117,41 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
 function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) {
   const [route, routeTo] = useState(location.hash.slice(1))
   const [hours, setHours] = useState('24')
-  const [dialog, open] = useState<'add' | 'manage' | 'key' | 'help' | ''>(
+  const [dialog, open] = useState<'add' | 'manage' | 'key' | 'help' | 'account' | ''>(
     location.hash === '#install' ? 'add' : '',
   )
   const { reload } = useContext(Clock)
   const { data, error } = useQuery<Overview>('overview?hours=' + hours)
   const [path, query] = route.split('?')
   const [screen, id] = path.split('/')
+  const admin = data?.user.role === 'admin'
+  const restricted =
+    (!admin && ['notifications', 'protection', 'analysis', 'install', 'access'].includes(screen)) ||
+    (data?.demo && screen === 'access')
+  const real = data && !data.demo
+  useEffect(() => {
+    if (!real || !paused) return
+    const check = () => {
+      if (!document.hidden) void api('session').catch(() => {})
+    }
+    const timer = setInterval(check, 5000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [real, paused])
   const agent = screen === 'agents' && id ? data?.agents.find((a) => a.id === Number(id)) : undefined
   const logView = screen === 'live' || screen === 'logs'
-  const current =
-    screen === 'analysis'
-      ? { url: 'analysis', title: 'Analiz ayarları' }
-      : screen === 'protection'
-        ? { url: 'protection', title: 'Veri koruma' }
-        : links.find((l) => l.url === screen) || links[0]
+  const current = restricted
+    ? { url: 'denied', title: 'Erişim kısıtlı' }
+    : screen === 'access'
+      ? { url: 'access', title: 'Erişim yönetimi' }
+      : screen === 'analysis'
+        ? { url: 'analysis', title: 'Analiz ayarları' }
+        : screen === 'protection'
+          ? { url: 'protection', title: 'Veri koruma' }
+          : links.find((l) => l.url === screen) || links[0]
   useEffect(() => {
     const change = () => {
       routeTo(location.hash.slice(1))
@@ -129,6 +176,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   async function logout() {
     try {
       await api('logout', 'POST', {})
+      sessionChanged()
       window.dispatchEvent(new Event('signedout'))
     } catch (e) {
       setLogoutError(message(e))
@@ -151,7 +199,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           <img src="/mark.svg" width={31} alt="" />
           Logscope
         </a>
-        <span className="scope">Merkezi izleme</span>
+        {!real && <span className="scope">Merkezi izleme</span>}
         {data?.demo && <span className="demo">Demo</span>}
         <div className="actions">
           <span className="stamp">
@@ -174,9 +222,23 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           <button className="icon" aria-label="Yenile" title="Yenile" onClick={reload}>
             <RefreshCw />
           </button>
-          <button className="icon mobile-help" aria-label="Yardım" onClick={() => open('help')}>
-            <CircleHelp />
-          </button>
+          {real ? (
+            <button
+              className="icon account-switch"
+              title={data.user.username + ' · ' + roles[data.user.role]}
+              aria-label="Hesabım"
+              onClick={() => open('account')}
+            >
+              <CircleUserRound />
+              <span>
+                {data.user.username} · {roles[data.user.role]}
+              </span>
+            </button>
+          ) : (
+            <button className="icon mobile-help" aria-label="Yardım" onClick={() => open('help')}>
+              <CircleHelp />
+            </button>
+          )}
           {data && !data.demo && (
             <button className="icon" title="Çıkış yap" aria-label="Çıkış yap" onClick={logout}>
               <LogOut />
@@ -185,26 +247,28 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
         </div>
       </header>
       <nav className="rail" aria-label="Ana menü">
-        {links.map(({ url, title, short, icon: Icon }) => (
-          <a
-            key={url}
-            title={title}
-            href={'#' + url}
-            aria-label={title}
-            aria-current={
-              url === current.url
-                ? 'page'
-                : (screen === 'protection' && url === 'logs') ||
-                    (screen === 'analysis' && url === 'alarms')
-                  ? 'location'
-                  : undefined
-            }
-          >
-            <Icon size={19} />
-            {url === 'alarms' && !!data?.open && <i className="unread" />}
-            <span>{short}</span>
-          </a>
-        ))}
+        {links
+          .filter((l) => admin || l.url !== 'notifications')
+          .map(({ url, title, short, icon: Icon }) => (
+            <a
+              key={url}
+              title={title}
+              href={'#' + url}
+              aria-label={title}
+              aria-current={
+                url === current.url
+                  ? 'page'
+                  : (screen === 'protection' && url === 'logs') ||
+                      (screen === 'analysis' && url === 'alarms')
+                    ? 'location'
+                    : undefined
+              }
+            >
+              <Icon size={19} />
+              {url === 'alarms' && !!data?.open && <i className="unread" />}
+              <span>{short}</span>
+            </a>
+          ))}
         <button className="icon help" aria-label="Yardım" title="Yardım" onClick={() => open('help')}>
           <CircleHelp />
         </button>
@@ -212,13 +276,18 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
       <main tabIndex={-1} id="main" className={screen === 'live' ? 'live-screen' : undefined}>
         <ErrorNote text={error || logoutError} retry={reload} />
         {data ? (
-          <>
+          <RoleContext.Provider key={data.user.id} value={data.user.role}>
             <span className="sr-only" aria-live="polite" aria-atomic="true">
               {data.open} açık alarm, {data.healthOpen} sağlık alarmı
             </span>
             {!logView && (
               <div className={'spread title-row' + (agent ? ' agent-title' : '')}>
                 <div className="inline title">
+                  {screen === 'access' && (
+                    <a href="#overview" className="icon" aria-label="Genel bakışa dön">
+                      <ArrowLeft />
+                    </a>
+                  )}
                   {screen === 'analysis' && (
                     <a href="#alarms" className="icon" aria-label="Alarmlara dön">
                       <ArrowLeft />
@@ -237,53 +306,76 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                   <h1>{agent?.name || current.title}</h1>
                   {agent && <Status agent={agent} />}
                 </div>
-                {agent ? (
-                  <div className="inline">
-                    {!agent.removedAt && (
-                      <button
-                        className="secondary"
-                        onClick={() => open('key')}
-                        aria-label="Anahtarı yenile"
-                      >
-                        <KeyRound />
-                        <span className="wide-label">Anahtarı yenile</span>
+                {admin &&
+                  (agent ? (
+                    <div className="inline">
+                      {!agent.removedAt && (
+                        <button
+                          className="secondary"
+                          onClick={() => open('key')}
+                          aria-label="Anahtarı yenile"
+                        >
+                          <KeyRound />
+                          <span className="wide-label">Anahtarı yenile</span>
+                        </button>
+                      )}
+                      <button className="secondary" onClick={() => open('manage')}>
+                        <Wrench />
+                        {agent.removedAt ? 'İşlem geçmişi' : 'Ajanı yönet'}
                       </button>
-                    )}
-                    <button className="secondary" onClick={() => open('manage')}>
-                      <Wrench />
-                      {agent.removedAt ? 'İşlem geçmişi' : 'Ajanı yönet'}
-                    </button>
-                  </div>
-                ) : ['overview', 'agents'].includes(current.url) ? (
-                  <button className="primary" onClick={() => open('add')}>
-                    <Plus />
-                    Ajan kur
-                  </button>
-                ) : screen === 'alarms' || screen === 'notifications' ? (
-                  <div className="inline">
-                    {screen === 'alarms' && (
-                      <a
-                        className="secondary"
-                        href="#analysis"
-                        aria-label="Analiz ayarları"
-                        title="Analiz ayarları"
-                      >
-                        <Cpu /> <span className="wide-label">Analiz ayarları</span>
+                    </div>
+                  ) : ['overview', 'agents'].includes(current.url) ? (
+                    <div className="inline admin-tools">
+                      {real && (
+                        <a
+                          className="secondary"
+                          href="#access"
+                          aria-label="Erişim yönetimi"
+                          title="Erişim yönetimi"
+                        >
+                          <UsersRound />
+                          <span className="wide-label">Erişim yönetimi</span>
+                        </a>
+                      )}
+                      <button className="primary" onClick={() => open('add')}>
+                        <Plus />
+                        Ajan kur
+                      </button>
+                    </div>
+                  ) : screen === 'alarms' || screen === 'notifications' ? (
+                    <div className="inline">
+                      {screen === 'alarms' && (
+                        <a
+                          className="secondary"
+                          href="#analysis"
+                          aria-label="Analiz ayarları"
+                          title="Analiz ayarları"
+                        >
+                          <Cpu /> <span className="wide-label">Analiz ayarları</span>
+                        </a>
+                      )}
+                      {screen === 'alarms' && (
+                        <a className="secondary" href="#notifications">
+                          <Send /> Bildirimler
+                        </a>
+                      )}
+                      <a className="secondary" href="#agents" aria-label="Kaynaklar">
+                        <ListFilter />
+                        <span className="wide-label">Kaynaklar</span>
                       </a>
-                    )}
-                    {screen === 'alarms' && (
-                      <a className="secondary" href="#notifications">
-                        <Send /> Bildirimler
-                      </a>
-                    )}
-                    <a className="secondary" href="#agents" aria-label="Kaynaklar">
-                      <ListFilter />
-                      <span className="wide-label">Kaynaklar</span>
-                    </a>
-                  </div>
-                ) : null}
+                    </div>
+                  ) : null)}
               </div>
             )}
+            {restricted && (
+              <p className="notice">
+                Bu sayfa yalnızca yönetici oturumuna açık.{' '}
+                <a className="accent" href="#overview">
+                  Genel bakışa dön
+                </a>
+              </p>
+            )}
+            {current.url === 'access' && <Access overview={data} />}
             {current.url === 'overview' && (
               <Dashboard data={data} hours={hours} setHours={setHours} add={() => open('add')} />
             )}
@@ -305,10 +397,15 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                 live={screen === 'live' ? { paused, toggle } : undefined}
               />
             )}
-            {screen === 'notifications' && <Notifications demo={data.demo} url={data.installURL} />}
-            {screen === 'protection' && <Protection demo={data.demo} />}
-            {screen === 'analysis' && <AnalysisSettings />}
-            {dialog === 'add' && (
+            {admin && screen === 'notifications' && (
+              <Notifications demo={data.demo} url={data.installURL} />
+            )}
+            {admin && screen === 'protection' && <Protection demo={data.demo} />}
+            {admin && screen === 'analysis' && <AnalysisSettings />}
+            {dialog === 'account' && real && (
+              <Account user={data.user} close={() => open('')} help={() => open('help')} />
+            )}
+            {admin && dialog === 'add' && (
               <Install
                 demo={data.demo}
                 url={data.installURL}
@@ -316,7 +413,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                 close={closeInstall}
               />
             )}
-            {dialog === 'manage' && agent && (
+            {admin && dialog === 'manage' && agent && (
               <Maintenance
                 key={'maintenance-' + agent.id}
                 agent={agent}
@@ -325,10 +422,10 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                 close={() => open('')}
               />
             )}
-            {dialog === 'key' && agent && !agent.removedAt && (
+            {admin && dialog === 'key' && agent && !agent.removedAt && (
               <Enrollment agent={agent} close={() => open('')} demo={data.demo} />
             )}
-          </>
+          </RoleContext.Provider>
         ) : !error ? (
           <div className="loading" role="status">
             Veriler yükleniyor…
@@ -337,42 +434,61 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
       </main>
       {dialog === 'help' && (
         <Modal title="Logscope kullanımı" close={() => open('')}>
-          <h3>Linux ajanını bağlayın</h3>
-          <p>
-            HTTPS panelinde Ajan kur seçeneğini açın. Makinenin IP adresini, SSH kullanıcı adını ve
-            parolasını girin. SSH parmak izini doğrulayın. Elle kurulum için ajan anahtarı oluşturup
-            makinede <code>sudo ./install-agent.sh</code> çalıştırabilirsiniz.
-          </p>
-          <h3>Kaynağı seçin</h3>
-          <p>
-            Ajan adına tıklayın. Servisin veya konteynerin yanındaki Takip et düğmesiyle log aktarımını
-            ve sağlık takibini başlatın. Takibi bırak düğmesi kaynağı çalışır durumda bırakır.
-          </p>
+          {admin ? (
+            <>
+              <h3>Linux ajanını bağlayın</h3>
+              <p>
+                HTTPS panelinde Ajan kur seçeneğini açın. Makinenin IP adresini, SSH kullanıcı adını ve
+                parolasını girin. SSH parmak izini doğrulayın. Elle kurulum için ajan anahtarı oluşturup
+                makinede <code>sudo ./install-agent.sh</code> çalıştırabilirsiniz.
+              </p>
+              <h3>Kaynağı seçin</h3>
+              <p>
+                Ajan adına tıklayın. Servisin veya konteynerin yanındaki Takip et düğmesiyle log
+                aktarımını ve sağlık takibini başlatın. Takibi bırak düğmesi kaynağı çalışır durumda
+                bırakır.
+              </p>
+            </>
+          ) : (
+            <>
+              <h3>{data && roles[data.user.role]} erişimi</h3>
+              <p>
+                Yalnızca müşteri gruplarınıza atanmış ajanları görebilirsiniz.{' '}
+                {data?.user.role === 'operator'
+                  ? 'Kaynak takibini ve alarm kurallarını değiştirebilir, kayıtları analiz edebilir ve log alarmlarını çözebilirsiniz.'
+                  : 'Ajanlar, ölçümler, loglar ve alarmlar salt okunur.'}
+              </p>
+            </>
+          )}
           <h3>Canlı logları izleyin</h3>
           <p>
             Canlı loglar ekranında en yeni kayıtlar altta görünür. Yukarı kaydırın veya Duraklat ile
             görüntüyü sabitleyin. Devam et ile son kayıtlara dönün. Eski kayıtlar için Arşivde aç
             seçeneğini kullanın.
           </p>
-          <h3>Arşivi yönetin</h3>
-          <p>
-            Log arşivinden Veri koruma ekranını açın. Eski logları silmeden önce etkilenecek kayıt
-            sayısını kontrol edin. Maskeleme yalnızca yeni loglara uygulanır.
-          </p>
-          <h3>Alarmı inceleyin</h3>
-          <p>
-            Kaynağın alarm kuralından hata eşiğini, tekrar ve otomatik kapanma sürelerini ayarlayın.
-            Koşullar bölümünde metin, regex ve seviyeyi birleştirin. Hariç tutulan kayıtlar arşivde
-            kalır. Kritik kayıtlar hemen alarm açar. Kuralı dene bölümünde örnek bir mesajla sonucu
-            kontrol edin. Bildirimler ekranında bir kanal bağlayıp deneme gönderebilirsiniz.
-          </p>
-          <h3>Hatanın nedenini araştırın</h3>
-          <p>
-            Alarmı veya log satırını açıp Analiz et düğmesine basın. Olası nedeni ve önerilen adımları
-            kayıtlardan doğrulayın. Panel, yerel modelin mi yoksa kuralların mı kullanıldığını gösterir.
-            Öneriler otomatik uygulanmaz. Alarmlar ekranında Analiz ayarları bölümünden merkezde
-            çalışacak modeli ve işlemciyi seçebilirsiniz.
-          </p>
+          {admin && (
+            <>
+              <h3>Arşivi yönetin</h3>
+              <p>
+                Log arşivinden Veri koruma ekranını açın. Eski logları silmeden önce etkilenecek kayıt
+                sayısını kontrol edin. Maskeleme yalnızca yeni loglara uygulanır.
+              </p>
+              <h3>Alarmı inceleyin</h3>
+              <p>
+                Kaynağın alarm kuralından hata eşiğini, tekrar ve otomatik kapanma sürelerini ayarlayın.
+                Koşullar bölümünde metin, regex ve seviyeyi birleştirin. Hariç tutulan kayıtlar arşivde
+                kalır. Kritik kayıtlar hemen alarm açar. Kuralı dene bölümünde örnek bir mesajla sonucu
+                kontrol edin. Bildirimler ekranında bir kanal bağlayıp deneme gönderebilirsiniz.
+              </p>
+              <h3>Hatanın nedenini araştırın</h3>
+              <p>
+                Alarmı veya log satırını açıp Analiz et düğmesine basın. Olası nedeni ve önerilen
+                adımları kayıtlardan doğrulayın. Panel, yerel modelin mi yoksa kuralların mı
+                kullanıldığını gösterir. Öneriler otomatik uygulanmaz. Alarmlar ekranında Analiz ayarları
+                bölümünden merkezde çalışacak modeli ve işlemciyi seçebilirsiniz.
+              </p>
+            </>
+          )}
           <h3>Sistem sağlığını izleyin</h3>
           <p>
             Alarmlar ekranında Sistem sağlığı filtresini seçin. Ajandan 60 saniye haber alınmazsa veya
@@ -395,7 +511,11 @@ function App() {
   const [login, setLogin] = useState(false)
   const reload = () => increment((n) => n + 1)
   useEffect(() => {
-    const signedOut = () => setLogin(true)
+    const signedOut = () => {
+      document.title = 'Oturum açın · Logscope'
+      setPaused(false)
+      setLogin(true)
+    }
     const update = () => {
       if (!document.hidden && !paused && !login) reload()
     }

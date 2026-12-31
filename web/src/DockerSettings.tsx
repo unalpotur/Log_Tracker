@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react'
 import { ArrowRight, Container, Settings2 } from 'lucide-react'
-import { api, Clock, message, useQuery, when, type Page, type Source } from './api'
+import { api, Clock, message, useQuery, when, RoleContext, type Page, type Source } from './api'
 import { ErrorNote, Modal } from './ui'
 
 type Change = {
@@ -106,6 +106,7 @@ function ReplacementHistory({ id }: { id: number }) {
 
 export function DockerSettings({ source, close }: { source: Source; close: () => void }) {
   const { reload } = useContext(Clock)
+  const viewer = useContext(RoleContext) === 'viewer'
   const [automatic, setAutomatic] = useState(!!source.followReplacements)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -149,7 +150,9 @@ export function DockerSettings({ source, close }: { source: Source; close: () =>
         )}
       </dl>
       {source.issue && <p className="notice">{source.issue}</p>}
-      {c?.oneOff ? (
+      {viewer ? (
+        <p>{mode(source)}</p>
+      ) : c?.oneOff ? (
         <p>Tek seferlik Compose görevleri yalnızca seçilen konteyner kimliğiyle takip edilir.</p>
       ) : (
         <form

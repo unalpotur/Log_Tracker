@@ -1,0 +1,258 @@
+.account-switch.icon {
+  width: auto;
+  flex-basis: auto;
+  gap: 7px;
+  padding: 0 8px;
+  margin: 0 4px 0 10px;
+  font-size: 0.8rem;
+}
+.account-switch span {
+  max-width: 23ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-row .customer-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.access-feedback:empty {
+  display: none;
+}
+.access-section {
+  overflow-wrap: anywhere;
+}
+.access-section > .spread {
+  flex-wrap: wrap;
+  padding: 16px 21px;
+}
+.access-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.access-section h2 svg {
+  color: var(--muted);
+  width: 18px;
+}
+.access-section > p {
+  color: var(--secondary);
+  padding: 0 21px 20px;
+}
+.directory-row,
+.unassigned {
+  font-size: 0.86rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(90px, 0.8fr) minmax(0, 1.65fr) minmax(90px, 0.7fr) 82px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 21px;
+  min-height: 60px;
+  border-top: 1px solid var(--rule);
+  color: var(--secondary);
+}
+.directory-row strong,
+.unassigned strong {
+  color: var(--ink);
+  font-weight: 560;
+}
+.access-section small,
+.access-form small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+.directory-row small,
+.unassigned small {
+  margin-top: 3px;
+}
+.directory-row .end {
+  gap: 2px;
+}
+.directory-row .icon {
+  width: 40px;
+  flex-basis: 40px;
+  height: 40px;
+}
+.directory-row.group-row {
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 2.3fr) minmax(80px, 0.65fr) 82px;
+}
+.access-section .user-labels {
+  font-size: 0.79rem;
+  color: var(--muted);
+  min-height: 38px;
+}
+.unassigned {
+  padding-block: 16px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  color: var(--muted);
+}
+.unassigned svg {
+  margin-top: 2px;
+}
+.access-form .field select {
+  border: 1px solid var(--control);
+  border-radius: 7px;
+  color: var(--ink);
+  height: 42px;
+  padding: 0 8px;
+}
+.access-form input:read-only:not([type='checkbox']) {
+  color: var(--muted);
+  background: var(--raised);
+}
+.access-form input:user-invalid {
+  border-color: var(--danger);
+}
+.access-selection {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.access-selection legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--secondary);
+}
+.access-selection > div {
+  border: 1px solid var(--control);
+  border-radius: 7px;
+  max-height: min(26dvh, 220px);
+  overflow: auto;
+  padding: 2px 6px;
+}
+.access-selection .access-check {
+  padding: 8px 6px;
+}
+.access-selection .access-check + .access-check {
+  border-top: 1px solid var(--rule);
+}
+.access-check {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 12px;
+  cursor: pointer;
+}
+.access-check:has(input:disabled) {
+  cursor: default;
+  color: var(--muted);
+}
+.access-check input {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.access-form .secondary.danger {
+  color: var(--danger);
+}
+@media (max-width: 800px) {
+  .account-switch.icon {
+    margin: 0;
+    width: 44px;
+    flex-basis: 44px;
+  }
+  .account-switch span {
+    display: none;
+  }
+  .admin-tools .secondary {
+    padding: 0;
+    width: 44px;
+  }
+  .directory-row .icon {
+    width: 44px;
+    flex-basis: 44px;
+  }
+  .access-section .spread,
+  .access-section > p,
+  .directory-row,
+  .unassigned {
+    padding-inline: 14px;
+  }
+  .access-section .user-labels {
+    display: none;
+  }
+  .directory-row.user-row,
+  .directory-row.group-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding-block: 14px;
+  }
+  .directory-row > span,
+  .directory-row > div:not(.end) {
+    grid-column: 1;
+  }
+  .directory-row .end {
+    grid-column: 2;
+    grid-row: 1/3;
+    align-self: start;
+  }
+  .directory-row.user-row > span:nth-child(4) {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: end;
+  }
+  .directory-row strong small {
+    display: inline;
+    margin-left: 8px;
+  }
+  .access-section h2 {
+    font-size: 0.96rem;
+    gap: 7px;
+  }
+  .access-form .field input,
+  .access-form .field select {
+    font-size: 1rem;
+    height: 44px;
+  }
+}
+@media (max-width: 420px) {
+  .access-section h2 svg {
+    display: none;
+  }
+  .access-section .spread {
+    gap: 8px;
+  }
+  .access-section .spread button {
+    padding-inline: 10px;
+  }
+  .access-form .end {
+    gap: 6px;
+  }
+  .access-form .end button {
+    padding-inline: 11px;
+  }
+  .admin-tools {
+    gap: 6px;
+  }
+  .admin-tools .primary {
+    padding-inline: 10px;
+  }
+  .top:has(.account-switch) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+.dialog-body:has(.access-form) {
+  padding-bottom: 0;
+}
+.dialog-body .access-form {
+  gap: 14px;
+}
+.dialog-body .access-form .end {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.access-form :focus-visible {
+  scroll-margin-block: 12px 96px;
+}

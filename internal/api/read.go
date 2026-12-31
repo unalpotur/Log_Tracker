@@ -19,6 +19,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	u := actor(r.Context())
+	scope := agentScope(r.Context(), "a.id")
 	at := now()
 	end := at + 1
 	hours := number(r.URL.Query().Get("hours"))
@@ -29,7 +31,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	rows, err := tx.Query(`WITH active AS (
       SELECT coalesce(x.agent_id,y.agent_id) AS machine, count(*) AS total, sum(x.category!='log') AS health
       FROM alarms x LEFT JOIN sources y ON y.id=x.source_id WHERE x.resolved IS NULL GROUP BY machine)
-      SELECT a.id,a.name,a.host,a.ip,a.last_seen,a.issue,
+      SELECT a.id,a.name,a.host,a.ip,a.last_seen,a.issue,coalesce(g.name,''),
       coalesce((SELECT removed FROM agent_state WHERE agent_id=a.id),0),p.docker,
       count(CASE WHEN present=1 AND kind='service' THEN 1 END),
       count(CASE WHEN present=1 AND kind='docker' THEN 1 END),
@@ -39,7 +41,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
       coalesce((SELECT payload FROM agent_metrics WHERE agent_id=a.id AND bucket>=? ORDER BY bucket DESC LIMIT 1),'null')
       FROM agents a LEFT JOIN sources s ON a.id=s.agent_id LEFT JOIN active ON active.machine=a.id
       LEFT JOIN agent_access p ON p.agent_id=a.id
-      GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, at/minute-1440)
+      LEFT JOIN customer_agents ca ON ca.agent_id=a.id LEFT JOIN customer_groups g ON g.id=ca.group_id
+      WHERE 1=1 `+scope+` GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, at/minute-1440)
 	if failed(w, err) {
 		return
 	}
@@ -48,12 +51,12 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	var open, healthOpen int64
 	for rows.Next() {
 		var id, last, removed, services, dockers, tracked, issues, alarms, health int64
-		var name, host, ip, issue, sample string
+		var name, host, ip, issue, sample, group string
 		var dockerEnabled *bool
-		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
+		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &group, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
 			return
 		}
-		agents = append(agents, object{"id": id, "name": name, "host": host, "ip": ip, "lastSeen": last, "issue": issue, "services": services, "dockerEnabled": dockerEnabled,
+		agents = append(agents, object{"id": id, "name": name, "host": host, "ip": ip, "group": group, "lastSeen": last, "issue": issue, "services": services, "dockerEnabled": dockerEnabled,
 			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
 		open += alarms
 		healthOpen += health
@@ -68,7 +71,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	bins := make([]bucket, 96)
 	series, err := tx.Query(`SELECT (time-?)/? AS slot,count(*),sum(level IN ('critical','error')),sum(level='warning')
-        FROM logs WHERE time>=? AND time<? GROUP BY slot`, start, (end-start)/int64(len(bins)), start, end)
+        FROM logs WHERE time>=? AND time<? `+logScope(r.Context())+` GROUP BY slot`, start, (end-start)/int64(len(bins)), start, end)
 	if failed(w, err) {
 		return
 	}
@@ -84,16 +87,20 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	if failed(w, series.Err()) {
 		return
 	}
-	top, err := readAlarms(tx, " AND x.resolved IS NULL ORDER BY x.last_seen DESC, x.id DESC LIMIT 4")
+	top, err := readAlarms(tx, scope+" AND x.resolved IS NULL ORDER BY x.last_seen DESC, x.id DESC LIMIT 4")
 	if failed(w, err) || failed(w, tx.Commit()) {
 		return
 	}
-	respond(w, object{"agents": agents, "buckets": bins, "start": start, "end": end, "alarms": top, "open": open, "healthOpen": healthOpen, "demo": s.demo, "installURL": s.publicURL})
+	installURL := ""
+	if u.Role == "admin" {
+		installURL = s.publicURL
+	}
+	respond(w, object{"user": u, "agents": agents, "buckets": bins, "start": start, "end": end, "alarms": top, "open": open, "healthOpen": healthOpen, "demo": s.demo, "installURL": installURL})
 }
 
 func filter(r *http.Request) (string, []any) {
 	q := r.URL.Query()
-	clause := ""
+	clause := agentScope(r.Context(), "a.id")
 	var args []any
 	for _, f := range [][2]string{{"agent", "a.id=?"}, {"source", "s.id=?"}, {"before", "x.id<?"}, {"from", "x.time>=?"}, {"to", "x.time<?"}} {
 		if v := number(q.Get(f[0])); v > 0 && (!strings.HasPrefix(f[1], "x.time") || r.URL.Path == "/api/v1/logs") {
@@ -237,7 +244,7 @@ func (s *Server) alarms(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	alarms, err := readAlarms(tx, where+" ORDER BY x.id DESC LIMIT 101", args...)
-	if !failed(w, err) {
+	if !failed(w, err) && !failed(w, tx.Commit()) {
 		page(w, alarms)
 	}
 }
@@ -249,7 +256,8 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	id := number(r.PathValue("id"))
 	var category string
-	if failed(w, tx.QueryRow("SELECT category FROM alarms WHERE id=? AND resolved IS NULL", id).Scan(&category)) {
+	if failed(w, tx.QueryRow(`SELECT x.category FROM alarms x LEFT JOIN sources s ON s.id=x.source_id
+ WHERE x.id=? AND x.resolved IS NULL`+agentScope(r.Context(), "coalesce(x.agent_id,s.agent_id)"), id).Scan(&category)) {
 		return
 	}
 	if category != "log" {

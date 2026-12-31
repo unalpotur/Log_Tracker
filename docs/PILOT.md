@@ -162,3 +162,10 @@ Linux amd64 üzerinde Qwen3.5 2B Q4_K_M ve llama.cpp b11684 ile iki API uç nokt
 5. Otomatik modda bilgisayarın RAM'ine sığan, karttaki boş alandan büyük bir yerel model seçin. Bellek uyarısını, CPU sonucunu ve küçük modele dönünce GPU'nun tekrar seçildiğini kontrol edin. Test ortamında model yöneticisini yeniden başlatın ve son tercihin korunduğunu doğrulayın. Yeni analiz yapmadan 90 saniye bekleyip modelin bellekten çıktığını denetleyin.
 
 Linux amd64 üzerinde RTX 3050 6 GB ve llama.cpp b11684 ile Chrome'dan gerçek geçişler denendi. Qwen3.5 2B Q4_K_M GPU'da yaklaşık 1.440 MiB kullandı. Gemma 4 E4B Q4_0 o sırada karttaki boş alana sığmadı ve CPU'da çalıştı. Hız ölçümünde modeli ilk kez yükleyen istekleri hazır model isteklerinden ayrı kaydedin. Fiziksel arm64 ve birden çok gerçek kart saha kontrolü gerektirir.
+
+## Faz 15 — Hesaplar ve müşteri grupları
+
+1. `go test -count=1 -race ./internal/api` ile gruplu ve grupsuz erişimi, doğrudan kimlik isteklerini, sayfalama ve akış konumlarını, oturum iptalini, parola değişimini ve hesap silmeyi doğrulayın.
+2. `./scripts/build.sh` sonrasında `python3 scripts/check-tls.py` çalıştırın. Geçici HTTPS merkezinde bir ajanı gruba atayıp ikinci ajanı özel bırakır. Yeniden başlatma sonrasında izleyicinin tek ajanı ve ölçümlerini gördüğünü, yönetim ekranına erişemediğini ve SQLite yedeğinin tutarlılığını kontrol eder.
+3. `npm --prefix web test -- accounts.spec.ts maintenance.spec.ts` ile iki tarayıcı oturumunda izleyiciyi operatöre yükseltmeyi, açık akışın kapanmasını ve yeniden girişten sonra takibi başlatmayı deneyin. Dar ekranlarda hem grup hem bakım pencerelerinin genişliğini, klavye odağını ve azaltılmış hareket tercihlerini denetleyin.
+4. Gerçek kurulumda yöneticinin eski parolayla girebildiğini ve yükseltmeden önceki ajanların grup ataması yapılmadan paylaşılmadığını doğrulayın. Müşteri atamadan önce arşivdeki geçmişi ve merkezdeki tüm bildirim hedeflerini inceleyin. Onaylı alıcılarla saha denemesini ayrı gerçekleştirin.

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import {
   Clock,
+  RoleContext,
   api,
   useQuery,
   when,
@@ -134,6 +135,7 @@ export function AlarmDetail(props: AlarmProps) {
 }
 
 function LogAlarmDetail({ alarm, close }: AlarmProps) {
+  const viewer = useContext(RoleContext) === 'viewer'
   const { reload } = useContext(Clock)
   const [error, setError] = useState('')
   const [busy, wait] = useState(false)
@@ -185,7 +187,7 @@ function LogAlarmDetail({ alarm, close }: AlarmProps) {
         >
           İlgili loglar <ArrowRight />
         </a>
-        {!alarm.resolved && (
+        {!viewer && !alarm.resolved && (
           <button className="primary" onClick={resolve} disabled={busy}>
             <Check />
             Çözüldü olarak işaretle
@@ -306,7 +308,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
       {!alarms && (
         <div className="spread title-row">
           <h1>{title}</h1>
-          {!live && (
+          {data.user.role === 'admin' && !live && (
             <a className="link protection-link" href="#protection">
               <ShieldCheck /> Veri koruma
             </a>

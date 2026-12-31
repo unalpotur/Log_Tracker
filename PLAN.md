@@ -27,7 +27,7 @@
 | 13. Ajan yönetimi | Uygulandı, Ubuntu 22.04 amd64 sanal makinesinde doğrulandı | Diğer dağıtımlarda ve arm64 donanımda bakım denemesi |
 | 14. Hata analizi | Uygulandı, Linux amd64 üzerinde yerel modelle doğrulandı | Farklı servislerden etiketli olaylarla önerilerin doğruluğunu değerlendirme |
 | 14.1. GPU hızlandırma ve model seçimi | Uygulandı, RTX 3050 üzerinde CUDA ve CPU geçişleri denendi | Farklı NVIDIA kartları, bellek yükleri ve büyük modellerde gecikme ölçümü |
-| 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
+| 15. Erişim yönetimi | Uygulandı, API ve tarayıcıda müşteri ayrımı doğrulandı | Kurumun kullanıcılarını, grup atamalarını ve bildirim alıcılarını doğrulama |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -86,7 +86,7 @@
 - Yerel kalıcı kuyruk, journald okuma imleçleri, hızlı log rotasyonuna dayanıklılık ve uzun kesinti testleri.
 - Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
 - Bakım pencereleri ve yönlendirme politikaları. Eşikler, kaynak sessize alma ve bildirim kanalları Faz 7 kapsamındadır.
-- Rol tabanlı yetki, denetim izi ve imzalı ajan güncellemeleri.
+- Denetim izi ve imzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15 kapsamında uygulandı.
 - Hacim gerektirirse PostgreSQL veya Loki için karşılaştırmalı yük testi, veri aktarımı ve geri dönüş provası.
 
 **Kabul ölçütü** — Her entegrasyon ayrı bir pilotta denenir. Depo değişirse geçmiş arama sonuçları ve alarm ilişkileri örnekleme ve sayımla doğrulanır. Diğer işletim sistemleri ayrı bir kapsam kararı gerektirir.
@@ -179,7 +179,7 @@
 - Aynı kaynağın yakın kayıtlarını sınırla ve maskele. Yerel modele yalnızca gerekli olay alanlarını gönder. Gösterilen adımları incelenen kayıtlara uyan hazır kontrol listelerinden seç.
 - Modeli isteğe bağlı olarak merkezde çalıştır. Demo, modelin kapalı olması, yoğunluk ve geçersiz yanıt gibi durumlarda kural tabanlı sonucu gerekçesiyle göster.
 
-**Kabul ölçütü** — Yönetici oturumu olmadan gerçek arşiv analiz edilemez. İstemci başka bir metin, model veya hedef gönderemez. Farklı kaynaklardan satırlar karışmaz. Analiz sürerken log alımı devam eder. Analiz alarmı kapatmaz, bildirim göndermez ve makinede komut çalıştırmaz. Model çıktısı ve kural tabanlı değerlendirme arayüzde ayırt edilebilir.
+**Kabul ölçütü** — Gerçek arşivi yalnızca yönetici ve ilgili gruptaki operatör analiz edebilir. İstemci başka bir metin, model veya hedef gönderemez. Farklı kaynaklardan satırlar karışmaz. Analiz sürerken log alımı devam eder. Analiz alarmı kapatmaz, bildirim göndermez ve makinede komut çalıştırmaz. Model çıktısı ve kural tabanlı değerlendirme arayüzde ayırt edilebilir.
 
 ## Faz 14.1 — GPU hızlandırma ve model seçimi
 
@@ -188,5 +188,13 @@
 - Gerçek işlemciyi, model sürecinin RAM ve GPU belleğini, karttaki boş alanı, son analiz süresini ve geçiş nedenini göster. Deneme için arşivden bağımsız sabit örnek kullan.
 
 **Kabul ölçütü** — Aynı anda tek model çalışır. Modelin GPU kullandığı kendi süreç kimliğiyle doğrulanır. Etkin bir analiz sırasında seçim değiştirilemez. Başka bir oturumun güncel seçimi eski bir istekle ezilemez. İstemci dosya yolu, komut veya model indirme adresi veremez. Doksan saniye kullanılmayan model bellekten çıkarılır. Model seçimi ajanlara ve takip edilen uygulamalara müdahale etmez.
+
+## Faz 15 — Erişim yönetimi
+
+- Mevcut `admin` girişi korunur. Yöneticiler kişisel hesapları ve müşteri gruplarını panelden yönetir. İzleyiciler okur, operatörler takip, kural, analiz ve alarm işlemlerini kendi gruplarında yürütür.
+- Bir ajan en çok bir gruba, bir kullanıcı birden fazla gruba atanabilir. Grupsuz ajanları yalnızca yöneticiler görür. Merkezin bildirim kanalları ve veri saklama ayarları ortaktır.
+- Üyelik, rol, parola ve hesap durumu değişince etkilenen oturumlar ve canlı akışlar sona erer. Eski bir düzenleme formu güncel grup atamasını ezemez.
+
+**Kabul ölçütü** — Arşiv, akış, grafik, alarm, ölçüm ve tekil kayıt sorgularında aynı müşteri sınırı uygulanır. Yetkisiz istekler takip ayarını, alarmı veya merkez yapılandırmasını değiştiremez. Kurulum yöneticisi kalır, yeniden başlatma sonrasında kullanıcılar ve atamalar korunur. Demo kişisel parola kabul etmez.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

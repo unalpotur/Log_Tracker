@@ -2,6 +2,33 @@ CREATE TABLE IF NOT EXISTS agents (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, token_hash BLOB UNIQUE NOT NULL,
  host TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', last_seen INTEGER NOT NULL DEFAULT 0, issue TEXT NOT NULL DEFAULT ''
 );
+-- The original admin lives in LOGSCOPE_PASSWORD. No existing or newly
+-- installed machine is shared until an administrator assigns it explicitly.
+CREATE TABLE IF NOT EXISTS panel_users (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ username TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK(username!='admin'),
+ role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer')),
+ enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+ password_hash BLOB NOT NULL, revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS customer_groups (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE
+);
+CREATE TABLE IF NOT EXISTS customer_agents (
+ agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+ group_id INTEGER NOT NULL REFERENCES customer_groups(id)
+);
+CREATE INDEX IF NOT EXISTS agents_by_group ON customer_agents(group_id);
+CREATE TABLE IF NOT EXISTS user_groups (
+ user_id INTEGER NOT NULL REFERENCES panel_users(id) ON DELETE CASCADE,
+ group_id INTEGER NOT NULL REFERENCES customer_groups(id),
+ PRIMARY KEY(user_id,group_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS users_by_group ON user_groups(group_id);
+CREATE TABLE IF NOT EXISTS access_state (
+ id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO access_state VALUES(1,1);
 -- An agent can report its process and build but cannot select its SSH endpoint.
 CREATE TABLE IF NOT EXISTS agent_state (
  agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,

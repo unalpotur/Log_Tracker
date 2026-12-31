@@ -28,10 +28,12 @@ def check(binary_dir, root):
         check=True, stderr=subprocess.PIPE,
     )
     password = secrets.token_urlsafe(32)
+    member_password = secrets.token_urlsafe(32)
+    jar = http.cookiejar.CookieJar()
     client = urllib.request.build_opener(
         urllib.request.ProxyHandler({}),
         urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(cert))),
-        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        urllib.request.HTTPCookieProcessor(jar),
     )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -116,17 +118,40 @@ def check(binary_dir, root):
         else:
             assert sample["gpuReason"] and not sample["gpus"]
             print("GPU diagnostic", sample["gpuReason"])
+        assert request("/api/v1/session")["role"] == "admin"
+        version = request("/api/v1/access")["version"]
+        group = request("/api/v1/access/groups", {
+            "version": version, "name": "Pilot", "agentIds": [agent["id"]],
+        })
+        request("/api/v1/access/users", {
+            "version": group["version"], "username": "pilot.reader", "role": "viewer",
+            "password": member_password, "enabled": True, "groupIds": [group["id"]],
+        })
+        request("/api/v1/agents", {"name": "private"})
     with running():
         assert request("/api/v1/protection") == settings
-        assert request("/api/v1/overview")["agents"][0]["id"] == agent["id"]
+        assert len(request("/api/v1/overview")["agents"]) == 2
+        request("/api/v1/login", {"username": "pilot.reader", "password": member_password})
+        assert any(c.name == "logscope" and c.secure and c.has_nonstandard_attr("HttpOnly") for c in jar)
+        summary = request("/api/v1/overview")
+        assert summary["user"]["role"] == "viewer" and len(summary["agents"]) == 1
+        assert summary["agents"][0]["id"] == agent["id"] and summary["agents"][0]["group"] == "Pilot"
+        try:
+            request("/api/v1/access")
+        except urllib.error.HTTPError as error:
+            assert error.code == 403
+        else:
+            raise AssertionError("Viewer opened access management")
         metrics = request(f"/api/v1/agents/{agent['id']}/metrics?hours=24")
         assert metrics["samples"] == [sample]
         with contextlib.closing(sqlite3.connect(db)) as original:
             with contextlib.closing(sqlite3.connect(root / "backup.db")) as copy:
                 original.backup(copy)
                 assert copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-                assert copy.execute("SELECT name FROM agents").fetchone()[0] == "tls-pilot"
-    print("HTTPS, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
+                assert copy.execute("SELECT name FROM agents WHERE id=?", (agent["id"],)).fetchone()[0] == "tls-pilot"
+                assert not copy.execute("PRAGMA foreign_key_check").fetchall()
+                assert copy.execute("SELECT count(*) FROM user_groups").fetchone()[0] == 1
+    print("HTTPS, scoped accounts, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
 
 
 if __name__ == "__main__":

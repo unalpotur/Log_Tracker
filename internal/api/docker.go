@@ -177,12 +177,17 @@ func (s *Server) replacements(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Geçersiz geçmiş konumu.")
 		return
 	}
+	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
 	var exists int
-	if failed(w, s.db.QueryRowContext(r.Context(), "SELECT 1 FROM sources WHERE id=? AND kind='docker'", id).Scan(&exists)) {
+	if failed(w, tx.QueryRow("SELECT 1 FROM sources WHERE id=? AND kind='docker'"+agentScope(r.Context(), "agent_id"), id).Scan(&exists)) {
 		return
 	}
 	const limit = 20
-	rows, err := s.db.QueryContext(r.Context(), `SELECT id,old_key,new_key,old_name,new_name,method,changed_at
+	rows, err := tx.Query(`SELECT id,old_key,new_key,old_name,new_name,method,changed_at
  FROM docker_replacements WHERE source_id=? AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?`, id, before, before, limit+1)
 	if failed(w, err) {
 		return
@@ -197,7 +202,7 @@ func (s *Server) replacements(w http.ResponseWriter, r *http.Request) {
 		}
 		changes = append(changes, object{"id": change, "oldKey": oldKey, "newKey": newKey, "oldName": oldName, "newName": newName, "method": method, "at": at})
 	}
-	if !failed(w, rows.Err()) {
+	if !failed(w, rows.Err()) && !failed(w, tx.Commit()) {
 		respond(w, object{"rows": changes[:min(len(changes), limit)], "more": len(changes) > limit})
 	}
 }

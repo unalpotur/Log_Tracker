@@ -162,6 +162,10 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Takip durumu ve alarm ayarlarını ayrı gönderin.")
 		return
 	}
+	if req.Policy != nil && !req.Policy.valid() {
+		fail(w, 400, "Eşik 1–1000, pencere 1–1440, diğer süreler 0–1440 olmalı.")
+		return
+	}
 	if req.Rules != nil {
 		if problem := req.Rules.prepare(""); problem != nil {
 			problem.send(w)
@@ -175,7 +179,7 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var archived bool
-	if failed(w, tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sources s JOIN agent_state a ON s.agent_id=a.agent_id WHERE s.id=? AND a.removed>0)`, id).Scan(&archived)) {
+	if failed(w, tx.QueryRow(`SELECT coalesce(a.removed,0)>0 FROM sources s LEFT JOIN agent_state a ON s.agent_id=a.agent_id WHERE s.id=?`+agentScope(r.Context(), "s.agent_id"), id).Scan(&archived)) {
 		return
 	}
 	if archived {
@@ -204,10 +208,6 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if hasSettings {
 		var rule string
-		if req.Policy != nil && !req.Policy.valid() {
-			fail(w, 400, "Eşik 1–1000, pencere 1–1440, diğer süreler 0–1440 olmalı.")
-			return
-		}
 		if failed(w, tx.QueryRow("SELECT rule FROM sources WHERE id=?", id).Scan(&rule)) {
 			return
 		}
@@ -248,14 +248,23 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.QueryContext(r.Context(), `SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
+	id := number(r.PathValue("id"))
+	tx, err := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	if failed(w, err) {
+		return
+	}
+	defer tx.Rollback()
+	if !visibleAgent(w, r, tx, id) {
+		return
+	}
+	rows, err := tx.Query(`SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
  COALESCE(p.threshold,1),COALESCE(p.window_min,5),COALESCE(p.repeat_min,0),COALESCE(p.quiet_min,0),COALESCE(p.muted,0),
         (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL), COALESCE(h.enabled,1),COALESCE(r.config,'null'),
         COALESCE(d.automatic,1),COALESCE(d.project,''),COALESCE(d.service,''),COALESCE(d.one_off,0)
         FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id LEFT JOIN source_health h ON h.source_id=s.id
         LEFT JOIN source_rules r ON r.source_id=s.id
         LEFT JOIN docker_tracking d ON d.source_id=s.id
-        WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, number(r.PathValue("id")))
+        WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, id)
 	if failed(w, err) {
 		return
 	}
@@ -280,7 +289,7 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 		}
 		result = append(result, item)
 	}
-	if !failed(w, rows.Err()) {
+	if !failed(w, rows.Err()) && !failed(w, tx.Commit()) {
 		respond(w, result)
 	}
 }

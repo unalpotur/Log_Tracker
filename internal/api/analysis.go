@@ -95,6 +95,10 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request, alarm bool) {
 	if r.Context().Err() != nil {
 		return
 	}
+	if !s.authorized(r) {
+		fail(w, 401, "Oturum sona erdi.")
+		return
+	}
 	result.Cause = redactAnalysis(mask, result.Cause, 300)
 	respond(w, result)
 }
@@ -126,10 +130,10 @@ func (s *Server) analysisInput(ctx context.Context, id int64, alarm bool) (analy
 	// Read enough text to mask across the displayed boundary without copying
 	// multi-megabyte log lines into the analysis request.
 	q := `SELECT l.source_id,'record',s.kind,l.level,l.time,1,'',substr(l.message,1,8192)
- FROM logs l JOIN sources s ON s.id=l.source_id WHERE l.id=?`
+ FROM logs l JOIN sources s ON s.id=l.source_id WHERE l.id=?` + agentScope(ctx, "s.agent_id")
 	if alarm {
 		q = `SELECT coalesce(a.source_id,0),a.category,coalesce(s.kind,'agent'),a.severity,a.last_seen,a.occurrences,a.resolution,substr(a.message,1,8192)
- FROM alarms a LEFT JOIN sources s ON s.id=a.source_id WHERE a.id=?`
+ FROM alarms a LEFT JOIN sources s ON s.id=a.source_id WHERE a.id=?` + agentScope(ctx, "coalesce(a.agent_id,s.agent_id)")
 	} else {
 		skip = id
 	}

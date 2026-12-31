@@ -53,6 +53,7 @@ export function gpuDiagnostic(m?: Metrics | null) {
 }
 
 export type Agent = {
+  group: string
   id: number
   removedAt?: number
   dockerEnabled?: boolean | null
@@ -134,7 +135,12 @@ export function alarmSource(row: Alarm | Log) {
   return row.source || ('category' in row && row.category !== 'log' ? healthKinds[row.category] : '')
 }
 export type Page<T> = { rows: T[]; more: boolean }
+export const roles = { admin: 'Yönetici', operator: 'Operatör', viewer: 'İzleyici' }
+export type Role = keyof typeof roles
+export type User = { id: number; username: string; role: Role }
+export const RoleContext = createContext<Role>('viewer')
 export type Overview = {
+  user: User
   agents: Agent[]
   open: number
   healthOpen: number
@@ -174,6 +180,14 @@ export async function api<T>(
   return data
 }
 
+// Other tabs share the same HttpOnly cookie. Drop cached rows and forms
+// when this browser signs out or switches accounts.
+const sessionChannel =
+  'BroadcastChannel' in window ? new BroadcastChannel('logscope-session') : undefined
+if (sessionChannel) sessionChannel.onmessage = () => location.reload()
+export function sessionChanged() {
+  sessionChannel?.postMessage('changed')
+}
 export const Clock = createContext({ tick: 0, reload: () => {} })
 export function useQuery<T>(path: string, live = true) {
   const { tick } = useContext(Clock)

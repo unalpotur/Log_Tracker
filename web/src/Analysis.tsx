@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, ScanSearch, RotateCw } from 'lucide-react'
-import { api, clock, message, when } from './api'
+import { api, clock, message, when, RoleContext } from './api'
 import { ErrorNote, Level } from './ui'
 import './analysis.css'
 
@@ -55,6 +55,7 @@ export function Analysis({ path }: { path: string }) {
     },
     [],
   )
+  if (useContext(RoleContext) === 'viewer') return null
   async function analyze() {
     // The retry button is removed while waiting. Keep keyboard focus on cancel.
     if (result) action.current?.focus()
