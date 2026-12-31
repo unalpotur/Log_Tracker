@@ -152,6 +152,15 @@ CREATE TABLE IF NOT EXISTS source_policies (
  window_min INTEGER NOT NULL, repeat_min INTEGER NOT NULL, quiet_min INTEGER NOT NULL,
  muted INTEGER NOT NULL, after_id INTEGER NOT NULL
 );
+-- The original three destination keys stay unchanged, including the
+-- authenticated data used by the vault and all pending delivery references.
+CREATE TABLE IF NOT EXISTS notification_targets (
+ id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('telegram','email','webhook')),
+ label TEXT NOT NULL DEFAULT '', removed INTEGER NOT NULL DEFAULT 0,
+ blocked_until INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO notification_targets(id,kind) VALUES('telegram','telegram'),('email','email'),('webhook','webhook');
+CREATE UNIQUE INDEX IF NOT EXISTS named_targets ON notification_targets(kind,label COLLATE NOCASE) WHERE removed=0;
 CREATE TABLE IF NOT EXISTS notification_channels (
  kind TEXT PRIMARY KEY, enabled INTEGER NOT NULL, revision INTEGER NOT NULL, config BLOB NOT NULL
 );

@@ -12,12 +12,16 @@ export const kinds = {
 }
 export type Kind = keyof typeof kinds
 export type Channel = {
+  id?: string
+  name?: string
+  adding?: boolean
   kind: Kind
   configured: boolean
   routing: RoutingPolicy
   destination?: string
   config: {
     enabled: boolean
+    signed?: boolean
     chat?: string
     host?: string
     port?: number

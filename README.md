@@ -532,9 +532,44 @@ HTTPS yönetici panelinde **Bildirimler** bölümünü açın. İlk kurulumda t�
 - **E-posta** için SMTP adresini, portu, tek gönderen ve tek alıcı adresini girin. [STARTTLS](https://pkg.go.dev/net/smtp#Client.StartTLS) veya doğrudan TLS gerekir. Kimlik doğrulamalı sunucularda kullanıcı adı ve PLAIN uyumlu parola veya uygulama parolası kullanın.
 - **Webhook** bir HTTPS adresine JSON gönderir. Yönlendirme takip edilmez. Alıcının 2xx yanıtı başarılı sayılır. Yeniden denemelerde aynı `Idempotency-Key` değeri kullanılır. [Örnek istek](docs/API.md#bildirimler) API belgesindedir.
 
-Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderilir. Mesajda ajan ve kaynak adı, seviye, tekrar sayısı ve tanımlıysa merkez bağlantısı yer alır. Ham log metni gönderilmez. Son 50 gönderim panelde görünür. Hatalı alarm gönderimleri 15 saniye, 1 dakika ve 5 dakika sonra yeniden denenir. Test gönderimleri tekrarlanmaz. Merkez yeniden başlarsa sıradaki işler devam eder. Alıcı yanıt vermeden bağlantı koparsa tekrar teslim mümkündür. Kanal değişikliği veya kaldırma, eski hedef için sırada bekleyen gönderimleri iptal eder.
+Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderilir. Mesajda ajan ve kaynak adı, seviye, tekrar sayısı ve tanımlıysa merkez bağlantısı yer alır. Ham log metni gönderilmez. Son 50 gönderim panelde görünür. Hatalı alarm gönderimleri 15 saniye, 1 dakika ve 5 dakika sonra yeniden denenir. Telegram hız sınırı dışında test gönderimleri tekrarlanmaz. Merkez yeniden başlarsa sıradaki işler devam eder. Alıcı yanıt vermeden bağlantı koparsa tekrar teslim mümkündür. Kanal değişikliği veya kaldırma, eski hedef için sırada bekleyen gönderimleri iptal eder.
 
 Özel ağdaki SMTP veya webhook sunucusu için merkezde `LOGSCOPE_NOTIFY_PRIVATE_HOSTS` değişkenine izin verdiğiniz tam hedef adlarını veya özel IP adreslerini virgülle ayırarak yazın. Örneğin `LOGSCOPE_NOTIFY_PRIVATE_HOSTS=posta.example.internal,hooks.example.internal`. Servis kurulumunda `/etc/logscope/server.env` dosyasını kullanıp merkezi yeniden başlatın. Özel hedefler için de geçerli TLS sertifikası gerekir. Loopback ve bağlantı yereli adresleri kabul edilmez.
+
+### Müşteri başına bildirim hedefi
+
+**Yeni hedef türü → Hedef ekle** bölümünden örneğin **Ankara** ve **İzmir** için iki ayrı Telegram hedefi tanımlayın. Her hedefte **0 kural → Müşteri grubu** ile ilgili grubu ve alarm türlerini seçin. Önizleme ile kapsamı doğrulayın. **Düzenle** bölümünden otomatik gönderimi açın. Yeni hedef başlangıçta hiçbir gruba gönderim yapmaz. Önceden tanımlı üç kanalın bağlantıları ve kuralları korunur. Aynı müşteriye iki hedef eşleşirse ikisine de gönderilir.
+
+- Telegram’da aynı hedef için 30 saniye içinde sırada biriken en az üç açılış, en çok 20 alarm içeren bir özete dönüşür. Kapanışlar, testler ve hatırlatmalar ayrı gönderilir. HTTP 429 alındığında `retry_after` kadar beklenir. Belirtilmemişse 30 saniye, en çok bir gün beklenir. Bu bekleme hata denemesi sayılmaz.
+- Webhook ayarında en az 32 baytlık rastgele bir **İmza anahtarı** tanımlayabilirsiniz. Aynı anahtarı alıcıya güvenli şekilde aktarın. Panel anahtarı tekrar göstermez. [İmza doğrulama sözleşmesi](docs/API.md#webhook-imzası).
+
+### Merkezi başka makineden izleme
+
+Merkezden bağımsız bir Linux makinesinde Python 3 ve systemd ile çalışır. Aşağıdaki komutlar paket dizininden uygulanır. Kaynak depoda dosyalar `deploy/` altındadır.
+
+```bash
+sudo install -D -m 0755 logscope_watch.py /usr/local/lib/logscope/logscope_watch.py
+sudo install -m 0644 logscope-watch.service logscope-watch.timer /etc/systemd/system/
+sudo touch /etc/logscope-watch.env
+sudo chmod 600 /etc/logscope-watch.env
+sudoedit /etc/logscope-watch.env
+```
+
+`/etc/logscope-watch.env` içinde merkezin HTTPS adresini ve bağımsız bir HTTPS bildirim alıcısını belirtin. Özel CA kullanıyorsanız yalnızca herkese açık CA sertifikasını izleyicinin okuyabileceği yere kurun.
+
+```ini
+LOGSCOPE_WATCH_URL=https://logs.example.org:18443
+LOGSCOPE_WATCH_WEBHOOK=https://alerts.example.org/incoming
+# LOGSCOPE_WATCH_CA=/etc/logscope-watch-ca.pem
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now logscope-watch.timer
+sudo systemctl list-timers logscope-watch.timer
+```
+
+İzleyici dakikada bir `/healthz` yanıtını denetler. Üç ardışık başarısızlıkta `{"service":"logscope","event":"down"}` ve düzelince `recovered` olayını gönderir. Gönderim başarısız olursa bir sonraki kontrolde güncel durumu yeniden değerlendirir. Merkezdeki Telegram ayarlarını ve anahtarları kullanmaz.
 
 ### Bildirim yönlendirme
 

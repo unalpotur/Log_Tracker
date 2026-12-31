@@ -3,6 +3,8 @@ package notify
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -18,7 +20,15 @@ import (
 	"time"
 )
 
+type RetryAfter struct{ Seconds int64 }
+
+func (e RetryAfter) Error() string {
+	return fmt.Sprintf("Telegram hız sınırı. %d saniye sonra yeniden denenecek.", e.Seconds)
+}
+
 type Event struct {
+	Summary  int    `json:"-"`
+	Critical int    `json:"-"`
 	ID       int64  `json:"deliveryId"`
 	Event    string `json:"event"`
 	Created  int64  `json:"created"`
@@ -32,6 +42,9 @@ type Event struct {
 }
 
 func (e Event) text() (string, string) {
+	if e.Summary > 1 {
+		return "Logscope · Alarm özeti", fmt.Sprintf("%d yeni alarm, %d kritik. Ayrıntıları Logscope panelinde inceleyin.", e.Summary, e.Critical)
+	}
 	title := "Logscope · " + map[string]string{"test": "Deneme bildirimi", "opened": "Alarm açıldı", "reminder": "Alarm tekrarladı", "resolved": "Alarm kapatıldı", "recovered": "Hata tekrarlanmadı"}[e.Event]
 	if e.Event == "test" {
 		return title, "Bu bir Logscope bağlantı testidir."
@@ -146,6 +159,14 @@ func (s *Sender) Send(ctx context.Context, kind string, c Config, e Event) error
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", fmt.Sprintf("logscope-%d", e.ID))
+	if kind == "webhook" && c.SigningKey != "" {
+		stamp := strconv.FormatInt(time.Now().Unix(), 10)
+		mac := hmac.New(sha256.New, []byte(c.SigningKey))
+		mac.Write([]byte(stamp + "."))
+		mac.Write(payload)
+		req.Header.Set("X-Logscope-Timestamp", stamp)
+		req.Header.Set("X-Logscope-Signature", fmt.Sprintf("sha256=%x", mac.Sum(nil)))
+	}
 	transport := &http.Transport{DialContext: s.dial, TLSClientConfig: s.tls, DisableKeepAlives: true}
 	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
@@ -153,6 +174,22 @@ func (s *Sender) Send(ctx context.Context, kind string, c Config, e Event) error
 		return errors.New("HTTPS bağlantısı kurulamadı. Hedef adresini, ağ iznini ve sertifikayı kontrol edin.")
 	}
 	defer resp.Body.Close()
+	if kind == "telegram" && resp.StatusCode == http.StatusTooManyRequests {
+		var info struct {
+			Parameters struct {
+				Retry int64 `json:"retry_after"`
+			} `json:"parameters"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&info)
+		seconds := info.Parameters.Retry
+		if seconds <= 0 {
+			seconds, _ = strconv.ParseInt(resp.Header.Get("Retry-After"), 10, 64)
+		}
+		if seconds <= 0 {
+			seconds = 30
+		}
+		return RetryAfter{Seconds: min(seconds, 86400)}
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("Hedef HTTP %d yanıtı verdi.", resp.StatusCode)
 	}

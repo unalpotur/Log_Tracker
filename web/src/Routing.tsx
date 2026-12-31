@@ -235,7 +235,14 @@ function RuleFields({
 }
 
 type Preview = {
-  channels: { kind: Kind; matched: boolean; enabled: boolean; configured: boolean }[]
+  channels: {
+    id: string
+    name?: string
+    kind: Kind
+    matched: boolean
+    enabled: boolean
+    configured: boolean
+  }[]
   muted: boolean
   pauseUntil: number
   locked: boolean
@@ -256,8 +263,11 @@ function PreviewResults({ result }: { result: Preview }) {
         const sends = c.matched && !reason
         const Icon = sends ? Check : Minus
         return (
-          <div className="route-result-row" key={c.kind}>
-            <span>{kinds[c.kind].name}</span>
+          <div className="route-result-row" key={c.id}>
+            <span>
+              {kinds[c.kind].name}
+              {c.name ? ' · ' + c.name : ''}
+            </span>
             <span className={'with-icon ' + (sends ? 'accent' : 'muted')}>
               <Icon size={16} />
               {!c.matched ? 'Kural dışı' : sends ? 'Gönderilir' : 'Eşleşti · ' + reason}
@@ -380,7 +390,8 @@ export function RoutingDialog({ channel, agents, close, saved }: DialogProps) {
       focusRule.current = null
     }
   }, [rules])
-  const name = channel === 'preview' ? '' : kinds[channel.kind].name
+  const name =
+    channel === 'preview' ? '' : kinds[channel.kind].name + (channel.name ? ' · ' + channel.name : '')
   const choices = data && { ...data, agents: agents.filter((a) => !a.removedAt) }
   const reset = !filtered && initial?.mode === 'filtered'
   const ready = choices && (filtered ? rules.every((r) => complete(r, choices)) : reset && confirm)
@@ -391,7 +402,7 @@ export function RoutingDialog({ channel, agents, close, saved }: DialogProps) {
     wait(true)
     try {
       const result = await api<{ cancelled: number }>(
-        'notifications/' + channel.kind + '/routing',
+        'notifications/' + (channel.id ?? channel.kind) + '/routing',
         'PUT',
         {
           version: channel.routing.version,

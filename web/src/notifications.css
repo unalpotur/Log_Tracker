@@ -197,3 +197,17 @@
     font-size: 0.8rem;
   }
 }
+
+.channel-name h3,
+.delivery-log li,
+.route-result-row > span {
+  overflow-wrap: anywhere;
+}
+.channel-help select.rule-select {
+  width: auto;
+  min-height: 44px;
+  max-width: 100%;
+}
+.channel-help label {
+  flex-wrap: wrap;
+}

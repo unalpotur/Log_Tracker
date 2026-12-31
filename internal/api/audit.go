@@ -31,6 +31,7 @@ var auditActions = map[string]string{
 	"PATCH /api/v1/sources/{id}":               "monitoring.source",
 	"POST /api/v1/alarms/resolve":              "monitoring.resolve",
 	"POST /api/v1/alarms/{id}/resolve":         "monitoring.resolve",
+	"POST /api/v1/notifications/targets":       "notification.save",
 	"PUT /api/v1/notifications/{kind}":         "notification.save",
 	"PUT /api/v1/notifications/{kind}/routing": "notification.routing",
 	"DELETE /api/v1/notifications/{kind}":      "notification.delete",

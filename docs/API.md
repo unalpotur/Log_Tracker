@@ -399,14 +399,15 @@ systemd ve Docker kaynağının iki geçerli envanterde bulunmaması da kesinti 
 
 ## Bildirimler
 
-Yönetici oturumu gerekir. Parolasız demo `403` döndürür. `{kind}` yerine `telegram`, `email` veya `webhook` kullanın.
+Yönetici oturumu gerekir. Parolasız demo `403` döndürür. `{kind}` yerine `telegram`, `email`, `webhook` veya adlandırılmış hedefin `id` değerini kullanın. `kind` taşıma yöntemidir. Ayar, test ve yönlendirme için hedefin `id` değerini kullanın.
 
 | Uç | İşlem |
 |---|---|
 | `GET /notifications` | `channels` içinde kanal durumu, `routing` ve gizli alanları çıkarılmış ayarlar, `history` içinde son 50 gönderim bulunur. |
+| `POST /notifications/targets` | `{"kind":"webhook","name":"Ankara","config":{"url":"https://example.org/alarms","enabled":false}}` gönderin. Yanıttaki `id` hedef kimliğidir. Yeni hedef, boş ve filtreli bir kapsamla başlar. |
 | `PUT /notifications/{kind}` | Kanalın ayarlarını kaydeder. `enabled` otomatik gönderimi yönetir. Değiştirilen kanalın sıradaki eski bildirimleri iptal edilir. |
 | `POST /notifications/{kind}/test` | Kayıtlı hedefe deneme gönderimini sıraya alır. `202` ve iş kimliği döner. Kanal başına 30 saniyede bir kullanılabilir. |
-| `DELETE /notifications/{kind}` | Bağlantı ayarını siler ve bekleyen işleri iptal eder. Geçmiş ve yönlendirme kuralları saklanır. |
+| `DELETE /notifications/{kind}` | Bağlantı ayarını siler ve bekleyen işleri iptal eder. Geçmiş saklanır. Yerleşik kanalın kuralları korunur, adlandırılmış hedefin kuralları kaldırılır. |
 
 Telegram için `chat` ve `token`, webhook için `url`, e-posta için `host`, `port`, `mode` (`starttls` veya `tls`), `from`, `to` ve gerekirse `username` ile `password` gönderin. Anahtar, parola ve tam webhook adresi geri dönmez. Bu alanları boş göndermek kayıtlı değeri korur. SMTP hedefi, bağlantı türü veya kullanıcı değişirse parola yeniden girilir. Gönderim durumları `pending`, `sent`, `failed` ve `cancelled` değerleridir.
 
@@ -422,6 +423,12 @@ Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örne
 ```
 
 `event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti veya çalışma durumu doğrulandı) veya `test` değerini alır. Sağlık bildirimlerinde ayrıca `category` bulunur. Ajan bağlantı bildiriminde `source` gönderilmez. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
+
+### Webhook imzası
+
+İsteğe bağlı `signingKey` en az 32 bayt olmalı. `signed` yanıtı yalnızca imza kullanıldığını gösterir. Aynı adreste boş anahtar eski değeri korur. `clearSigningKey: true` anahtarı kaldırır. Adres değiştiğinde anahtarı da yeniden tanımlayın.
+
+İmzalı POST isteğinde `X-Logscope-Timestamp` Unix saniyesidir. Alıcı, zaman damgasını ASCII olarak alıp tek bir nokta ve ham HTTP gövdesi ile birleştirir. Bu dizinin HMAC-SHA256 değerini anahtarla hesaplar. `X-Logscope-Signature` alanıyla `sha256=` önekini ve küçük harfli hex özeti sabit süreli karşılaştırır. Gövdeyi karşılaştırmadan önce yeniden JSON’a çevirmeyin. Alıcıda zaman toleransı belirleyin ve aynı `Idempotency-Key` ile gelen tekrarları ayırın.
 
 ## Bildirim yönlendirme
 

@@ -134,10 +134,6 @@ func (r routingRule) validate(tx *sql.Tx) (string, error) {
 
 func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 	kind := r.PathValue("kind")
-	if !slices.Contains(channels, kind) {
-		fail(w, 404, "Bilinmeyen kanal.")
-		return
-	}
 	var p routingPolicy
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if !parse(w, r, &p) {
@@ -152,6 +148,10 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	dest, err := findDestination(tx, kind)
+	if failed(w, err) {
+		return
+	}
 	err = tx.QueryRow("UPDATE notification_routing SET version=version+1,mode=? WHERE kind=? AND version=? RETURNING version", p.Mode, kind, p.Version).Scan(&p.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 409, "Kanal veya yönlendirme değişti. Pencereyi kapatıp güncel ayarları açın.")
@@ -200,7 +200,7 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 	if cancelled != 0 {
 		detail += fmt.Sprintf(" · %d gönderim iptal edildi", cancelled)
 	}
-	if !failed(w, s.commitChange(tx, r, 0, channelNames[kind], detail)) {
+	if !failed(w, s.commitChange(tx, r, 0, dest.title(), detail)) {
 		respond(w, object{"version": p.Version, "cancelled": cancelled})
 	}
 }
@@ -267,9 +267,9 @@ func (s *Server) previewRouting(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := tx.Query(`WITH x(agent_id,source_id,category,severity) AS
  (VALUES(?,nullif(?,0),?,?))
- SELECT p.kind,c.kind IS NOT NULL,coalesce(c.enabled,0),`+routeMatches+`,
+ SELECT p.kind,dest.kind,dest.label,c.kind IS NOT NULL,coalesce(c.enabled,0),`+routeMatches+`,
  coalesce(sp.muted,0),`+alarmPauseUntil+`
- FROM notification_routing p CROSS JOIN x
+ FROM notification_routing p JOIN notification_targets dest ON dest.id=p.kind AND dest.removed=0 CROSS JOIN x
  LEFT JOIN notification_channels c ON c.kind=p.kind
  LEFT JOIN sources s ON s.id=x.source_id LEFT JOIN source_policies sp ON sp.source_id=s.id
  ORDER BY p.kind`, req.AgentID, req.SourceID, category, req.Type, now())
@@ -281,12 +281,12 @@ func (s *Server) previewRouting(w http.ResponseWriter, r *http.Request) {
 	var muted bool
 	var pauseUntil int64
 	for rows.Next() {
-		var channel string
+		var id, channel, label string
 		var configured, enabled, matched bool
-		if failed(w, rows.Scan(&channel, &configured, &enabled, &matched, &muted, &pauseUntil)) {
+		if failed(w, rows.Scan(&id, &channel, &label, &configured, &enabled, &matched, &muted, &pauseUntil)) {
 			return
 		}
-		results = append(results, object{"kind": channel, "configured": configured, "enabled": enabled, "matched": matched})
+		results = append(results, object{"id": id, "name": label, "kind": channel, "configured": configured, "enabled": enabled, "matched": matched})
 	}
 	if !failed(w, rows.Err()) && !failed(w, tx.Commit()) {
 		respond(w, object{"channels": results, "muted": muted, "pauseUntil": pauseUntil, "locked": s.notificationsLocked})

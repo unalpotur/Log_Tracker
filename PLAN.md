@@ -39,7 +39,7 @@
 | 22. Log toplama ve disk sağlığı | Uygulandı | Uzun satır, kuyruk, saat farkı, disk alarmı ve temizlik |
 | 23. Alarm kalitesi | Uygulandı | Gruplama, seviye ve Türkçe eşleşme |
 | 24. Panel ve sorgular | Uygulandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
-| 25. Bildirim teslimi | Planlandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
+| 25. Bildirim teslimi | Uygulandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
 | 26. Oturum ve sunucu güvenliği | Planlandı | İki adımlı giriş, TLS ve systemd |
 | 27. Veri ömrü ve bakım | Planlandı | Saklama, yedekleme ve SSH anahtarı |
 | 28. Kalite denetimleri | Planlandı | CI, testler ve belgeler |
@@ -305,5 +305,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Diskli merkezde güncel arşivi ayrı salt okunur havuzdan sorgula. Yenilemelerde süren aramayı koru.
 - Filtreleri sayfa adresine yaz. Saat aralığı, eşleşme vurgusu, son tespite göre sıralama, alarm seviyesi ve toplu çözüm sun.
 - Erişilebilir adları ve alan kenarlıklarını düzelt. Sürümlü panel dosyalarını önbelleğe al ve sıkıştır.
+
+## Faz 25 — Bildirim teslimi
+
+- Aynı türde bağımsız, adlandırılmış hedefleri boş yönlendirme kapsamıyla oluştur. Var olan şifreli kayıtları, kapsamları ve teslimleri koru.
+- Telegram hız sınırına uy. Aynı hedefe bekleyen açılışları özetle. İsteğe bağlı imzalı webhook sun.
+- Başka bir makinede çalışan HTTPS sağlık denetleyicisini ve systemd zamanlayıcısını paketle. Gerçek alıcı ve dış makine kurulumu işletmeciye aittir.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

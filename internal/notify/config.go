@@ -16,17 +16,20 @@ import (
 )
 
 type Config struct {
-	Enabled  bool   `json:"enabled"`
-	URL      string `json:"url,omitempty"`
-	Token    string `json:"token,omitempty"`
-	Chat     string `json:"chat,omitempty"`
-	Host     string `json:"host,omitempty"`
-	Port     int    `json:"port,omitempty"`
-	Mode     string `json:"mode,omitempty"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
-	From     string `json:"from,omitempty"`
-	To       string `json:"to,omitempty"`
+	SigningKey      string `json:"signingKey,omitempty"`
+	Signed          bool   `json:"signed,omitempty"`
+	ClearSigningKey bool   `json:"clearSigningKey,omitempty"`
+	Enabled         bool   `json:"enabled"`
+	URL             string `json:"url,omitempty"`
+	Token           string `json:"token,omitempty"`
+	Chat            string `json:"chat,omitempty"`
+	Host            string `json:"host,omitempty"`
+	Port            int    `json:"port,omitempty"`
+	Mode            string `json:"mode,omitempty"`
+	Username        string `json:"username,omitempty"`
+	Password        string `json:"password,omitempty"`
+	From            string `json:"from,omitempty"`
+	To              string `json:"to,omitempty"`
 }
 
 var bot = regexp.MustCompile(`^[0-9]{4,20}:[a-zA-Z0-9_-]{20,100}$`)
@@ -40,7 +43,7 @@ func address(s string) bool {
 
 // A blank credential preserves the old value only for the original endpoint.
 func (c Config) Merge(kind string, old Config) (Config, error) {
-	for _, s := range []string{c.URL, c.Token, c.Chat, c.Host, c.Mode, c.Username, c.Password, c.From, c.To} {
+	for _, s := range []string{c.URL, c.Token, c.Chat, c.Host, c.Mode, c.Username, c.Password, c.From, c.To, c.SigningKey} {
 		if len(s) > 2048 || strings.ContainsAny(s, "\r\n\x00") {
 			return Config{}, errors.New("Geçersiz bildirim alanı.")
 		}
@@ -62,7 +65,16 @@ func (c Config) Merge(kind string, old Config) (Config, error) {
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || len(u.Hostname()) > 253 {
 			return Config{}, errors.New("Webhook için HTTPS adresi girin.")
 		}
-		return Config{Enabled: c.Enabled, URL: c.URL}, nil
+		if c.SigningKey != "" && (len(c.SigningKey) < 32 || c.ClearSigningKey) {
+			return Config{}, errors.New("İmza anahtarı en az 32 bayt olmalı.")
+		}
+		if !c.ClearSigningKey && c.SigningKey == "" && old.SigningKey != "" {
+			if c.URL != old.URL {
+				return Config{}, errors.New("Hedef değişti. İmza anahtarını yeniden girin veya imzalamayı kapatın.")
+			}
+			c.SigningKey = old.SigningKey
+		}
+		return Config{Enabled: c.Enabled, URL: c.URL, SigningKey: c.SigningKey}, nil
 	case "email":
 		if len(c.Host) > 253 || (!host.MatchString(c.Host) && net.ParseIP(c.Host) == nil) || c.Port < 1 || c.Port > 65535 ||
 			(c.Mode != "starttls" && c.Mode != "tls") || !address(c.From) || !address(c.To) {
@@ -74,6 +86,7 @@ func (c Config) Merge(kind string, old Config) (Config, error) {
 		if (c.Username == "") != (c.Password == "") {
 			return Config{}, errors.New("SMTP kullanıcısını ve parolayı birlikte girin. Sunucu değiştiyse parolayı yeniden girin.")
 		}
+		c.SigningKey, c.Signed, c.ClearSigningKey = "", false, false
 		c.Token = ""
 		c.URL = ""
 		c.Chat = ""
@@ -83,6 +96,8 @@ func (c Config) Merge(kind string, old Config) (Config, error) {
 }
 
 func (c Config) Public() Config {
+	c.Signed = c.SigningKey != ""
+	c.SigningKey = ""
 	c.Token = ""
 	c.Password = ""
 	c.URL = ""

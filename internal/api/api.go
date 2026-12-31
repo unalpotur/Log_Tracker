@@ -202,6 +202,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			"GET /api/v1/access":                        s.accessList,
 			"GET /api/v1/audit":                         s.auditList,
 			"GET /api/v1/notification-routing/targets":  s.routingTargets,
+			"POST /api/v1/notifications/targets":        s.createDestination,
 			"PUT /api/v1/notifications/{kind}/routing":  s.saveRouting,
 			"POST /api/v1/notification-routing/preview": s.previewRouting,
 			"GET /api/v1/maintenance-windows":           s.listWindows,

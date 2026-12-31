@@ -88,3 +88,32 @@ test('Kanal ayarı, gizli alanlar, test sonucu ve silme', async ({ page }) => {
   await dlg.getByText('Kaldırmayı onayla').click()
   await expect(send).toHaveCount(0)
 })
+
+test('Adlandırılmış webhook kural olmadan göndermez ve anahtarını göstermez', async ({ page }) => {
+  const root = 'http://127.0.0.1:17862/'
+  await page.request.post(root + 'api/v1/login', {
+    data: { password: process.env.TEST_LOGSCOPE_PASSWORD },
+  })
+  await page.goto(root + '#notifications')
+  await page.getByLabel('Yeni hedef türü').selectOption('webhook')
+  await page.getByRole('button', { name: 'Hedef ekle' }).click()
+  const form = page.getByRole('dialog')
+  await form.getByLabel('Hedef adı').fill('Ankara')
+  await form.getByLabel('Webhook adresi').fill('https://example.org/sample')
+  await form.getByLabel(/İmza anahtarı/).fill('local-test-only-'.repeat(3))
+  await form.getByLabel('Otomatik bildirimleri aç').check()
+  await checkLayout(page)
+  await form.getByRole('button', { name: 'Kaydet' }).click()
+  const row = page.locator('.channel-row').filter({ hasText: 'Ankara' })
+  await expect(row).toContainText('0 kural')
+  await checkLayout(page)
+  await row.getByRole('button', { name: /yönlendirme/ }).click()
+  await expect(form.getByText(/Ankara yönlendirmesi/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await row.getByRole('button', { name: /Düzenle/ }).click()
+  await expect(form.getByLabel(/İmza anahtarı/)).toHaveValue('')
+  await expect(form.getByLabel(/İmzalamayı kapat/)).toBeVisible()
+  await form.getByRole('button', { name: 'Kanalı kaldır' }).click()
+  await form.getByRole('button', { name: 'Kaldırmayı onayla' }).click()
+  await expect(row).toHaveCount(0)
+})

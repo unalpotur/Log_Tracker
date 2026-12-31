@@ -68,11 +68,6 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := r.PathValue("kind")
-	target, ok := channelNames[kind]
-	if !ok {
-		fail(w, 404, "Bilinmeyen kanal.")
-		return
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16384)
 	var change notify.Config
 	if r.Method == "PUT" && !parse(w, r, &change) {
@@ -83,6 +78,11 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	dest, err := findDestination(tx, kind)
+	if failed(w, err) {
+		return
+	}
+	target := dest.title()
 	var encrypted []byte
 	var revision int64
 	err = tx.QueryRow("SELECT config,revision FROM notification_channels WHERE kind=?", kind).Scan(&encrypted, &revision)
@@ -114,6 +114,15 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 	detail := ""
 	if r.Method == "DELETE" {
 		_, err = tx.Exec("DELETE FROM notification_channels WHERE kind=?", kind)
+		if err == nil && dest.Name != "" {
+			if _, err = tx.Exec("DELETE FROM notification_routes WHERE kind=?", kind); failed(w, err) {
+				return
+			}
+			if _, err = tx.Exec("DELETE FROM notification_routing WHERE kind=?", kind); failed(w, err) {
+				return
+			}
+			_, err = tx.Exec("UPDATE notification_targets SET removed=1 WHERE id=?", kind)
+		}
 	} else {
 		var old notify.Config
 		if len(encrypted) > 0 {
@@ -123,7 +132,7 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		var next notify.Config
-		next, err = change.Merge(kind, old)
+		next, err = change.Merge(dest.Kind, old)
 		if err != nil {
 			fail(w, 400, err.Error())
 			return
@@ -168,7 +177,12 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	result := []object{}
-	for _, kind := range channels {
+	targets, err := destinations(tx)
+	if failed(w, err) {
+		return
+	}
+	for _, dest := range targets {
+		kind := dest.ID
 		policy, err := loadRouting(tx, kind)
 		if failed(w, err) {
 			return
@@ -176,7 +190,7 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 		var raw []byte
 		err = tx.QueryRow("SELECT config FROM notification_channels WHERE kind=?", kind).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
-			result = append(result, object{"kind": kind, "configured": false, "config": notify.Config{}, "routing": policy})
+			result = append(result, object{"id": kind, "name": dest.Name, "kind": dest.Kind, "configured": false, "config": notify.Config{}, "routing": policy})
 			continue
 		}
 		if failed(w, err) {
@@ -186,12 +200,12 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 		if failed(w, err) {
 			return
 		}
-		result = append(result, object{"kind": kind, "configured": true, "config": c.Public(), "destination": c.Destination(kind), "routing": policy})
+		result = append(result, object{"id": kind, "name": dest.Name, "kind": dest.Kind, "configured": true, "config": c.Public(), "destination": c.Destination(dest.Kind), "routing": policy})
 	}
-	rows, err := tx.Query(`SELECT d.id,d.channel,d.event,d.state,d.attempts,d.created,d.next_at,d.error,
+	rows, err := tx.Query(`SELECT d.id,t.kind,t.label,d.event,d.state,d.attempts,d.created,d.next_at,d.error,
  COALESCE(d.alarm_id,0),coalesce(s.name,''),coalesce(a.name,''),coalesce(x.category,''),
  CASE WHEN d.state='pending' THEN `+alarmPauseUntil+` ELSE 0 END
- FROM deliveries d LEFT JOIN alarms x ON d.alarm_id=x.id LEFT JOIN sources s ON x.source_id=s.id
+ FROM deliveries d JOIN notification_targets t ON t.id=d.channel LEFT JOIN alarms x ON d.alarm_id=x.id LEFT JOIN sources s ON x.source_id=s.id
  LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id) ORDER BY d.id DESC LIMIT 50`, now())
 	if failed(w, err) {
 		return
@@ -201,11 +215,11 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, created, next, alarm, pauseUntil int64
 		var attempts int
-		var kind, event, state, reason, source, agent, category string
-		if failed(w, rows.Scan(&id, &kind, &event, &state, &attempts, &created, &next, &reason, &alarm, &source, &agent, &category, &pauseUntil)) {
+		var kind, name, event, state, reason, source, agent, category string
+		if failed(w, rows.Scan(&id, &kind, &name, &event, &state, &attempts, &created, &next, &reason, &alarm, &source, &agent, &category, &pauseUntil)) {
 			return
 		}
-		history = append(history, object{"id": id, "kind": kind, "event": event, "state": state, "attempts": attempts, "created": created, "next": next, "error": reason, "alarmId": alarm, "source": source, "agent": agent, "category": category, "pauseUntil": pauseUntil})
+		history = append(history, object{"id": id, "kind": kind, "name": name, "event": event, "state": state, "attempts": attempts, "created": created, "next": next, "error": reason, "alarmId": alarm, "source": source, "agent": agent, "category": category, "pauseUntil": pauseUntil})
 	}
 	if failed(w, rows.Err()) || failed(w, tx.Commit()) {
 		return
@@ -252,10 +266,14 @@ func (s *Server) RunNotifications(ctx context.Context) {
 }
 
 func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
-	var e notify.Event
-	var raw []byte
-	var attempts int
-	var source, agent int64
+	type job struct {
+		event         notify.Event
+		raw           []byte
+		attempts      int
+		target        string
+		source, agent int64
+	}
+	var jobs []job
 	// A scheduled window may start while we wait behind a write. Take the
 	// timestamp after acquiring the connection and release it before network I/O.
 	conn, err := s.db.Conn(ctx)
@@ -263,7 +281,11 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 		return false, err
 	}
 	at := now()
-	err = conn.QueryRowContext(ctx, `SELECT d.id,d.event,d.created,
+	limit := 1
+	if kind == "telegram" {
+		limit = 32
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT d.channel,d.id,d.event,d.created,
  CASE WHEN d.event='opened' AND d.attempts=0 AND EXISTS (
    SELECT 1 FROM maintenance_windows w WHERE w.agent_id=coalesce(x.agent_id,s.agent_id)
    AND (w.source_id IS NULL OR w.source_id=x.source_id)
@@ -272,19 +294,58 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
  coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0),coalesce(nullif(x.category,'log'),'')
  FROM deliveries d JOIN notification_channels c ON c.kind=d.channel AND c.revision=d.revision
  JOIN notification_routing p ON p.kind=c.kind
+ JOIN notification_targets dest ON dest.id=c.kind AND dest.removed=0
  LEFT JOIN alarms x ON x.id=d.alarm_id LEFT JOIN sources s ON x.source_id=s.id LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id)
- WHERE d.channel=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
+ WHERE dest.kind=? AND dest.blocked_until<=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
  AND (d.event='test' OR `+routeMatches+`)
  AND NOT EXISTS (SELECT 1`+alarmWindow+`)
  AND NOT EXISTS (SELECT 1 FROM deliveries prior WHERE prior.channel=d.channel AND prior.alarm_id=d.alarm_id
  AND prior.state='pending' AND prior.id<d.id)
- ORDER BY d.next_at,d.id LIMIT 1`, kind, at, at).Scan(&e.ID, &e.Event, &e.Created, &e.Count, &attempts, &raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &source, &agent, &e.Category)
-	conn.Close()
-	if err == sql.ErrNoRows {
-		return false, nil
+ ORDER BY d.next_at,d.id LIMIT ?`, kind, at, at, at, limit)
+	if err != nil {
+		conn.Close()
+		return false, err
 	}
+	for rows.Next() {
+		var j job
+		e := &j.event
+		if err = rows.Scan(&j.target, &e.ID, &e.Event, &e.Created, &e.Count, &j.attempts, &j.raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &j.source, &j.agent, &e.Category); err != nil {
+			break
+		}
+		if len(jobs) > 0 {
+			lead := jobs[0]
+			if j.target != lead.target || e.Event != "opened" || j.attempts != lead.attempts || e.Created < lead.event.Created-30000 || e.Created > lead.event.Created+30000 {
+				continue
+			}
+		}
+		jobs = append(jobs, j)
+		if e.Event != "opened" || len(jobs) >= 20 {
+			break
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	conn.Close()
 	if err != nil {
 		return false, err
+	}
+	if len(jobs) == 0 {
+		return false, nil
+	}
+	if len(jobs) < 3 {
+		jobs = jobs[:1]
+	}
+	lead := jobs[0]
+	e, source, agent, attempts := lead.event, lead.source, lead.agent, lead.attempts
+	if len(jobs) > 1 {
+		e.Summary = len(jobs)
+		for _, j := range jobs {
+			if j.event.Level == "critical" {
+				e.Critical++
+			}
+		}
 	}
 	if e.Alarm > 0 && s.publicURL != "" {
 		e.Link = fmt.Sprintf("%s/#alarms?agent=%d", s.publicURL, agent)
@@ -296,7 +357,7 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 		}
 		e.Link += "&state=all"
 	}
-	cfg, err := s.vault.Read(kind, raw)
+	cfg, err := s.vault.Read(lead.target, lead.raw)
 	if err != nil {
 		return false, err
 	}
@@ -309,7 +370,14 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 	t := now()
 	var finished any = t
 	next := t
-	if sendErr != nil {
+	var rate notify.RetryAfter
+	limited := kind == "telegram" && errors.As(sendErr, &rate)
+	if limited {
+		state, reason = "pending", rate.Error()
+		finished = nil
+		next = t + rate.Seconds*1000
+		attempts-- // a rate-limit delay does not spend the failure budget
+	} else if sendErr != nil {
 		state, reason = "failed", sendErr.Error()
 		delays := []int64{15000, 60000, 300000}
 		if attempts <= len(delays) && e.Event != "test" {
@@ -323,14 +391,21 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec("UPDATE deliveries SET state=?,attempts=?,next_at=?,finished=?,error=?,occurrences=? WHERE id=? AND state='pending'", state, attempts, next, finished, reason, e.Count, e.ID)
-	if err != nil {
-		return false, err
+	if limited {
+		if _, err = tx.Exec("UPDATE notification_targets SET blocked_until=? WHERE id=?", next, lead.target); err != nil {
+			return false, err
+		}
 	}
-	if state == "failed" && e.Event == "opened" {
-		_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE alarm_id=? AND channel=? AND state='pending'", t, e.Alarm, kind)
+	for _, j := range jobs {
+		_, err = tx.Exec("UPDATE deliveries SET state=?,attempts=?,next_at=?,finished=?,error=?,occurrences=? WHERE id=? AND state='pending'", state, attempts, next, finished, reason, j.event.Count, j.event.ID)
 		if err != nil {
 			return false, err
+		}
+		if state == "failed" && j.event.Event == "opened" {
+			_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE alarm_id=? AND channel=? AND state='pending'", t, j.event.Alarm, j.target)
+			if err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, tx.Commit()

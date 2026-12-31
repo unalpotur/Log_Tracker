@@ -21,6 +21,7 @@ const states = {
   cancelled: { name: 'İptal edildi', icon: X },
 }
 type Delivery = {
+  name?: string
   pauseUntil?: number
   id: number
   kind: Kind
@@ -47,7 +48,7 @@ function EditChannel({
   saved: (msg: string) => void
 }) {
   const { kind, configured, config } = channel
-  const name = kinds[kind].name
+  const name = kinds[kind].name + (channel.name ? ' · ' + channel.name : '')
   const [busy, wait] = useState(false)
   const [remove, ask] = useState(false)
   const [error, report] = useState('')
@@ -60,7 +61,11 @@ function EditChannel({
       kind === 'telegram'
         ? { chat: text('chat').trim(), token: text('token').trim() }
         : kind === 'webhook'
-          ? { url: text('url').trim() }
+          ? {
+              url: text('url').trim(),
+              signingKey: text('signingKey'),
+              clearSigningKey: form.has('clearSigningKey'),
+            }
           : {
               host: text('host').trim(),
               port: Number(text('port')),
@@ -73,8 +78,17 @@ function EditChannel({
     wait(true)
     report('')
     try {
+      if (channel.adding) {
+        await api('notifications/targets', 'POST', {
+          name: text('name').trim(),
+          kind,
+          config: { ...body, enabled },
+        })
+        saved('Hedef kaydedildi. Alarm göndermek için yönlendirme kuralı tanımlayın.')
+        return
+      }
       await api(
-        'notifications/' + kind,
+        'notifications/' + (channel.id ?? kind),
         remove ? 'DELETE' : 'PUT',
         remove ? undefined : { ...body, enabled },
       )
@@ -98,10 +112,23 @@ function EditChannel({
         {remove ? (
           <p>
             Bu kanalın kayıtlı bağlantı bilgileri silinecek ve sıradaki bildirimleri iptal edilecek.
-            Gönderim geçmişi ve yönlendirme kuralları saklanır.
+            {channel.name
+              ? 'Hedefin yönlendirme kuralları kaldırılır. Gönderim geçmişi saklanır.'
+              : 'Gönderim geçmişi ve yönlendirme kuralları saklanır.'}
           </p>
         ) : (
           <>
+            {channel.adding && (
+              <>
+                <label className="field">
+                  Hedef adı
+                  <input required maxLength={48} name="name" placeholder="Ör. Ankara operasyon" />
+                </label>
+                <p className="notify-hint">
+                  Yeni hedefe yalnızca yönlendirme kuralı tanımladıktan sonra alarm gönderilir.
+                </p>
+              </>
+            )}
             {kind === 'telegram' ? (
               <>
                 <label className="field">
@@ -141,6 +168,21 @@ function EditChannel({
                     placeholder={configured ? 'Değiştirmek için yazın' : 'https://…'}
                   />
                 </label>
+                <label className="field">
+                  İmza anahtarı (isteğe bağlı)
+                  <input
+                    type="password"
+                    name="signingKey"
+                    minLength={32}
+                    autoComplete="new-password"
+                    placeholder={config.signed ? 'Kayıtlı anahtarı koru' : 'En az 32 karakter'}
+                  />
+                </label>
+                {config.signed && (
+                  <label className="notify-check">
+                    <input type="checkbox" name="clearSigningKey" /> İmzalamayı kapat ve anahtarı kaldır
+                  </label>
+                )}
                 <p className="notify-hint">
                   HTTPS üzerinden JSON gönderilir.{' '}
                   {configured ? 'Kayıtlı hedef ' + channel.destination + '. ' : ''}Adresin gizli bölümü
@@ -272,7 +314,10 @@ function DeliveryRow({ row }: { row: Delivery }) {
             : 'Kanal bağlantı testi'}
         </small>
       </div>
-      <span>{kinds[row.kind].name}</span>
+      <span>
+        {kinds[row.kind].name}
+        {row.name ? ' · ' + row.name : ''}
+      </span>
       <time dateTime={new Date(row.created).toISOString()}>{when(row.created)}</time>
       <div>
         <span className={'with-icon delivery-' + row.state}>
@@ -293,19 +338,25 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
   const { reload } = useContext(Clock)
   const { data, error } = useQuery<Overview>(demo ? '' : 'notifications')
   const [editing, edit] = useState<Channel>()
+  const [newKind, setKind] = useState<Kind>('telegram')
   const [routing, route] = useState<Channel | 'preview'>()
   const [busy, wait] = useState<Kind>()
   const [feedback, info] = useState('')
   const [testId, setTestId] = useState<number>()
   const result = data?.history.find((row) => row.id === testId)
   const [failure, report] = useState('')
-  async function test(kind: Kind) {
+  async function test(item: Channel) {
+    const kind = item.kind
     report('')
     wait(kind)
     info('')
     setTestId(undefined)
     try {
-      const queued = await api<{ id: number }>('notifications/' + kind + '/test', 'POST', {})
+      const queued = await api<{ id: number }>(
+        'notifications/' + (item.id ?? kind) + '/test',
+        'POST',
+        {},
+      )
       setTestId(queued.id)
       info(kinds[kind].name + ' testi sıraya alındı.')
       reload()
@@ -334,7 +385,11 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
         <div className="channel-head">
           <div className="spread wrap">
             <h2>Bildirim kanalları</h2>
-            {data && <span className="muted">{count} / 3 etkin</span>}
+            {data && (
+              <span className="muted">
+                {count} / {list.length} etkin
+              </span>
+            )}
           </div>
           <p>
             Alarmların açılışını ve kapanışını iletin. Mesajda ajan, kaynak ve tekrar sayısı yer alır.
@@ -342,11 +397,14 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
           </p>
         </div>
         {!demo && !data && !error && <p className="empty">Kanallar yükleniyor…</p>}
-        {(Object.keys(kinds) as Kind[]).map((kind) => {
-          const item = list.find((c) => c.kind === kind)
-          const { icon: Icon, name, detail } = kinds[kind]
+        {(list.length
+          ? list.map((item) => ({ kind: item.kind, item }))
+          : (Object.keys(kinds) as Kind[]).map((kind) => ({ kind, item: undefined }))
+        ).map(({ kind, item }) => {
+          const { icon: Icon, detail } = kinds[kind]
+          const name = kinds[kind].name + (item?.name ? ' · ' + item.name : '')
           return (
-            <div key={kind} className="channel-row">
+            <div key={item?.id ?? kind} className="channel-row">
               <div className="channel-name">
                 <Icon />
                 <div>
@@ -356,7 +414,13 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
               </div>
               <span className={'status ' + (item?.config.enabled ? 'online' : '')}>
                 <i />
-                {item?.config.enabled ? 'Açık' : item?.configured ? 'Kapalı' : 'Kurulmadı'}
+                {item?.name && item.routing.mode === 'filtered' && !item.routing.rules.length
+                  ? 'Kural bekliyor'
+                  : item?.config.enabled
+                    ? 'Açık'
+                    : item?.configured
+                      ? 'Kapalı'
+                      : 'Kurulmadı'}
               </span>
               <div className="channel-actions">
                 {item && (
@@ -388,7 +452,7 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
                   <button
                     className="link"
                     disabled={!!busy}
-                    onClick={() => test(kind)}
+                    onClick={() => test(item)}
                     aria-label={'Test gönder · ' + name}
                   >
                     <Send />
@@ -412,6 +476,41 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
             </div>
           )
         })}
+        {data && !demo && (
+          <div className="channel-help inline wrap">
+            <label className="inline">
+              Yeni hedef türü{' '}
+              <select
+                className="rule-select"
+                value={newKind}
+                onChange={(e) => setKind(e.target.value as Kind)}
+              >
+                {(Object.keys(kinds) as Kind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {kinds[k].name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="secondary"
+              disabled={!!busy}
+              onClick={() => {
+                setTestId(undefined)
+                info('')
+                edit({
+                  kind: newKind,
+                  adding: true,
+                  configured: false,
+                  config: { enabled: false },
+                  routing: { mode: 'filtered', rules: [], version: 1 },
+                })
+              }}
+            >
+              Hedef ekle
+            </button>
+          </div>
+        )}
         <div className="channel-help">
           <a className="link" href="#agents">
             <Radio />
@@ -434,7 +533,10 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
       {feedback && (
         <p role="status" className={result?.state === 'failed' ? 'danger' : 'accent'}>
           {result && result.state !== 'pending'
-            ? kinds[result.kind].name + ' testi · ' + states[result.state].name
+            ? kinds[result.kind].name +
+              (result.name ? ' · ' + result.name : '') +
+              ' testi · ' +
+              states[result.state].name
             : feedback}
         </p>
       )}
