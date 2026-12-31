@@ -101,6 +101,19 @@ Silme deneylerini yalnızca geçici bir test arşivinde, uydurma verilerle yapı
 
 Yerel tarayıcı denemesinde 10.429 örnek logun 3.839'u süreyi aşmıştı. İptal sonrası kayıt sayısı değişmedi. Elle onaylanan ilk 2.000 log ve zamanlayıcının sildiği 1.839 log sonrasında 6.590 kayıt kaldı. SQLite bütünlük ve dış anahtar kontrolleri geçti.
 
+## Faz 13 kabul kontrolleri
+
+Yalnızca silinebilir bir Linux test makinesinde, ayrı bir HTTPS merkezi ve deneme hesabıyla çalışın.
+
+1. Önceki sürümü kurun. Bir servis için takibi açıp ajan ve kaynak kimliklerini, takip başlangıcını ve okuma konumunu kaydedin. Merkezi yükseltin. Eski ajan envanter göndermeye devam etmeli.
+2. **Ajanı yönet → Ajanı güncelle** ile parmak izini makinenin konsolundan doğrulayın. Yanlış kayıtla işlem dosyaları değiştirmemeli. Doğru kayıtta yeni süreç aynı kaynakları ve merkezdeki dosya özetini bildirmeli. Okuma konumu ilerlemeli.
+3. Test servisinin yeni dosyayla başlatılmasını engelleyin. İşlem başarısız olmalı. Eski dosyanın SHA-256 özeti ve servisin çalışır durumu korunmalı. Teste özel systemd ayarını geri alın.
+4. Servisi durdurup birim dosyasını, ajan dosyasını ve CA sertifikasını yedek bir dizine taşıyın. Ajan hesabını ve `agent.env` dosyasını koruyun. **Ajanı onar** sonrasında `systemctl is-enabled logscope-agent` ve `systemctl is-active logscope-agent` başarılı olmalı. Takip konumu sıfırlanmamalı.
+5. Kaldırmayı yanlış ve doğru ajan adıyla deneyin. Onaydan sonra yalnızca standart ajan bileşenleri kalkmalı. Ajan anahtarı reddedilmeli. Önceki kaynak logları erişilebilir kalmalı. Aynı adla yeni kayıtta izleme kapalı başlamalı.
+6. Bağlantı kurmamış ayrı bir kayıt için **Yalnızca merkezden çıkar** seçin. SSH isteği yapılmamalı. Ajan listesinde **Kaldırılanlar** filtresini ve işlem geçmişini kontrol edin.
+
+Ubuntu 22.04 amd64 sanal makinesinde önceki sürümden geçiş, hatalı kimlik, systemd başlatma hatasında geri dönüş, eksik dosyaların onarımı, kaldırma ve aynı adla yeniden kurulum denendi. Chrome ile güncelleme, onarım ve kaldırma sonrasında eski arşiv açıldı. Çevrimdışı kayıt seçeneği API ve tarayıcı testlerinde doğrulandı. ARM64 paketi için fiziksel donanım testi bekliyor.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.

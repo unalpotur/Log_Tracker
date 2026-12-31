@@ -128,6 +128,14 @@ type Remote struct {
 func (r *Remote) Close() { r.client.Close() }
 
 func Open(ctx context.Context, req Request) (*Remote, error) {
+	return open(ctx, req, false)
+}
+
+func OpenInstalled(ctx context.Context, req Request) (*Remote, error) {
+	return open(ctx, req, true)
+}
+
+func open(ctx context.Context, req Request, installed bool) (*Remote, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -145,7 +153,7 @@ func Open(ctx context.Context, req Request) (*Remote, error) {
 		return nil, err
 	}
 	r := &Remote{client: c}
-	if err = r.check(req.Docker); err != nil {
+	if err = r.check(req.Docker, installed); err != nil {
 		r.Close()
 		return nil, err
 	}
@@ -157,20 +165,25 @@ test "$(uname -s)" = Linux && test -d /run/systemd/system || exit 21
 for tool in systemctl journalctl tar bash flock; do command -v "$tool" >/dev/null || exit 21; done
 if test "$(id -u)" != 0; then command -v sudo >/dev/null || exit 22; fi
 getent group systemd-journal >/dev/null || exit 23
-test ! -e /usr/local/bin/logscope-agent && test ! -e /etc/systemd/system/logscope-agent.service || exit 24
 uname -m
+`
+const checkNew = `
+test ! -e /usr/local/bin/logscope-agent && test ! -e /etc/systemd/system/logscope-agent.service || exit 24
 `
 const checkDocker = `
 command -v docker >/dev/null && getent group docker >/dev/null && test -S /var/run/docker.sock || exit 25
 `
 
-func (r *Remote) check(docker bool) error {
+func (r *Remote) check(docker, installed bool) error {
 	session, err := r.client.NewSession()
 	if err != nil {
 		return noConnection
 	}
 	defer session.Close()
 	cmd := checkHost
+	if !installed {
+		cmd += checkNew
+	}
 	if docker {
 		cmd += checkDocker
 	}
@@ -225,15 +238,19 @@ set -eu
 umask 077
 work=$(mktemp -d /var/tmp/logscope.XXXXXXXX)
 cleanup() {
-  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input; do
+  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input maintain-agent.sh expected ca.conf docker.conf; do
     if test -f "$work/$file"; then unlink "$work/$file"; fi
   done
-  rmdir "$work"
+  rmdir "$work" || true
 }
 trap cleanup EXIT
 cd "$work"
 printf "LOGSCOPE_READY\n"
 tar -xf -
+if test -f maintain-agent.sh; then
+  LOGSCOPE_REMOTE_MAINTENANCE=1 /bin/bash ./maintain-agent.sh
+  exit 0
+fi
 set --
 if test -f docker; then set -- --docker; fi
 if test -f nvidia; then set -- "$@" --nvidia; fi
@@ -287,6 +304,16 @@ func (r *Remote) Install(password string, bundle io.Reader) error {
 						return errors.New("Bu makinede bir kurulum zaten var veya devam ediyor.")
 					case 44:
 						return errors.New("Hedefte systemd ajanın CA sertifikası yolunu yükleyemedi. systemd sürümünü ve servis ayarlarını kontrol edin.")
+					case 45:
+						return errors.New("Hedefteki ajan ayarları, merkez adresi veya ajan anahtarı bu kayıtla eşleşmedi. Dosyalar değiştirilmedi.")
+					case 46:
+						return errors.New("Standart Logscope hesabı veya dosya sahipliği doğrulanamadı. Özel servis ayarlarını kontrol edin.")
+					case 47:
+						return errors.New("Çalışan ajan veya servis dosyası bulunamadı. Ajanı onar seçeneğini kullanın.")
+					case 48:
+						return errors.New("Bakım tamamlanamadı. Önceki dosyalar ve servis durumu geri yüklendi.")
+					case 49:
+						return errors.New("Önceki duruma dönüş doğrulanamadı. Makinede logscope-agent servisini ve özel yedek dizinini kontrol edin.")
 					}
 					return errors.New("Kurulum tamamlanamadı. Hedefteki systemd durumunu ve kurulum izinlerini kontrol edin.")
 				}

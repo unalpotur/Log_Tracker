@@ -37,7 +37,9 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) rotate(w http.ResponseWriter, r *http.Request) {
 	id := number(r.PathValue("id"))
 	key := secret()
-	err := s.db.QueryRowContext(r.Context(), "UPDATE agents SET token_hash=? WHERE id=? RETURNING id", digest(key), id).Scan(&id)
+	err := s.db.QueryRowContext(r.Context(), `UPDATE agents SET token_hash=? WHERE id=?
+ AND NOT EXISTS (SELECT 1 FROM agent_state WHERE agent_id=agents.id AND removed>0)
+ AND NOT EXISTS (SELECT 1 FROM agent_jobs WHERE agent_id=agents.id AND finished=0) RETURNING id`, digest(key), id).Scan(&id)
 	if !failed(w, err) {
 		respond(w, object{"id": id, "token": key})
 	}
@@ -74,7 +76,13 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if !validAgentTx(w, r, tx, id) {
+		return
+	}
 	at := now()
+	if failed(w, recordBuild(tx, id, r.Header.Get("X-Logscope-Build"), at)) {
+		return
+	}
 	_, err = tx.Exec("UPDATE agents SET host=?,ip=?,issue=? WHERE id=?", req.Host, req.IP, req.Issue, id)
 	if failed(w, err) {
 		return
@@ -158,6 +166,14 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var archived bool
+	if failed(w, tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sources s JOIN agent_state a ON s.agent_id=a.agent_id WHERE s.id=? AND a.removed>0)`, id).Scan(&archived)) {
+		return
+	}
+	if archived {
+		fail(w, 409, "Kaldırılmış ajanın takip ayarları değiştirilemez.")
+		return
+	}
 	if req.FollowReplacements != nil {
 		var kind string
 		if failed(w, tx.QueryRow("SELECT kind FROM sources WHERE id=?", id).Scan(&kind)) {

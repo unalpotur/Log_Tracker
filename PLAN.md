@@ -22,7 +22,7 @@
 | 10.1. Kalıcı Docker takibi | Uygulandı, gerçek Compose yeniden oluşturma testi geçti | Diğer makinelerde ajan sürümünü ve Compose etiketlerini doğrulama |
 | 11. Sistem ölçümleri | Uygulandı, Linux amd64 ve NVIDIA GPU ile denendi | Diğer makinelerde ajan yükseltme ve arm64 donanım denemesi |
 | 12. Veri koruma | Uygulandı, ayrı test arşivinde doğrulandı | Kuruma uygun saklama süresini ve maskelenecek alanları belirleme |
-| 13. Ajan yönetimi | Başlatılmadı | Güncelleme, onarım ve kaldırma |
+| 13. Ajan yönetimi | Uygulandı, Ubuntu 22.04 amd64 sanal makinesinde doğrulandı | Diğer dağıtımlarda ve arm64 donanımda bakım denemesi |
 | 14. Hata analizi | Başlatılmadı | Yapay zekâ ile açıklama ve çözüm önerileri |
 | 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
 
@@ -145,5 +145,13 @@
 - Merkezde yeni logların parola, erişim anahtarı, e-posta adresi ve belirlenen alanlarını kayıttan önce maskeleme. Kayıt oluşturmadan örnek mesajla deneme. Mevcut ajanlı kurulumlarda otomatik bir içerik değişikliği yapılmaz.
 
 **Kabul ölçütü** — Onaysız, başka oturuma ait, tekrarlanan ve süresi geçmiş silme istekleri reddedilir. Yarım kalan paketler, kayan alarm penceresi, kaynak kimlikleri ve bildirim kuyruğu korunur. Arşiv tamamen boşalsa bile sonraki logun kimliği ilerler. Alarm kuralları özgün içerikle çalışırken arşiv, canlı akış ve yeni alarm metinlerinde yalnızca maskelenmiş sonuç görünür. Ayarlar yeniden başlatmadan sonra korunur. Demo yalnızca önizlemeye izin verir.
+
+## Faz 13 — Ajan yönetimi
+
+- **Ajanlar → makine → Ajanı yönet** ekranında sürüm karşılaştırması ve son on bakım işlemi. Eski ajanlar sürüm göndermeden çalışmaya devam eder.
+- HTTPS yönetici oturumu, doğrulanmış SSH sunucu anahtarı ve makinedeki merkez adresi ile ajan anahtarının eşleşmesi. Güncellemede çalışan dosyanın değişimi, onarımda standart systemd birimi ve varsa merkez CA sertifikasının yeniden kurulması.
+- Adı yazarak kaldırma, anahtar iptali, takibi durdurma ve geçmişi koruma. Ulaşılamayan ajanlar için uzak makineye dokunmadan yalnızca merkezden çıkarma.
+
+**Kabul ölçütü** — Hatalı hedef veya kimlikte dosyalara dokunulmaz. Servis başlatılamadığında önceki dosyalar geri yüklenir. Güncelleme ve onarımın doğrulanması için beklenen dosya özetiyle yeni bir süreçten servis envanteri gerekir. Kaynak kimliği, seçim, okuma konumu ve geçmiş korunur. Kaldırılan ajan veri gönderemez, yeni sağlık alarmı açmaz ve aynı adla tekrar kurulabilir. SSH parolası işlem geçmişine yazılmaz.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

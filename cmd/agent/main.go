@@ -4,10 +4,15 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -34,6 +39,14 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	}
+	// Read the running inode once, even when an upgrade has replaced the path.
+	if exe, err := os.Open("/proc/self/exe"); err == nil {
+		h := sha256.New()
+		if _, err := io.Copy(h, exe); err == nil {
+			c.Build = fmt.Sprintf("%s:%x:%s", runtime.GOARCH, h.Sum(nil), rand.Text())
+		}
+		exe.Close()
 	}
 	if !*once {
 		go c.RunMetrics(ctx, false)

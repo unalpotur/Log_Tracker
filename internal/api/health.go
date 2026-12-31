@@ -49,6 +49,7 @@ func openOffline(tx *sql.Tx, at int64) error {
 	rows, err := tx.Query(`INSERT INTO alarms(agent_id,category,fingerprint,severity,message,first_seen,last_seen)
  SELECT id,'agent_offline',?,'critical','Ajan çevrimdışı',last_seen+?,last_seen+?
  FROM agents WHERE last_seen>0 AND last_seen<=?
+ AND NOT EXISTS(SELECT 1 FROM agent_state WHERE agent_id=agents.id AND removed>0)
  AND NOT EXISTS (SELECT 1 FROM alarms WHERE agent_id=agents.id AND resolved IS NULL)
  RETURNING id`, digest("agent_offline"), offlineAfter, offlineAfter, at-offlineAfter)
 	if err != nil {

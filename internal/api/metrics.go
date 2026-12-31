@@ -50,6 +50,9 @@ func (s *Server) ingestMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if !validAgentTx(w, r, tx, agent) {
+		return
+	}
 	at := now()
 	if failed(w, saveMetrics(tx, agent, at, m)) {
 		return

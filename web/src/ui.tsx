@@ -71,6 +71,12 @@ export function ErrorNote({ text, retry }: { text?: string; retry?: () => void }
   )
 }
 export function Status({ agent }: { agent: Agent }) {
+  if (agent.removedAt)
+    return (
+      <span className="status" title={when(agent.removedAt)}>
+        Kaldırıldı
+      </span>
+    )
   return (
     <span
       title={agent.lastSeen ? when(agent.lastSeen) : 'İlk bağlantı bekleniyor'}

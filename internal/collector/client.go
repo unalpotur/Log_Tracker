@@ -24,6 +24,7 @@ type SourceReader interface {
 }
 
 type Client struct {
+	Build         string
 	server, token string
 	client        *http.Client
 	source        SourceReader
@@ -59,6 +60,10 @@ func (c *Client) post(ctx context.Context, path string, value, dest any) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	// An optional header keeps the inventory JSON compatible with older servers.
+	if path == "sync" && c.Build != "" {
+		req.Header.Set("X-Logscope-Build", c.Build)
+	}
 	res, err := c.client.Do(req)
 	if err != nil {
 		return err

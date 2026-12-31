@@ -30,6 +30,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
       SELECT coalesce(x.agent_id,y.agent_id) AS machine, count(*) AS total, sum(x.category!='log') AS health
       FROM alarms x LEFT JOIN sources y ON y.id=x.source_id WHERE x.resolved IS NULL GROUP BY machine)
       SELECT a.id,a.name,a.host,a.ip,a.last_seen,a.issue,
+      coalesce((SELECT removed FROM agent_state WHERE agent_id=a.id),0),
       count(CASE WHEN present=1 AND kind='service' THEN 1 END),
       count(CASE WHEN present=1 AND kind='docker' THEN 1 END),
       count(CASE WHEN tracked=1 THEN 1 END),
@@ -45,13 +46,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	agents := []object{}
 	var open, healthOpen int64
 	for rows.Next() {
-		var id, last, services, dockers, tracked, issues, alarms, health int64
+		var id, last, removed, services, dockers, tracked, issues, alarms, health int64
 		var name, host, ip, issue, sample string
-		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
+		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &removed, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
 			return
 		}
 		agents = append(agents, object{"id": id, "name": name, "host": host, "ip": ip, "lastSeen": last, "issue": issue, "services": services,
-			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "metrics": json.RawMessage(sample), "online": last > 0 && at-last < offlineAfter})
+			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
 		open += alarms
 		healthOpen += health
 	}

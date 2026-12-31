@@ -1,5 +1,6 @@
 """Smoke-test a built Linux package using a disposable local TLS identity."""
 import contextlib
+import hashlib
 import http.cookiejar
 import json
 import os
@@ -92,6 +93,11 @@ def check(binary_dir, root):
         actual = request("/api/v1/overview")["agents"][0]
         assert actual["online"] and actual["services"] > 0 and actual["dockers"] == 0
         assert actual["tracked"] == 0 and not actual["issue"]
+        maintenance = request(f"/api/v1/agents/{agent['id']}/maintenance")
+        assert maintenance["synced"] and not maintenance["removedAt"] and not maintenance["jobs"]
+        assert maintenance["build"] == maintenance["bundle"] == hashlib.sha256(
+            (binary_dir / "logscope-agent").read_bytes()
+        ).hexdigest()
         sample = actual["metrics"]
         assert 0 <= sample["cpuPercent"] <= 100
         assert sample["memory"]["total"] > 0 and sample["disks"][0]["mount"] == "/"

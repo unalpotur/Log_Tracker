@@ -71,7 +71,7 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 3; i++ {
+		for i := 0; i < 4; i++ {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
@@ -91,6 +91,9 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 	req := Request{Target: dst, Username: "pilot", Password: "test-only-password", Fingerprint: "SHA256:" + strings.Repeat("B", 43)}
 	if _, err = Open(ctx, req); !errors.Is(err, mismatch) || attempts.Load() != 0 {
 		t.Fatalf("key mismatch %v, %d attempts", err, attempts.Load())
+	}
+	if _, err = OpenInstalled(ctx, req); !errors.Is(err, mismatch) || attempts.Load() != 0 {
+		t.Fatalf("maintenance key mismatch %v, %d attempts", err, attempts.Load())
 	}
 	req.Fingerprint = host.Fingerprint
 	if _, err = Open(ctx, req); err == nil || strings.Contains(err.Error(), req.Password) || attempts.Load() != 1 {

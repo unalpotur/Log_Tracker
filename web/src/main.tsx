@@ -14,6 +14,7 @@ import {
   CircleHelp,
   ArrowLeft,
   KeyRound,
+  Wrench,
   ListFilter,
   Send,
 } from 'lucide-react'
@@ -24,6 +25,7 @@ import { api, Clock, clock, message, useQuery, type Overview } from './api'
 import { Enrollment, ErrorNote, Modal, Status } from './ui'
 import { AgentList, Dashboard, Sources } from './machines'
 import { Install } from './Install'
+import { Maintenance } from './Maintenance'
 import { History } from './history'
 import { Notifications } from './notifications'
 import { Protection } from './Protection'
@@ -86,7 +88,9 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
 function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) {
   const [route, routeTo] = useState(location.hash.slice(1))
   const [hours, setHours] = useState('24')
-  const [dialog, open] = useState<'add' | 'key' | 'help' | ''>(location.hash === '#install' ? 'add' : '')
+  const [dialog, open] = useState<'add' | 'manage' | 'key' | 'help' | ''>(
+    location.hash === '#install' ? 'add' : '',
+  )
   const { reload } = useContext(Clock)
   const { data, error } = useQuery<Overview>('overview?hours=' + hours)
   const [path, query] = route.split('?')
@@ -208,7 +212,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               {data.open} açık alarm, {data.healthOpen} sağlık alarmı
             </span>
             {!logView && (
-              <div className="spread title-row">
+              <div className={'spread title-row' + (agent ? ' agent-title' : '')}>
                 <div className="inline title">
                   {screen === 'protection' && (
                     <a href="#logs" className="icon" aria-label="Log arşivine dön">
@@ -224,10 +228,22 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                   {agent && <Status agent={agent} />}
                 </div>
                 {agent ? (
-                  <button className="secondary" onClick={() => open('key')} aria-label="Anahtarı yenile">
-                    <KeyRound />
-                    <span className="wide-label">Anahtarı yenile</span>
-                  </button>
+                  <div className="inline">
+                    {!agent.removedAt && (
+                      <button
+                        className="secondary"
+                        onClick={() => open('key')}
+                        aria-label="Anahtarı yenile"
+                      >
+                        <KeyRound />
+                        <span className="wide-label">Anahtarı yenile</span>
+                      </button>
+                    )}
+                    <button className="secondary" onClick={() => open('manage')}>
+                      <Wrench />
+                      {agent.removedAt ? 'İşlem geçmişi' : 'Ajanı yönet'}
+                    </button>
+                  </div>
                 ) : ['overview', 'agents'].includes(current.url) ? (
                   <button className="primary" onClick={() => open('add')}>
                     <Plus />
@@ -279,7 +295,16 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                 close={closeInstall}
               />
             )}
-            {dialog === 'key' && agent && (
+            {dialog === 'manage' && agent && (
+              <Maintenance
+                key={'maintenance-' + agent.id}
+                agent={agent}
+                demo={data.demo}
+                url={data.installURL}
+                close={() => open('')}
+              />
+            )}
+            {dialog === 'key' && agent && !agent.removedAt && (
               <Enrollment agent={agent} close={() => open('')} demo={data.demo} />
             )}
           </>

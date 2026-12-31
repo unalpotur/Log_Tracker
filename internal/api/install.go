@@ -128,26 +128,33 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job := installation{ID: secret(), Stage: "connecting", started: time.Now()}
+	if !s.reserveInstall(job) {
+		fail(w, 409, "Başka bir kurulum veya bakım devam ediyor. Bittiğinde tekrar deneyin.")
+		return
+	}
+	go s.runInstall(job, req)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusAccepted)
+	respond(w, job)
+}
+
+// One remote change at a time, including while waiting for the new inventory.
+func (s *Server) reserveInstall(job installation) bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.jobs == nil {
 		s.jobs = make(map[string]installation)
 	}
 	for id, previous := range s.jobs {
 		if previous.Stage != "failed" && previous.Stage != "ready" && previous.Stage != "pending" {
-			s.mu.Unlock()
-			fail(w, 409, "Başka bir kurulum devam ediyor. Bittiğinde tekrar deneyin.")
-			return
+			return false
 		}
 		if time.Since(previous.started) > 15*time.Minute {
 			delete(s.jobs, id)
 		}
 	}
 	s.jobs[job.ID] = job
-	s.mu.Unlock()
-	go s.runInstall(job, req)
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusAccepted)
-	respond(w, job)
+	return true
 }
 
 func (s *Server) installationStatus(w http.ResponseWriter, r *http.Request) {
@@ -188,12 +195,21 @@ func (s *Server) runInstall(job installation, req provision.Request) {
 		return
 	}
 	name := req.IP
-	err = s.db.QueryRowContext(ctx, "INSERT INTO agents(name,token_hash,ip) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key), req.IP).Scan(&job.AgentID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		stage("failed", "Ajan kaydı oluşturulamadı.")
+		return
+	}
+	defer tx.Rollback()
+	err = tx.QueryRow("INSERT INTO agents(name,token_hash,ip) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key), req.IP).Scan(&job.AgentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		stage("failed", "Bu IP adıyla kayıtlı bir ajan var. Ajanlar listesini kontrol edin.")
 		return
 	}
-	if err != nil {
+	if err == nil {
+		err = rememberTarget(tx, job.AgentID, req)
+	}
+	if err != nil || tx.Commit() != nil {
 		stage("failed", "Ajan kaydı oluşturulamadı.")
 		return
 	}

@@ -106,6 +106,27 @@ done
 
 Ajan oturum açamayan ayrı bir `logscope-agent` sistem hesabıyla çalışır. SSH parolası yerine sonraki bağlantılarda yalnızca makineye ait bir ajan anahtarı kullanır. Anahtar hedefte `/etc/logscope/agent.env` içinde, merkezde özet olarak tutulur. Paneli kapatsanız da başlatılmış kurulum sürer. Kurulum sonrası yaklaşık 40 saniyede servis listesi gelmezse **Envanter bekleniyor** görünür. Panel otomatik yenileniyorsa ilk servis listesi geldiğinde bekleme penceresi kapanır ve doğru ajan açılır. Durumu **Ajanlar** ekranından ve aşağıdaki komutlarla da kontrol edebilirsiniz.
 
+### Ajan yönetimi
+
+HTTPS panelinde **Ajanlar → makine → Ajanı yönet** yolunu açın. Son envanter zamanını, bildirilen paket özetini ve son on bakım işlemini buradan görebilirsiniz. Eski ajanlar ilk güncellemeye kadar sürüm bilgisi göndermez. Merkezi yükseltmek mevcut ajanları kendiliğinden güncellemez.
+
+![Test makinesinde ajan yönetimi, sürüm karşılaştırması ve işlem sonucu](docs/maintenance.png)
+
+| İşlem | Etkisi |
+|---|---|
+| **Ajanı güncelle** | Çalışan ajanın ikili dosyasını merkezdeki Linux paketinden değiştirip servisi yeniden başlatır. Paket mevcut sürümle aynıysa da işlem yapılabilir. |
+| **Ajanı onar** | Eksik veya durmuş servis için ajan dosyasını, standart systemd birimini ve merkezde tanımlıysa CA sertifikasını geri yükler. Servisi etkinleştirip başlatır. Özel birim değişikliklerini önceden yedekleyin. |
+| **Ajanı kaldır** | Ajan adını yazıp onayladığınızda makinedeki Logscope ajan servisini, yönetilen dosyaları ve ajan sistem hesabını kaldırır. Merkez takibi durdurur ve anahtarı iptal eder. |
+| **Yalnızca merkezden çıkar** | Çevrimdışı veya henüz bağlanmamış ajanlarda adla onay ister. Takibi durdurur ve anahtarı iptal eder. SSH bağlantısı açmaz. Hedefte servis ve dosyalar kalır. |
+
+SSH kullanan işlemlerde [kurulumdaki](#panelden-ssh-ile-kurulum) kimlik kontrolünü tekrarlayın. Yeni kurulumlarda IP, port ve SSH parmak izi saklanır. Eski kayıtlarda IP biçimindeki ajan adı kullanılır veya adresi siz girersiniz. İlk başarılı bakımda bağlantı bilgileri sabitlenir. Kullanıcı adı ve SSH parolası saklanmaz. Kayıtlı parmak izi değişirse işlem durur.
+
+Makinedeki standart `logscope-agent` hesabı ve root tarafından korunan `/etc/logscope/agent.env` gerekir. Merkez adresi ve ajan anahtarı doğrulanamazsa dosyalara dokunulmaz. Anahtar kaybolduysa [anahtarı yenileyin](#yedek-ve-anahtar-yenileme) ve hedefteki ayarı düzeltin. Onarım Docker veya NVIDIA için yeni bir izin istemez. Mevcut Docker seçimi açıksa eksik Docker grup ayarını geri kurar.
+
+Güncelleme ve onarım mevcut kaynak seçimlerini ve okuma konumunu korur. Servis yeniden başlatılamazsa önceki dosyalara dönüş denenir. Yeni süreç beklenen sürümle servis listesini yaklaşık 40 saniye içinde göndermezse **Doğrulanamadı** görünür. Bu durumda hedefte `sudo systemctl status logscope-agent` ve `sudo journalctl -u logscope-agent -n 50` ile durumu kontrol edin. Pencereyi kapatmak işlemi iptal etmez.
+
+Kaldırılan kayıtları **Ajanlar → Bağlantı durumu → Kaldırılanlar** filtresinden açabilirsiniz. Geçmiş loglar ve ölçümler kendi saklama sürelerine tabidir. Açık log alarmları korunur. Sağlık alarmları takip durduruldu olarak kapatılır. Aynı adla yeni kurulum ayrı bir kayıt ve anahtar oluşturur. İzlenecek kaynakları yeniden seçin.
+
 ### Elle kurulum
 
 1. Yönetici parolasıyla panele girin. **Ajan kur → Elle kurulum** yolunu izleyip makineye benzersiz bir ad verin. Yalnızca yerel HTTP kullanımında veya merkez adresi tanımsızsa anahtar ekranı doğrudan açılır.

@@ -1,0 +1,77 @@
+.agent-title {
+  flex-wrap: wrap;
+}
+.agent-title h1 {
+  overflow-wrap: anywhere;
+}
+.maintenance-target,
+.maintenance-result,
+.maintenance-actions button > span {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.maintenance-target strong,
+.maintenance-actions strong,
+.maintenance-result strong {
+  color: var(--ink);
+  font-weight: 580;
+  font-size: 0.93rem;
+}
+.maintenance-target .spread,
+.maintenance-result .spread {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.maintenance-status:empty {
+  display: none;
+}
+.maintenance-actions {
+  border-block: 1px solid var(--line);
+}
+.maintenance-actions button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  text-align: left;
+  align-items: start;
+  padding: 15px 4px;
+  color: var(--muted);
+}
+.maintenance-actions button > svg {
+  margin-top: 2px;
+}
+.maintenance-actions button + button,
+.maintenance-history .maintenance-result {
+  border-top: 1px solid var(--rule);
+}
+.maintenance-actions button:enabled:hover {
+  background: var(--raised);
+}
+.maintenance-history summary,
+.maintenance-result > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.maintenance-history summary {
+  cursor: pointer;
+  color: var(--secondary);
+  font-size: 0.85rem;
+  min-height: 36px;
+}
+.maintenance-history .maintenance-result {
+  padding-block: 12px;
+}
+@media (max-width: 500px) {
+  .maintenance-actions button {
+    gap: 8px;
+    padding-inline: 0;
+  }
+  .maintenance-history summary {
+    min-height: 44px;
+  }
+}

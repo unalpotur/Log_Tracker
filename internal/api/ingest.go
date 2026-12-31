@@ -101,6 +101,9 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if !validAgentTx(w, r, tx, id) {
+		return
+	}
 	var rule, kind, key string
 	var cursor, since, replacement int64
 	err = tx.QueryRow(`SELECT rule,cursor,since,kind,key,

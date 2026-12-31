@@ -61,6 +61,10 @@ func Open(path, password string, demo bool) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(`UPDATE agent_jobs SET stage='interrupted',finished=?,error='Merkez yeniden başladı. İşlem sonucu doğrulanamadı. Hedefteki servisi kontrol edin.' WHERE finished=0`, now()); err != nil {
+		db.Close()
+		return nil, err
+	}
 	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]time.Time{}, loginAttempts: map[string][]time.Time{}}
 	s.logUpdates = make(chan struct{})
 	s.previews = make(map[string]cleanupPreview)
@@ -154,6 +158,8 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"POST /api/v1/agents/{id}/rotate":        s.rotate,
 		"GET /api/v1/agents/{id}/sources":        s.sources,
 		"GET /api/v1/agents/{id}/metrics":        s.metrics,
+		"GET /api/v1/agents/{id}/maintenance":    s.maintenanceInfo,
+		"POST /api/v1/agents/{id}/maintenance":   s.maintenance,
 		"PATCH /api/v1/sources/{id}":             s.changeWatch,
 		"GET /api/v1/sources/{id}/replacements":  s.replacements,
 		"POST /api/v1/rules/preview":             s.previewRule,

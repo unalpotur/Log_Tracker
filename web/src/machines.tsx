@@ -160,7 +160,8 @@ function Volume({ data, hours, setHours }: { data: Overview } & Period) {
 
 export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
   const [selected, choose] = useState<Alarm>()
-  const online = data.agents.filter((a) => a.online).length
+  const active = data.agents.filter((a) => !a.removedAt)
+  const online = active.filter((a) => a.online).length
   const tracked = data.agents.reduce((n, a) => n + a.tracked, 0)
   const total = data.buckets.reduce((n, b) => n + b.total, 0)
   return (
@@ -170,7 +171,7 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
           <span>Çevrimiçi ajan</span>
           <strong>
             <i className={online ? 'dot' : ''} />
-            {online} <small>/ {data.agents.length}</small>
+            {online} <small>/ {active.length}</small>
           </strong>
         </a>
         <a href="#agents">
@@ -196,7 +197,7 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
           </strong>
         </a>
       </section>
-      {data.agents.length === 0 ? (
+      {active.length === 0 ? (
         <section className="panel start">
           <Server className="accent" size={28} />
           <h2>İlk Linux makinenizi bağlayın</h2>
@@ -255,7 +256,9 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
   const agents = data.agents.filter(
     (a) =>
       (a.name + ' ' + a.host + ' ' + a.ip).toLowerCase().includes(search.toLowerCase()) &&
-      (!status || (status === 'up' ? a.online : !a.online)),
+      (status === 'removed'
+        ? !!a.removedAt
+        : !a.removedAt && (!status || (status === 'up' ? a.online : !a.online))),
   )
   return (
     <section className="panel list">
@@ -281,6 +284,7 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
               <option value="">Tüm durumlar</option>
               <option value="up">Çevrimiçi</option>
               <option value="down">Bağlı olmayanlar</option>
+              <option value="removed">Kaldırılanlar</option>
             </Filter>
           )}
           {compact && (
@@ -362,7 +366,9 @@ const states: Record<string, string> = {
 }
 export function Sources({ agent, end }: { agent: Agent; end: number }) {
   const { reload } = useContext(Clock)
-  const { data: sources, error } = useQuery<Source[]>('agents/' + agent.id + '/sources')
+  const { data: sources, error } = useQuery<Source[]>(
+    agent.removedAt ? '' : 'agents/' + agent.id + '/sources',
+  )
   const [type, select] = useState('')
   const [term, set] = useState('')
   const [edit, show] = useState<Source>()
@@ -371,6 +377,18 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
   const [busy, wait] = useState<number>()
   const [failure, report] = useState('')
   const [limit, more] = useState(50)
+  if (agent.removedAt)
+    return (
+      <section className="panel panel-head spread agent-info">
+        <p>
+          Takip {when(agent.removedAt)} tarihinde sonlandırıldı. Geçmiş kayıtlar saklama politikasına
+          tabidir.
+        </p>
+        <a className="link" href={'#logs?agent=' + agent.id}>
+          Logları gör <ArrowRight />
+        </a>
+      </section>
+    )
   const group = (s: Source, t: string) => (t === 'tracking' ? s.tracked : !t || s.kind === t)
   const filtered = sources?.filter(
     (s) =>

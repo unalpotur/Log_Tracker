@@ -51,9 +51,25 @@ export function Install({ demo, url, agents, close }: Props) {
   return <SSHForm url={url} agents={agents} close={close} manual={() => setManual(true)} />
 }
 
-function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual: () => void }) {
-  const [ip, setIP] = useState('')
-  const [port, setPort] = useState('22')
+type Maintenance = {
+  agent: Agent
+  target: { ip: string; port: number; fingerprint: string }
+  action: 'update' | 'repair' | 'remove'
+  label: string
+  description: string
+  started: (id: string) => void
+}
+
+export function SSHForm({
+  url,
+  agents,
+  close,
+  manual,
+  maintenance,
+}: Omit<Props, 'demo'> & { manual: () => void; maintenance?: Maintenance }) {
+  const [ip, setIP] = useState(maintenance?.target.ip ?? '')
+  const [port, setPort] = useState(String(maintenance?.target.port ?? 22))
+  const [confirmName, confirm] = useState('')
   const [username, setUsername] = useState('')
   const [docker, setDocker] = useState(false)
   const [nvidia, setNvidia] = useState(false)
@@ -116,18 +132,29 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
     try {
       if (!key) {
         setShow(false)
-        setKey(await api<HostKey>('installs/host-key', 'POST', target))
+        const host = await api<HostKey>('installs/host-key', 'POST', target)
+        if (maintenance?.target.fingerprint && maintenance.target.fingerprint !== host.fingerprint) {
+          password.current.value = ''
+          throw new Error(
+            'SSH sunucu anahtarı değişti. Parola gönderilmedi. Makine kimliğini kontrol edin.',
+          )
+        }
+        setKey(host)
       } else {
-        const request = api<Job>('installs', 'POST', {
+        const path = maintenance ? 'agents/' + maintenance.agent.id + '/maintenance' : 'installs'
+        const request = api<Job>(path, 'POST', {
           ...target,
           username: username.trim(),
           password: password.current.value,
-          docker,
-          nvidia,
           fingerprint: key.fingerprint,
+          ...(maintenance
+            ? { action: maintenance.action, confirm: true, confirmName }
+            : { docker, nvidia }),
         })
         password.current.value = ''
-        setJob(await request)
+        const result = await request
+        if (maintenance) maintenance.started(result.id)
+        else setJob(result)
       }
     } catch (err) {
       setError(message(err))
@@ -178,8 +205,16 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
   }
 
   return (
-    <Modal title={key ? 'SSH kimliğini doğrula' : 'Linux ajanı kur'} close={close}>
+    <Modal
+      title={key ? 'SSH kimliğini doğrula' : (maintenance?.label ?? 'Linux ajanı kur')}
+      close={close}
+    >
       <form onSubmit={submit}>
+        {maintenance && (
+          <p>
+            <b>{maintenance.agent.name}</b> · {maintenance.description}
+          </p>
+        )}
         <div className="ssh-fields" hidden={!!key}>
           <div className="ssh-target">
             <label className="field">
@@ -191,7 +226,7 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
                 maxLength={45}
                 value={ip}
                 onChange={(e) => setIP(e.target.value)}
-                readOnly={busy}
+                readOnly={busy || !!maintenance?.target.ip}
               />
             </label>
             <label className="field">
@@ -246,37 +281,39 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
               Root veya aynı parolayla sudo yetkisi gerekir. Merkez SSH parolasını kaydetmez.
             </span>
           </div>
-          <div>
-            <label className="inline ssh-docker">
-              <input
-                type="checkbox"
-                checked={docker}
-                onChange={(e) => setDocker(e.target.checked)}
-                disabled={busy}
-              />
-              Docker konteynerlerini de getir
-            </label>
-            {docker && (
-              <p className="notice">
-                Docker grubuna erişim ajana bu makinede root düzeyinde yetki verir.
-              </p>
-            )}
-            <label className="inline ssh-docker">
-              <input
-                type="checkbox"
-                checked={nvidia}
-                onChange={(e) => setNvidia(e.target.checked)}
-                disabled={busy}
-              />
-              NVIDIA GPU ölçümlerini etkinleştir
-            </label>
-            {nvidia && (
-              <p className="notice">
-                nvidia-smi kuruluysa ajana NVIDIA aygıtlarını okuma ve yazma izni verilir. Ajan yalnızca
-                ölçümleri sorgular.
-              </p>
-            )}
-          </div>
+          {!maintenance && (
+            <div>
+              <label className="inline ssh-docker">
+                <input
+                  type="checkbox"
+                  checked={docker}
+                  onChange={(e) => setDocker(e.target.checked)}
+                  disabled={busy}
+                />
+                Docker konteynerlerini de getir
+              </label>
+              {docker && (
+                <p className="notice">
+                  Docker grubuna erişim ajana bu makinede root düzeyinde yetki verir.
+                </p>
+              )}
+              <label className="inline ssh-docker">
+                <input
+                  type="checkbox"
+                  checked={nvidia}
+                  onChange={(e) => setNvidia(e.target.checked)}
+                  disabled={busy}
+                />
+                NVIDIA GPU ölçümlerini etkinleştir
+              </label>
+              {nvidia && (
+                <p className="notice">
+                  nvidia-smi kuruluysa ajana NVIDIA aygıtlarını okuma ve yazma izni verilir. Ajan
+                  yalnızca ölçümleri sorgular.
+                </p>
+              )}
+            </div>
+          )}
           <div className="ssh-center">
             <span>Merkez API</span> <strong>{url}</strong>
           </div>
@@ -298,10 +335,25 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
               {key.algorithm}
             </div>
             <pre>{key.fingerprint}</pre>
-            <p>
-              {docker ? 'Servisler, Docker konteynerleri' : 'Servisler'} ve sistem ölçümleri <b>{url}</b>{' '}
-              adresine gönderilecek. Log takibi seçim yaptığınızda başlar.
-            </p>
+            {maintenance?.action === 'remove' && (
+              <label className="field">
+                Onay için ajan adını yazın
+                <input
+                  required
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={confirmName}
+                  placeholder={maintenance.agent.name}
+                  onChange={(e) => confirm(e.target.value)}
+                />
+              </label>
+            )}
+            {!maintenance && (
+              <p>
+                {docker ? 'Servisler, Docker konteynerleri' : 'Servisler'} ve sistem ölçümleri{' '}
+                <b>{url}</b> adresine gönderilecek. Log takibi seçim yaptığınızda başlar.
+              </p>
+            )}
           </div>
         )}
         <ErrorNote text={error} />
@@ -311,20 +363,35 @@ function SSHForm({ url, agents, close, manual }: Omit<Props, 'demo'> & { manual:
               className="secondary"
               disabled={busy}
               type="button"
-              onClick={() => setKey(undefined)}
+              onClick={() => {
+                confirm('')
+                setKey(undefined)
+              }}
             >
               Geri
             </button>
           ) : (
             <button className="link" disabled={busy} type="button" onClick={manual}>
-              <SquareTerminal /> Elle kurulum
+              {maintenance ? (
+                'Geri'
+              ) : (
+                <>
+                  <SquareTerminal /> Elle kurulum
+                </>
+              )}
             </button>
           )}
-          <button className="primary" disabled={busy}>
+          <button
+            className={key && maintenance?.action === 'remove' ? 'secondary danger' : 'primary'}
+            disabled={
+              busy ||
+              (!!key && maintenance?.action === 'remove' && confirmName !== maintenance.agent.name)
+            }
+          >
             {key
               ? busy
                 ? 'Başlatılıyor…'
-                : 'Doğrula ve kur'
+                : (maintenance?.label ?? 'Doğrula ve kur')
               : busy
                 ? 'Bağlanıyor…'
                 : 'SSH kimliğini al'}

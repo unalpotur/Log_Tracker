@@ -20,6 +20,7 @@ export type Metrics = {
 
 export type Agent = {
   id: number
+  removedAt?: number
   metrics: Metrics | null
   name: string
   host: string

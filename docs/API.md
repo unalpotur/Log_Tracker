@@ -31,6 +31,8 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `GET /overview?hours=24` | Ajanlar, açık alarm sayısı, en son güncellenen dört açık alarm ve 96 zaman dilimi. `hours` için 1, 6, 24 veya 168. Genel ve ajan bazlı `healthOpen` sayıları açık alarmlara dahildir. |
 | `POST /agents` | `{"name":"api-prod-01"}` ile bekleyen ajan oluşturur. Dönen `id` ve `token` alanlarından anahtar sadece bu yanıtta görülür. |
 | `POST /agents/{id}/rotate` | Yeni anahtar üretir ve eskisini geçersiz kılar. |
+| `GET /agents/{id}/maintenance` | Ajan paketi, SSH hedefi ve son on bakım işlemi. |
+| `POST /agents/{id}/maintenance` | HTTPS yönetici oturumunda güncelleme, onarım, kaldırma veya yalnızca merkezden çıkarma. |
 | `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu, `rule`, `rules` ve `policy`. Gelişmiş kural yoksa `rules` alanı `null` döner. `present=false` son envanterde bulunmayan kaynaktır. |
 | `GET /agents/{id}/metrics?hours=1` | Tek ajanın sistem ölçümleri. `hours` için 1, 6 veya 24. Varsayılan 1 saattir. |
 | `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `rule`, `rules`, `policy` ve `healthEnabled` takip durumundan ayrı gönderilir. Docker için `followReplacements` tek başına veya bu iki istek türünden biriyle kullanılabilir. |
@@ -267,6 +269,22 @@ Aşamalar `connecting`, `preparing`, `installing` ve `inventory` sırasıyla ile
 
 Kurulum kayıtları bellekte tutulur. Merkez yeniden başladığında sonuçları ajan listesinden kontrol edin. Aynı anda bir kurulum yürür. `403` kurulumun devre dışı olduğunu, `409` başka bir işin devam ettiğini, `429` dakikada toplam 12 kimlik veya kurulum isteği sınırının dolduğunu, `502` hedefin SSH anahtarının alınamadığını belirtir.
 
+## Ajan yönetimi
+
+`GET /agents/{id}/maintenance` yanıtındaki `ip`, `port` ve `fingerprint` alanları yönetici tarafından doğrulanan SSH hedefini gösterir. Eski bir ajan IP adıyla kayıtlıysa ilk hedef bu addır. Adres yoksa boş döner. Envanter IP'si SSH adresini değiştiremez. `arch` mimari, `build` çalışan dosyanın SHA-256 özeti, `bundle` merkezdeki aynı mimariye ait paketin özetidir. Bilinmeyen değerler boş metindir. `synced` son envanter, `removedAt` takibin sonlandırıldığı zamandır. Sıfır henüz gerçekleşmediğini gösterir.
+
+`POST /agents/{id}/maintenance` için normal modda HTTPS yönetici oturumu ve `confirm: true` gerekir. Gövde sınırı 8 KiB'tır. SSH işlemlerinde önce `POST /installs/host-key` ile parmak izini alıp doğrulayın. Kullanıcı adı ve parola yalnızca onay adımında gönderilir. Kurulumla aynı anda ikinci bir işlem yapılamaz. SSH kimlik sorgusu, kurulum ve SSH bakım istekleri dakikada 12 istek sınırını paylaşır.
+
+| `action` | Diğer alanlar | Sonuç |
+|---|---|---|
+| `update`, `repair` | `ip`, `port` (varsayılan 22), `username`, `password`, `fingerprint` | `202` ile `id`, `agentId`, `stage`. Yeni süreçten beklenen sürüm ve en az bir servis beklenir. |
+| `remove` | Aynı SSH alanları ve ajan adına birebir eşit `confirmName` | `202` döner. Makinede kaldırma doğrulandıktan sonra merkez kaydı kapatılır. |
+| `retire` | Yalnızca `confirmName` ve onay. Örnek gövde `{"action":"retire","confirm":true,"confirmName":"eski-makine"}` | `200` döner. SSH bilgisi kabul edilmez. Son bir dakikada bağlantı varsa işlem reddedilir. |
+
+`GET /agents/{id}/maintenance` içindeki `jobs` dizisi en yeni işlemle başlar. Başlatılan işlemi `id` ile eşleştirin. Her kayıt `action`, `stage`, `started`, `finished` ve varsa `error` taşır. `finished=0` işlemin sürdüğünü belirtir. Aşamalar `connecting`, `applying` ve güncelleme veya onarım için `inventory` olabilir. Son durumlar `ready` (doğrulandı), `failed` (başarısız), `pending` (sonuç doğrulanamadı) ve `interrupted` (merkez yeniden başladı) şeklindedir. Belirsiz sonuçta otomatik tekrar yapılmaz.
+
+SSH işlemleri için merkez adresi gerekir. Eksik onay veya geçersiz alanlar `400`, kapalı işlem `403`, yanlış IP, değişen parmak izi veya çakışan işlem `409`, hız sınırı `429` döndürür. Kaldırılan veya bakımı süren kayıtta anahtar yenileme kapalıdır. `GET /overview` içindeki `removedAt>0` kayıtları çevrimdışı arşiv kayıtlarıdır. Adın sonuna kayıt numarası eklenir. Aynı adla yeniden kurulum yeni bir kimlik alır. Önceki loglar ve alarmlar eski kimlik üzerinden sorgulanabilir.
+
 ## Ajan protokolü
 
 Ajanlar aşağıdaki üç uca `Authorization: Bearer <ajan anahtarı>` ile bağlanır. Anahtarlar sunucuda özet olarak tutulur. Anahtarı sorgu dizgesine yazmayın.
@@ -294,6 +312,8 @@ Ajanlar aşağıdaki üç uca `Authorization: Bearer <ajan anahtarı>` ile bağl
 - Başarılı istekte `{"ok":true}` döner. Her dakika aynı ajanın önceki örneği yenilenir. Yeni kayıt geldiğinde 24 saatlik pencerenin öncesindeki dakika kayıtları temizlenir. Loglar ve alarmlar bu işlemden etkilenmez. Ölçüm paketi envanter bağlantı zamanını yenilemez.
 
 ### POST /agent/sync
+
+Faz 13 ajanı isteğe bağlı `X-Logscope-Build` başlığını gönderir. Biçim `mimari:sha256:süreç-kimliği` şeklindedir. Mimari `amd64` veya `arm64` olabilir. Özet 64 küçük onaltılık karakterdir. Son alan her süreçte yeniden üretilir. Bu başlık kimlik doğrulaması için kullanılmaz. Başlık göndermeyen eski ajanlar izlenmeye devam eder.
 
 Ajan makine bilgisini ve tam envanteri gönderir. `service` anahtarı gerçek birim adı, `docker` anahtarı konteynerin 64 haneli kimliğidir. `errors` alanında birim veya konteyner için son turdaki okuma hatası bildirilebilir.
 
