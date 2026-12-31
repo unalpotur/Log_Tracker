@@ -7,6 +7,7 @@ import './protection.css'
 type Retention = { version: number; days: number; automatic: boolean }
 type Masking = { version: number; credentials: boolean; email: boolean; fields: string[] }
 type Info = {
+  storage?: { database: number; available: number; total: number }
   retention: Retention
   masking: Masking
   total: number
@@ -445,6 +446,13 @@ export function Protection({ demo }: { demo: boolean }) {
           <dd className={active ? 'accent' : ''}>{active ? 'Açık' : 'Kapalı'}</dd>
         </div>
       </dl>
+      {data.storage && (
+        <p className={data.storage.available < data.storage.total * 0.1 ? 'notice' : 'muted'}>
+          Merkez veritabanı ve WAL · {size(data.storage.database)}
+          <br />
+          Diskte boş alan · {size(data.storage.available)} / {size(data.storage.total)}
+        </p>
+      )}
       {!masking.credentials && (
         <p className="notice" role="status">
           Kimlik bilgisi maskelemesi kapalı. Yeni loglarda parolalar ve erişim anahtarları açık olarak

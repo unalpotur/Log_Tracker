@@ -25,6 +25,7 @@ type retentionPolicy struct {
 }
 
 type archiveInfo struct {
+	Storage     *storageInfo    `json:"storage,omitempty"`
 	Masking     masking         `json:"masking"`
 	Retention   retentionPolicy `json:"retention"`
 	Total       int64           `json:"total"`
@@ -47,6 +48,7 @@ func (s *Server) protection(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var info archiveInfo
+	info.Storage = storage(tx)
 	info.Masking, err = loadMask(tx)
 	if failed(w, err) {
 		return
@@ -272,26 +274,38 @@ func (s *Server) cleanupExpired(ctx context.Context, at int64) error {
 	if s.demo {
 		return nil
 	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		more, err := s.expiredBatch(ctx, at)
+		if err != nil || !more {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) expiredBatch(ctx context.Context, at int64) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	p, err := loadRetention(tx)
 	if err != nil || !p.Automatic {
-		return err
+		return false, err
 	}
 	ids, _, err := cleanupBatch(tx, at-int64(p.Days)*day)
 	if err != nil || len(ids) == 0 {
-		return err
+		return false, err
 	}
 	if err = deleteBatch(tx, ids, true, at); err != nil {
-		return err
+		return false, err
 	}
 	if err = tx.Commit(); err == nil {
 		s.wakeStreams()
+		return true, nil
 	}
-	return err
+	return false, err
 }
 
 func (s *Server) RunRetention(ctx context.Context) {

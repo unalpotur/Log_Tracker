@@ -130,7 +130,7 @@ func TestRetentionAutomaticOptInBoundariesAndBatchLimit(t *testing.T) {
 	f.s.Close()
 	f = start(t, path)
 	f.login()
-	for _, want := range []int{2, 1, 1} {
+	for _, want := range []int{1, 1} {
 		if err := f.s.cleanupExpired(t.Context(), at); err != nil {
 			t.Fatal(err)
 		}

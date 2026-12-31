@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,11 +51,24 @@ func New(server, token string, source SourceReader) (*Client, error) {
 }
 
 type responseError struct {
-	path string
-	code int
+	reason string
+	index  int
+	path   string
+	code   int
 }
 
-func (e responseError) Error() string { return fmt.Sprintf("%s HTTP %d", e.path, e.code) }
+func (e responseError) Error() string {
+	text := fmt.Sprintf("%s HTTP %d", e.path, e.code)
+	switch e.reason {
+	case "clock":
+		return text + " · Ajan saati merkezden ileride. Saat eşitlemesini kontrol edin."
+	case "window":
+		return text + " · Geçersiz okuma aralığı veya paket boyutu."
+	case "event":
+		return text + fmt.Sprintf(" · Geçersiz log kaydı, sıra %d. Kimlik, zaman veya seviyeyi kontrol edin.", e.index+1)
+	}
+	return text
+}
 
 func transient(err error) bool {
 	var status responseError
@@ -80,6 +94,9 @@ func (c *Client) post(ctx context.Context, path string, value, dest any) error {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	// An optional header keeps the inventory JSON compatible with older servers.
+	if path == "sync" {
+		req.Header.Set("X-Logscope-Time", strconv.FormatInt(time.Now().UnixMilli(), 10))
+	}
 	if path == "sync" && c.Build != "" {
 		req.Header.Set("X-Logscope-Build", c.Build)
 	}
@@ -92,7 +109,20 @@ func (c *Client) post(ctx context.Context, path string, value, dest any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return responseError{path, res.StatusCode}
+		e := responseError{path: path, code: res.StatusCode, index: -1}
+		// Do not echo arbitrary response bodies or proxy diagnostics to the panel.
+		if path == "batch" && e.code == 400 {
+			switch reason := res.Header.Get("X-Logscope-Reject"); reason {
+			case "clock", "window":
+				e.reason = reason
+			case "event":
+				if idx, parseErr := strconv.Atoi(res.Header.Get("X-Logscope-Index")); parseErr == nil && idx >= 0 && idx < 2000 {
+					e.reason = reason
+					e.index = idx
+				}
+			}
+		}
+		return e
 	}
 	if dest != nil {
 		return json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(dest)
@@ -140,7 +170,7 @@ func (c *Client) collect(ctx context.Context, w model.Watch, to int64, online bo
 			}
 			if online {
 				if err := c.drain(ctx, w); err != nil {
-					if !transient(err) {
+					if !transient(err) && !eventRejected(err) {
 						return err
 					}
 					// Keep sampling the rest of this window after a failed POST.
@@ -156,6 +186,13 @@ func (c *Client) collect(ctx context.Context, w model.Watch, to int64, online bo
 		data, err := json.Marshal(e)
 		if err != nil {
 			return err
+		}
+		if len(data) > 4<<20 && len(e.Message) > 512<<10 {
+			e.Message = strings.ToValidUTF8(e.Message[:512<<10], "�") + cutMark
+			data, err = json.Marshal(e)
+			if err != nil {
+				return err
+			}
 		}
 		if len(b.Events) > 0 && (size+len(data) > 4<<20 || len(b.Events) >= 500) {
 			if err = send(); err != nil {

@@ -18,7 +18,7 @@ func initializeSchema(db *sql.DB) error {
 	// Phase 12.1 allowed only one open agent alarm and constrained the
 	// category to offline. Keep existing IDs, resolutions and deliveries.
 	var previousAlarms bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='alarms' AND instr(sql,'kubernetes')=0)").Scan(&previousAlarms); err != nil {
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='alarms' AND instr(sql,'disk_full')=0)").Scan(&previousAlarms); err != nil {
 		return err
 	}
 	var previousSources bool

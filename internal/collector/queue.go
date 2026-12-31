@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS blocks(
  start INTEGER NOT NULL, partial INTEGER NOT NULL, events INTEGER NOT NULL,
  created INTEGER NOT NULL, data BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS retries(
+ seq INTEGER PRIMARY KEY REFERENCES blocks(seq) ON DELETE CASCADE, idx INTEGER NOT NULL, attempts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rejected(
+ id INTEGER PRIMARY KEY, source INTEGER NOT NULL, created INTEGER NOT NULL, data BLOB NOT NULL
+);
 CREATE INDEX IF NOT EXISTS blocks_by_source ON blocks(source,seq);
 CREATE TRIGGER IF NOT EXISTS added AFTER INSERT ON blocks BEGIN
  UPDATE state SET bytes=bytes+length(new.data),events=events+new.events,batches=batches+1;
@@ -140,7 +146,7 @@ func (c *Client) EnableQueue(path string, limit int64) error {
 		return err
 	}
 	uri := url.URL{Scheme: "file", Path: dbPath}
-	q.db, err = sql.Open("sqlite", uri.String())
+	q.db, err = sql.Open("sqlite", uri.String()+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return err
 	}
@@ -185,6 +191,9 @@ func (q *diskQueue) report() (*model.QueueReport, error) {
 	r := &model.QueueReport{Limit: q.limit}
 	err := q.db.QueryRow(`SELECT bytes,events,batches,full,coalesce((SELECT created FROM blocks ORDER BY seq LIMIT 1),0) FROM state`).Scan(&r.Bytes, &r.Events, &r.Batches, &r.Full, &r.Oldest)
 	if err != nil {
+		return nil, err
+	}
+	if err = q.db.QueryRow("SELECT count(*),coalesce((SELECT source FROM rejected ORDER BY id DESC LIMIT 1),0) FROM rejected").Scan(&r.Rejected, &r.RejectedSource); err != nil {
 		return nil, err
 	}
 	r.Full = r.Full || r.Bytes >= q.limit
@@ -382,6 +391,16 @@ func (c *Client) drain(ctx context.Context, w model.Watch) error {
 			return err
 		}
 		if err = c.post(ctx, "batch", b, nil); err != nil {
+			var status responseError
+			if eventRejected(err) && errors.As(err, &status) && status.index < len(b.Events) {
+				separated, e := c.queue.reject(seq, b, status.index)
+				if e != nil {
+					return e
+				}
+				if separated {
+					continue
+				}
+			}
 			return err
 		}
 		if err = c.queue.ack(seq, b); err != nil {
@@ -389,4 +408,62 @@ func (c *Client) drain(ctx context.Context, w model.Watch) error {
 		}
 	}
 	return nil
+}
+
+func eventRejected(err error) bool {
+	var status responseError
+	return errors.As(err, &status) && status.code == 400 && status.reason == "event" && status.index >= 0
+}
+
+// Only an explicit rejection of the same record can advance this counter.
+// Move one encrypted event aside and retry the remaining batch, even if it
+// is now empty. The center must still acknowledge the original window.
+func (q *diskQueue) reject(seq int64, b model.Batch, index int) (bool, error) {
+	tx, err := q.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var attempts int
+	if err = tx.QueryRow(`INSERT INTO retries(seq,idx,attempts) VALUES(?,?,1)
+ ON CONFLICT(seq) DO UPDATE SET idx=excluded.idx,attempts=CASE WHEN idx=excluded.idx THEN attempts+1 ELSE 1 END
+ RETURNING attempts`, seq, index).Scan(&attempts); err != nil {
+		return false, err
+	}
+	if attempts < 3 {
+		return false, tx.Commit()
+	}
+	rejected := b
+	rejected.Events = []model.Event{b.Events[index]}
+	raw, err := json.Marshal(rejected)
+	if err != nil {
+		return false, err
+	}
+	data := q.cipher.Seal(nil, nil, raw, nil)
+	var used, count int64
+	if err = tx.QueryRow("SELECT coalesce(sum(length(data)),0),count(*) FROM rejected").Scan(&used, &count); err != nil {
+		return false, err
+	}
+	if used+int64(len(data)) > min(q.limit, 64<<20) || count >= 4096 {
+		return false, errors.New("ayrılan kayıt alanı dolu, ajan kuyruğunu inceleyin")
+	}
+	if _, err = tx.Exec("INSERT INTO rejected(source,created,data) VALUES(?,?,?)", b.SourceID, time.Now().UnixMilli(), data); err != nil {
+		return false, err
+	}
+	b.Events = append(b.Events[:index], b.Events[index+1:]...)
+	raw, err = json.Marshal(b)
+	if err != nil {
+		return false, err
+	}
+	next := q.cipher.Seal(nil, nil, raw, nil)
+	if _, err = tx.Exec("UPDATE state SET events=events-1,bytes=bytes+?-(SELECT length(data) FROM blocks WHERE seq=?),full=0", len(next), seq); err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec("UPDATE blocks SET data=?,events=events-1 WHERE seq=?", next, seq); err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec("DELETE FROM retries WHERE seq=?", seq); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }

@@ -50,7 +50,7 @@ function healthState(alarm: Alarm) {
 }
 
 function agentCategory(category: string) {
-  return category === 'agent_offline' || category === 'gpu_driver'
+  return category === 'disk_full' || category === 'agent_offline' || category === 'gpu_driver'
 }
 
 function PauseNote({ alarm }: { alarm: Alarm }) {
@@ -82,11 +82,13 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
           <p>
             {current.category === 'kubernetes'
               ? 'Ajan bu koşulu Kubernetes envanterinde tespit etti.'
-              : gpu
-                ? 'Ajan, NVIDIA sürücüsü ile diskteki modül veya NVML kütüphanesi arasında sürüm farkı tespit etti.'
-                : agentOnly
-                  ? 'Merkez 60 saniye boyunca ajandan veri alamadı.'
-                  : 'Ajan iki ardışık kontrolde kesinti bildirdi.'}
+              : current.category === 'disk_full'
+                ? 'Disk kullanımı, ayarlanan süre boyunca doluluk eşiğine ulaştı.'
+                : gpu
+                  ? 'Ajan, NVIDIA sürücüsü ile diskteki modül veya NVML kütüphanesi arasında sürüm farkı tespit etti.'
+                  : agentOnly
+                    ? 'Merkez 60 saniye boyunca ajandan veri alamadı.'
+                    : 'Ajan iki ardışık kontrolde kesinti bildirdi.'}
           </p>
         </div>
       </div>
@@ -118,11 +120,13 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
         <p>
           {current.category === 'kubernetes'
             ? 'Sonraki envanterde bu koşul düzeldiğinde alarm kapanır.'
-            : gpu
-              ? 'Güncelleme sonrası bakım saatinde yeniden başlatmayı planlayın. Sürüm farkı giderilip GPU ölçümü geldiğinde alarm otomatik kapanır.'
-              : agentOnly
-                ? 'Ajan yeniden bağlandığında alarm otomatik kapanır.'
-                : 'Ajan kaynağın yeniden çalıştığını doğruladığında alarm otomatik kapanır.'}
+            : current.category === 'disk_full'
+              ? 'Eşiği aşan bölümlerin tamamında kullanım kapanış eşiğinin altına düştüğünde alarm kapanır.'
+              : gpu
+                ? 'Güncelleme sonrası bakım saatinde yeniden başlatmayı planlayın. Sürüm farkı giderilip GPU ölçümü geldiğinde alarm otomatik kapanır.'
+                : agentOnly
+                  ? 'Ajan yeniden bağlandığında alarm otomatik kapanır.'
+                  : 'Ajan kaynağın yeniden çalıştığını doğruladığında alarm otomatik kapanır.'}
         </p>
       )}
       <ErrorNote text={error} />

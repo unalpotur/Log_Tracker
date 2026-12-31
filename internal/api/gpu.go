@@ -54,11 +54,12 @@ func checkGPU(tx *sql.Tx, agent, at int64, m model.Metrics) error {
 	return enqueue(tx, id, "recovered", 1, 0)
 }
 
-func stopGPUHealth(tx *sql.Tx, agent int64) error {
+func stopGPUHealth(tx *sql.Tx, agent int64) error { return stopAgentHealth(tx, agent, "gpu_driver") }
+func stopAgentHealth(tx *sql.Tx, agent int64, category string) error {
 	var id int64
 	at := now()
 	err := tx.QueryRow(`UPDATE alarms SET resolved=?,resolution='monitoring_stopped'
- WHERE agent_id=? AND category='gpu_driver' AND resolved IS NULL RETURNING id`, at, agent).Scan(&id)
+ WHERE agent_id=? AND category=? AND resolved IS NULL RETURNING id`, at, agent, category).Scan(&id)
 	if err == sql.ErrNoRows {
 		return nil
 	}

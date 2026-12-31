@@ -102,6 +102,7 @@ Günlükte oturum açma ve kapatma, parola değişiklikleri, yetki retleri ve pa
 | `GET /agents/{id}/maintenance` | Ajan paketi, SSH hedefi ve son on bakım işlemi. |
 | `POST /agents/{id}/maintenance` | HTTPS yönetici oturumunda izinleri değiştirme, anahtar yenileme, güncelleme, onarım, kaldırma veya yalnızca merkezden çıkarma. |
 | `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu, `rule`, `rules` ve `policy`. Gelişmiş kural yoksa `rules` alanı `null` döner. `present=false` son envanterde bulunmayan kaynaktır. |
+| `PUT /agents/{id}/disk` | Yönetici, ölçüm yanıtındaki `diskPolicy` nesnesini günceller. Örnek gövde `{"version":0,"enabled":true,"high":90,"clear":85,"minutes":10}`. Sürüm çakışması 409 döner. |
 | `GET /agents/{id}/metrics?hours=1` | Tek ajanın sistem ölçümleri. `hours` için 1, 6 veya 24. Varsayılan 1 saattir. |
 | `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `rule`, `rules`, `policy` ve `healthEnabled` takip durumundan ayrı gönderilir. Docker için `followReplacements` tek başına veya bu iki istek türünden biriyle kullanılabilir. |
 | `GET /sources/{id}/replacements` | Docker kaynağının en son 20 kimlik değişikliğini döndürür. Daha eski kayıtlar için son satırın `id` değerini `before` ile gönderin. |
@@ -236,7 +237,7 @@ Yanıt `{"message":"ERROR token=*** customer_id=*** user=***","changed":true}` o
 
 Elle temizleme `{"deleted":2000}` gibi gerçek silme sayısını döndürür. Boş veya değişen ilk grup, farklı oturum, süresi dolmuş onay ya da değişmiş ayar için `409` alınır. Eksik onay veya geçersiz süre `400` döndürür. Otomatik temizlik, kayıttan sonraki dakika kontrollerinde yeni süresi dolan logları da işler.
 
-Her grupta en fazla 2.000 log ve 16 MiB mesaj işlenir. Okuma konumuna henüz işlenmemiş paketler ile etkin kayan hata penceresindeki kayıtlar korunur. Temizlik yalnızca logları ve ilgili istisna işaretlerini kaldırır. Silinen log kimlikleri yeniden kullanılmaz. Alarm metinleri, bildirimler, takipler ve sistem ölçümleri değişmez.
+`GET /protection` diskli kurulumlarda `storage` içinde `database` (WAL dahil), `total` ve `available` değerlerini bayt olarak döndürür. Otomatik temizlik dakikada bir, üç saniye boyunca gruplar işler. Her grupta en fazla 2.000 log ve 16 MiB mesaj işlenir. Okuma konumuna henüz işlenmemiş paketler ile etkin kayan hata penceresindeki kayıtlar korunur. Temizlik yalnızca logları ve ilgili istisna işaretlerini kaldırır. Silinen log kimlikleri yeniden kullanılmaz. Alarm metinleri, bildirimler, takipler ve sistem ölçümleri değişmez.
 
 ## Sistem ölçümleri
 
@@ -381,13 +382,14 @@ Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı
 | Değer | Açılış ve kapanış |
 |---|---|
 | `agent_offline` | İlk bağlantıdan sonra 60 saniye boyunca geçerli paket alınmazsa açılır. Bir sonraki geçerli `sync` veya `batch` kapatır. Seviyesi `critical`, `kind` değeri `agent`, `sourceId` sıfır ve `source` boştur. |
+| `disk_full` | En az bir disk bölümü ayarlanan süre boyunca eşiğe ulaştığında açılır. Tüm etkilenen bölümler kapanış eşiğinin altına indiğinde kapanır. |
 | `gpu_driver` | NVML sürüm hatası veya çalışan sürüm ile diskteki modül ya da sistem NVML sürümü arasında fark varsa açılır. Sürüm farkı saptanmayan ilk başarılı GPU ölçümü kapatır. Seviyesi `error`, `kind` değeri `agent`, `sourceId` sıfırdır. |
 | `service_down` | İzlenen servisin durumu iki ardışık ölçümde `dead`, `failed`, `stopped`, `auto-restart` veya `inactive` ise açılır. `running`, `active` veya etkin birimin `exited` durumu kapatır. |
 | `kubernetes` | Kaynakta her neden ayrı izlenir. `kubePolicy` bekleme süresini ve tekrar eşiğini belirler. İlk sağlıklı gözlem ilgili nedeni kapatır. |
 | `container_down` | İzlenen konteyner iki ardışık ölçümde bulunamazsa ya da `exited`, `dead`, `stopped`, `restarting`, `paused`, `created` veya `removing` durumundaysa açılır. Mevcut veya eşleşen yeni konteynerin `running` durumu kapatır. |
 | `log` | Log eşleşmesi, özel metin veya zaman penceresi kuralı. Önceki sürümdeki tüm alarmlar bu gruptadır. |
 
-Bir ajanda `agent_offline` ve `gpu_driver` aynı anda açık olabilir. `GET /alarms?agent=1&category=gpu_driver&state=all` sürücü geçmişini döndürür. Tekrarlanan uyuşmazlık bildirimleri aynı açık olayda kalır. Eşleşen etkin kanallara `opened` ve iyileşmede `recovered` gider. NVIDIA erişimi kapalıysa sürücü alarmı açılmaz. Erişimi kapatmak veya ajanı kaldırmak açık alarmı `monitoring_stopped` olarak sonlandırır ve bekleyen gönderimleri iptal eder.
+Bir ajanda `agent_offline`, `disk_full` ve `gpu_driver` aynı anda açık olabilir. `GET /alarms?agent=1&category=gpu_driver&state=all` sürücü geçmişini döndürür. Tekrarlanan uyuşmazlık bildirimleri aynı açık olayda kalır. Eşleşen etkin kanallara `opened` ve iyileşmede `recovered` gider. NVIDIA erişimi kapalıysa sürücü alarmı açılmaz. Erişimi kapatmak veya ajanı kaldırmak açık alarmı `monitoring_stopped` olarak sonlandırır ve bekleyen gönderimleri iptal eder.
 
 systemd ve Docker kaynağının iki geçerli envanterde bulunmaması da kesinti sayılır. İki ölçüm arasında 60 saniye veya daha uzun süre varsa doğrulama yeniden başlar. Bilinmeyen durum iyileşme sayılmaz. `first` ilk tespiti, `last` alarmı doğrulayan ölçümü gösterir. Aynı kesintide `count` 1 kalır. `resolved` kapanış zamanıdır. `resolution` açık ve eski sürümden gelen kayıtlarda boştur. Yeni kayıtlarda `recovered` otomatik kapanış, `resolved` elle çözüm ve `monitoring_stopped` izlemenin durdurulması anlamına gelir.
 
@@ -445,7 +447,7 @@ Yönetici oturumu gerekir. Oturumsuz istek `401`, izleyici veya operatör `403` 
 
 - `mode: "all"` her alarma izin verir ve `rules` boş olmalıdır. `mode: "filtered"` için 1–32 kural gerekir. En az bir eşleşme yeterlidir. Aynı kanal birden fazla kurala uysa da tek gönderim oluşturulur.
 - `scope` değerleri `all` (kimlik yok), `group` (`groupId`), `agent` (`agentId`) ve `source` (`agentId` ve `sourceId`) olabilir. Aynı hedefi iki kez eklemek yerine türleri birleştirin. Grup kuralı güncel üyeliğe, doğrudan ajan ve kaynak kuralları kayıt kimliğine bağlıdır.
-- `types` boş olamaz ve tekrar içeremez. Log alarmları `error`, `critical` veya `custom` ile seçilir. Sağlık alarmları ise kendi türüyle seçilir. `agent_offline` ve `gpu_driver` makineye, `service_down` systemd servisine, `container_down` Docker konteynerine, `kubernetes` Kubernetes kaynağına aittir. Tek kaynak kuralı yalnızca o kaynağın log ve sağlık türlerini kabul eder.
+- `types` boş olamaz ve tekrar içeremez. Log alarmları `error`, `critical` veya `custom` ile seçilir. Sağlık alarmları ise kendi türüyle seçilir. `agent_offline`, `disk_full` ve `gpu_driver` makineye, `service_down` systemd servisine, `container_down` Docker konteynerine, `kubernetes` Kubernetes kaynağına aittir. Tek kaynak kuralı yalnızca o kaynağın log ve sağlık türlerini kabul eder.
 - Geçersiz kural `400`, bilinmeyen kanal, grup veya hedef, kaldırılmış ajan, başka ajanın kaynağı veya takip edilmeyen kaynak `404` döndürür. Kanal ayarı ya da yönlendirme değiştiğinde sürüm artar. Eski sürümle kayıt `409` döndürür. Kural değişikliği `notification.routing` işlemiyle denetim günlüğüne girer.
 - Kural veya grup üyeliği değişirse kapsam dışına çıkan bekleyen bildirimler, yeniden denemeler ve bakımda bekletilen iletiler iptal edilir. Başlamış bir gönderim geri alınamaz. Yeni kurallar geçmiş alarmlar için açılış üretmez. Hatırlatma ve kapanışlar yalnızca açılışın sıraya alındığı veya gönderildiği aynı hedefe gidebilir. Yönetici tarafından istenen `test` gönderimi bu filtreleri kullanmaz.
 
@@ -613,6 +615,8 @@ Yeni ajan Docker paketlerinde `dockerKey` alanına eşitlemede alınan tam `key`
   ]
 }
 ```
+
+`sync` için isteğe bağlı `X-Logscope-Time` başlığı ajanın Unix zamanını milisaniye olarak taşır. `queue.rejected` ve `queue.rejectedSource` yerelde ayrılan kayıt sayısı ve son kaynağıdır. `batch` 400 yanıtında `X-Logscope-Reject` değeri `clock`, `window` veya `event` olabilir. Son durumda `X-Logscope-Index` sıfır tabanlı kayıt sırasıdır.
 
 Kayıt kimliği aynı kaynak için benzersiz olmalıdır. Büyük aktarımlarda aynı aralığı `partial=true` ile parçalar halinde gönderin. Son pakette `partial=false` olunca okuma konumu `to` değerine taşınır. Boş son paket geçerlidir. Paket üst sınırı 8 MiB, 2.000 olay ve bir saatlik aralıktır. Ajan gönderirken daha küçük parçalara ayırır.
 

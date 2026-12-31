@@ -82,7 +82,7 @@ func validRouteType(t, kind string) bool {
 	switch t {
 	case "critical", "error", "custom":
 		return kind != "agent"
-	case "agent_offline", "gpu_driver":
+	case "agent_offline", "gpu_driver", "disk_full":
 		return kind == "" || kind == "agent"
 	case "service_down":
 		return kind == "" || kind == "service"

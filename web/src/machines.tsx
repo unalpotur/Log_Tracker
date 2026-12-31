@@ -423,6 +423,12 @@ function LogQueue({ agent }: { agent: Agent }) {
       </span>
       {q.oldest > 0 && <span>En eski paket {when(q.oldest)}</span>}
       <span>Son bildirim {when(q.reportedAt)}</span>
+      {!!q.rejected && (
+        <p className="notice" role="status">
+          {num(q.rejected)} geçersiz kayıt ajanda şifreli olarak ayrıldı. Son kaynak #{q.rejectedSource}.
+          Ajan günlüğünü ve kaynak saatini kontrol edin.
+        </p>
+      )}
       {q.full && (
         <p className="notice">
           Yer açılana kadar yeni paketler bekler. Merkez bağlantısını ve makinenin disk alanını kontrol
@@ -692,7 +698,7 @@ export function Sources({
           <HeartPulse /> {num(agent.healthOpen)} açık sağlık alarmı <ArrowRight />
         </a>
       )}
-      {!clusterOnly && <SystemMetrics agent={agent} end={end} />}
+      {!clusterOnly && <SystemMetrics editable={role === 'admin'} agent={agent} end={end} />}
       <section className="panel list sources kube-panel" ref={list}>
         <div className="panel-head spread">
           <div className="tabs">

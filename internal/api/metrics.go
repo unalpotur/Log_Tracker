@@ -55,7 +55,7 @@ func (s *Server) ingestMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	at := now()
-	if failed(w, saveMetrics(tx, agent, at, m)) || failed(w, checkGPU(tx, agent, at, m)) {
+	if failed(w, saveMetrics(tx, agent, at, m)) || failed(w, checkGPU(tx, agent, at, m)) || failed(w, checkDisks(tx, agent, at, m.Disks)) {
 		return
 	}
 	_, err = tx.Exec("DELETE FROM agent_metrics WHERE bucket<?", at/minute-1440)
@@ -85,6 +85,10 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	if !visibleAgent(w, r, tx, id) {
 		return
 	}
+	policy, err := loadDisk(tx, id)
+	if failed(w, err) {
+		return
+	}
 	end := now()
 	start := end - hours*hour
 	// Select one complete sample per interval, never mix devices from
@@ -106,6 +110,6 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		samples = append(samples, json.RawMessage(data))
 	}
 	if !failed(w, rows.Err()) && !failed(w, tx.Commit()) {
-		respond(w, object{"agentId": id, "start": start, "end": end, "interval": step * minute, "samples": samples})
+		respond(w, object{"diskPolicy": policy, "agentId": id, "start": start, "end": end, "interval": step * minute, "samples": samples})
 	}
 }

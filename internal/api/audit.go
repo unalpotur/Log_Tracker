@@ -24,6 +24,7 @@ var auditActions = map[string]string{
 	"PUT /api/v1/access/groups/{id}":           "access.group_update",
 	"DELETE /api/v1/access/groups/{id}":        "access.group_delete",
 	"POST /api/v1/agents":                      "agent.create",
+	"PUT /api/v1/agents/{id}/disk":             "agent.disk",
 	"POST /api/v1/agents/{id}/rotate":          "agent.rotate",
 	"POST /api/v1/agents/{id}/maintenance":     "agent.maintenance",
 	"POST /api/v1/installs":                    "agent.install",

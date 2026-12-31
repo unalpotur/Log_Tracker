@@ -57,6 +57,7 @@ const actions: Record<string, string> = {
   'agent.create': 'Ajan kaydı',
   'agent.install': 'Ajan kurulumu',
   'agent.rotate': 'Anahtar yenileme',
+  'agent.disk': 'Disk alarmı',
   'agent.maintenance': 'Ajan bakımı',
   'agent.update': 'Ajan güncelleme',
   'agent.repair': 'Ajan onarımı',

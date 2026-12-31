@@ -54,6 +54,8 @@ export function gpuDiagnostic(m?: Metrics | null) {
 
 export type Agent = {
   queue?: {
+    rejected?: number
+    rejectedSource?: number
     batches: number
     events: number
     bytes: number
@@ -160,6 +162,7 @@ export type Row = {
 export const healthKinds = {
   agent_offline: 'Ajan bağlantısı',
   gpu_driver: 'GPU sürücüsü',
+  disk_full: 'Disk doluluğu',
   service_down: 'Servis durumu',
   container_down: 'Docker durumu',
   kubernetes: 'Kubernetes sağlığı',

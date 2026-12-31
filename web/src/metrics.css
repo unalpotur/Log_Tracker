@@ -421,3 +421,29 @@
     display: none;
   }
 }
+
+.disk-policy {
+  margin: 12px 0;
+  padding: 0 4px;
+}
+.disk-policy summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding: 12px 0;
+  min-height: 44px;
+}
+.disk-policy p {
+  margin: 0 0 12px;
+}
+.disk-policy form > div {
+  align-items: end;
+  gap: 12px;
+}
+.disk-policy label {
+  min-height: 44px;
+}
+.disk-policy input[type='number'] {
+  display: block;
+  width: 110px;
+  margin-top: 6px;
+}

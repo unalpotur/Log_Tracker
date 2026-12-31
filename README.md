@@ -224,6 +224,9 @@ Ajan son başarılı eşitlemede seçilen ve hâlâ yerel envanterde bulunan kay
 - **Takibi bırak** seçeneği sunucudaki takibi derhal kapatır. Ajan yeni listeyi aldığında o takibin gönderilmemiş paketlerini temizler. Tekrar başlatılan takibe eski paketler eklenmez. Veriyi korumak için kapatmadan önce aktarımın bitmesini bekleyin.
 - Paketler merkezde maskelenmeden önce `/var/lib/logscope-agent/queue` altında AES-256-GCM ile şifrelenir. `queue.db` ve `queue.key` aynı makinede, `0700` dizinde `0600` izinle tutulur. İkisini de okuyabilen bir kullanıcı özgün kayıtlara erişebilir. Dizini başka ajana taşımayın veya çalışırken anahtarı silmeyin. Panelden ajan kaldırıldığında yerel dizin `/var/lib/logscope-agent-removed.XXXXXXXX/state` altına alınır. Yalnızca root erişebilir. Bekleyen verinin saklama süresini ayrıca yönetin.
 
+- Yeni ajan, merkezle arasındaki saat farkı bir dakikayı aştığında panelde uyarı verir. Zaman eşitlemesini kontrol edin.
+- Merkez aynı kaydı üç kez geçersiz olarak işaretlerse ajan yalnızca bu kaydı `queue.db` içindeki `rejected` tablosunda şifreli tutar. Kuyruk özeti sayıyı ve son kaynak numarasını gösterir. Kalan kayıtlar merkez onayından sonra ilerler. Ağ, saat, izin ve tanımsız HTTP hataları kayıt ayırmaz. Bu alan kuyruk limitini veya 64 MiB’ı aşamaz ve en çok 4.096 kayıt tutar. Dolarsa kaynak bekler. Ayrılan kayıtlar kendiliğinden tekrar gönderilmez.
+
 **Elle yükseltme** için paketle gelen yeni `logscope-agent` ikili dosyasını ve `logscope-agent.service` birimini birlikte kurun. Özel birimlerinizi önce yedekleyin. Mevcut CA, Docker ve NVIDIA ek ayarlarını koruyun.
 
 ```bash
@@ -288,6 +291,8 @@ Yeni Linux ajanı, log seçiminden bağımsız olarak yaklaşık 10 saniyede bir
 | NVIDIA GPU | [NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) ile GPU kullanım yüzdesi, sıcaklık ve kullanılan/toplam GPU belleği ayrı ayrı okunur. Kullanımın sıfır olduğu bir anda bellekte hâlâ model bulunabilir. Desteklenmeyen ölçümler boş gösterilir. |
 
 **Geçmiş** görünümünde son 1, 6 veya 24 saati seçin. Merkez her UTC dakikasındaki son örneği saklar. Grafikte sırasıyla 1, 5 ve 15 dakikalık aralıkların son değerleri gösterilir. Anlık zirveler örnekler arasında kalabilir. Grafikte bir noktayı seçerek, klavyede yön tuşlarını kullanarak veya **Ölçüm tablosu** bölümünü açarak zamanı ve değeri okuyabilirsiniz.
+
+**Disk alarmı** için ajan ayrıntısında **Sistem ölçümleri → Disk → Disk doluluğu alarmı** bölümünü açın. Yönetici açılış ve kapanış yüzdelerini, bekleme süresini ayarlayabilir. Başlangıçta kapalıdır. Önerilen ayarlarda bir bölüm 10 dakika boyunca en az %90 doluysa tek bir ajan alarmı açılır. Etkilenen bütün bölümler %85’in altına düştüğünde kapanır. Eksik ölçüm iyileşme sayılmaz. Merkezde **Veri koruma** ekranında SQLite ile WAL boyutunun toplamını ve diskteki boş alanı görebilirsiniz.
 
 ![Makinedeki ölçümler ve işlemci kullanım geçmişi](docs/metrics.png)
 
@@ -566,7 +571,7 @@ Planlar merkez yeniden başlasa da geçerlidir. **Test gönder** işlemi bakım 
 1. **Saklama süresi** alanına 1–3650 arasında tam gün girip **Önizle** düğmesine basın. Merkez saatinden bu kadar 24 saatlik süre çıkarılır. Yalnızca bu sınırdan önce oluşan loglar kapsama girer. Gecikmeli gelen eski loglar da kapsama girebilir.
 2. Silinebilir kayıt sayısını, geçici olarak korunanları ve ilk gruptaki mesaj boyutunu kontrol edin. Önizleme beş dakika geçerlidir. [Yedeğinizi](#yedek-ve-anahtar-yenileme) doğrulayın.
 3. **Şimdi temizle** yalnızca önizlenen ilk grubu siler. Sonraki grup için yeniden önizleme ve onay gerekir. **Otomatik temizliği aç** ise sonraki kayıtları da kapsayan kalıcı bir karar verir. İki işlem de ayrıca onay ister.
-4. Otomatik temizlik her dakika en eski kayıtlardan bir grup siler. Grup başına en fazla 2.000 log ve 16 MiB mesaj işlenir. Süreyi değiştirmek için yeni süreyle önizleyip **Süreyi güncelle** düğmesini kullanın. **Otomatik temizliği kapat** sonraki silmeleri durdurur. Paneli kapatmak veya ekran güncellemelerini duraklatmak temizliği durdurmaz.
+4. Otomatik temizlik her dakika en eski kayıtlardan başlar. Üç saniyelik süre dolana veya uygun kayıt kalmayana kadar ayrı gruplar işler. Grup başına en fazla 2.000 log ve 16 MiB mesaj işlenir. Süreyi değiştirmek için yeni süreyle önizleyip **Süreyi güncelle** düğmesini kullanın. **Otomatik temizliği kapat** sonraki silmeleri durdurur. Paneli kapatmak veya ekran güncellemelerini duraklatmak temizliği durdurmaz.
 
 Yarım kalan paketler ve kayan hata eşiği için gereken loglar, okuma konumu ilerleyene kadar korunur. Temizlik logları ve onlara bağlı istisna işaretlerini kaldırır. **Alarm metinleri ve geçmişi, bildirimler, ölçümler, kaynaklar, yerel günlükler ve yedekler korunur.** Bu nedenle eski bir alarmın ilgili logları artık arşivde bulunmayabilir.
 
@@ -588,7 +593,7 @@ Maskeleme, `alan=değer`, `alan: değer` ve JSON içindeki metin alanları gibi 
 
 - Merkezdeki `/var/lib/logscope/logscope.db` dosyası envanteri, izleme tercihlerini, arşivi ve alarmları saklar. Veritabanını, yedekleri, paneli ve yönetici hesabını koruyun. Demo verileri bu dosyaya yazılmaz.
 - Merkez ve ajan saatlerini eşitleyin. [Yerel log kuyruğu](#yerel-log-kuyruğu) yalnızca ajanın okuyup kaydettiği paketleri korur. Kaynakların kendi saklama süresini beklenen kesintilere ve yoğunluğa göre ayarlayın.
-- Ajan bir kaynağı tur başına en çok bir saatlik aralıklarla ve iki saniyelik gecikme payıyla okur. Okunamayan veya 2 MiB tarayıcı sınırını aşan satır ilgili kaynağın ilerlemesini durdurabilir. Hata sonraki eşitlemede panelde gösterilir.
+- Ajan bir kaynağı tur başına en çok bir saatlik aralıklarla ve iki saniyelik gecikme payıyla okur. 2 MiB sınırını geçen satırlar kısaltılıp `[uzun satır kesildi]` ile işaretlenir. Ajan sonraki satırları okumaya devam eder. Kubernetes’te yalnızca önceki konteynerin eksik logları (HTTP 400 veya 404) atlanır. Okuma sorunlarında yeniden denenir. Hata sonraki eşitlemede panelde gösterilir.
 - Yalnızca dosyaya yazan uygulamalar ve `docker logs` üzerinden okunamayan [log sürücüleri](https://docs.docker.com/engine/logging/) ek yapılandırma gerektirir.
 - Merkez, birden çok kullanıcı ve tek SQLite veritabanıyla çalışır. Büyük hacimdeki arama süresi ve yazma kapasitesi hedef ortamda ölçülmelidir.
 

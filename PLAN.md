@@ -36,7 +36,7 @@
 | 20.1. Panelden Kubernetes erişimi | Uygulandı. Pilot makinede erişim açma, yetki sınırı ve belirteç yenileme doğrulandı | Yerel kubeadm ve ajan başına tek namespace. Diğer kurulumlar için elle yapılandırma |
 | 20.2. Kubernetes kaynak görünümü | Uygulandı. Namespace grupları, Pod ve konteyner ağacı, son uygulama logu ve üst kaynak bağlantıları doğrulandı | Mevcut seçimler korunur |
 | 21. Merkez ve veri koruma | Uygulandı | Eski merkezlerde maskeleme tercihlerini inceleme |
-| 22. Log toplama ve disk sağlığı | Planlandı | Uzun satır, kuyruk, saat farkı, disk alarmı ve temizlik |
+| 22. Log toplama ve disk sağlığı | Uygulandı | Uzun satır, kuyruk, saat farkı, disk alarmı ve temizlik |
 | 23. Alarm kalitesi | Planlandı | Gruplama, seviye ve Türkçe eşleşme |
 | 24. Panel ve sorgular | Planlandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
 | 25. Bildirim teslimi | Planlandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
@@ -287,5 +287,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Go 1.26.12 ile derle. Ajan paketini aynı kaynak ve araç sürümünde depo revizyonundan bağımsız üret.
 - Bildirim hedefi kaydedilemezse işlemi geri al ve bekleyen teslimleri koru.
 - Maske kurallarını genişlet. Kapalı maske için uyarı göster. Kayıtlı tercihlere ve geçmiş loglara dokunma.
+
+## Faz 22 — Log toplama ve disk sağlığı
+
+- Uzun satırları işaretle. Kubernetes önceki konteyner akışında kaybolan logları diğer akışlardan ayır.
+- Merkezin üç defa aynı kaydı reddetmesi hâlinde geçersiz veriyi şifreli olarak ayır. Saat farkını ve ayrılan kayıt sayısını göster.
+- Ajan başına disk alarmı, merkez depolama durumu ve süre sınırlı çok gruplu otomatik temizlik ekle.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

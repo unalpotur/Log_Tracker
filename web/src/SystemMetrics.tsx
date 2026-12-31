@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react'
+import { useState, useContext, type PointerEvent } from 'react'
 import {
   Cpu,
   MemoryStick,
@@ -11,6 +11,9 @@ import {
 } from 'lucide-react'
 import {
   clock,
+  Clock,
+  api,
+  message,
   gpuMaintenance,
   relative,
   when,
@@ -127,7 +130,97 @@ export function MetricList({ agents, end }: { agents: Agent[]; end: number }) {
   )
 }
 
-type Series = { start: number; end: number; interval: number; samples: Metrics[] }
+type DiskPolicy = { version: number; enabled: boolean; high: number; clear: number; minutes: number }
+function DiskEditor({
+  agent,
+  policy,
+  editable,
+}: {
+  agent: number
+  policy: DiskPolicy
+  editable: boolean
+}) {
+  const [draft, set] = useState(policy)
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(false)
+  const { reload } = useContext(Clock)
+  const invalid = draft.clear >= draft.high
+  return (
+    <details className="disk-policy">
+      <summary>
+        Disk doluluğu alarmı ·{' '}
+        {policy.enabled ? '%' + policy.high + ' ve üzeri · ' + policy.minutes + ' dk' : 'Kapalı'}
+      </summary>
+      <p>
+        Her bölüm ayrı izlenir. Alarm, eşiği aşan tüm bölümler kapanış yüzdesinin altına indiğinde
+        kapanır.
+      </p>
+      {editable && (
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault()
+            if (invalid || busy) return
+            wait(true)
+            fail('')
+            try {
+              await api('agents/' + agent + '/disk', 'PUT', draft)
+              reload()
+            } catch (err) {
+              fail(message(err))
+            } finally {
+              wait(false)
+            }
+          }}
+        >
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={draft.enabled}
+              onChange={(e) => set({ ...draft, enabled: e.target.checked })}
+            />{' '}
+            Disk alarmını etkinleştir
+          </label>
+          <div className="inline wrap">
+            {(
+              [
+                ['high', 'Açılış (%)'],
+                ['minutes', 'Süre (dk)'],
+                ['clear', 'Kapanış (%)'],
+              ] as const
+            ).map(([name, label]) => (
+              <label key={name}>
+                {label}
+                <input
+                  type="number"
+                  required
+                  value={draft[name] || ''}
+                  min={1}
+                  max={name === 'minutes' ? 1440 : 100}
+                  onChange={(e) => set({ ...draft, [name]: Number(e.target.value) })}
+                />
+              </label>
+            ))}
+            <button
+              type="submit"
+              className="primary"
+              disabled={busy || invalid || JSON.stringify(draft) === JSON.stringify(policy)}
+            >
+              Disk alarmını kaydet
+            </button>
+          </div>
+          <ErrorNote text={invalid ? 'Kapanış yüzdesi açılıştan düşük olmalı.' : error} />
+        </form>
+      )}
+    </details>
+  )
+}
+type Series = {
+  diskPolicy?: DiskPolicy
+  start: number
+  end: number
+  interval: number
+  samples: Metrics[]
+}
 type Point = { at: number; value: number }
 
 function Trend({ series, kind, disk, gpu }: { series: Series; kind: Kind; disk?: Disk; gpu?: GPU }) {
@@ -270,6 +363,7 @@ function Trend({ series, kind, disk, gpu }: { series: Series; kind: Kind; disk?:
 }
 
 function MetricHistory({
+  editable,
   agent,
   kind,
   setKind,
@@ -278,6 +372,7 @@ function MetricHistory({
 }: {
   agent: Agent
   kind: Kind
+  editable: boolean
   setKind: (kind: Kind) => void
   disk?: Disk
   gpu?: GPU
@@ -303,6 +398,14 @@ function MetricHistory({
         </Filter>
       </div>
       <ErrorNote text={error} />
+      {kind === 'Disk' && data?.diskPolicy && (
+        <DiskEditor
+          agent={agent.id}
+          key={agent.id + '-' + data.diskPolicy.version}
+          policy={data.diskPolicy}
+          editable={editable}
+        />
+      )}
       {data ? (
         <Trend
           key={[kind, hours, disk?.mount, gpu?.index].join(':')}
@@ -318,7 +421,15 @@ function MetricHistory({
   )
 }
 
-export function SystemMetrics({ agent, end }: { agent: Agent; end: number }) {
+export function SystemMetrics({
+  agent,
+  end,
+  editable = false,
+}: {
+  agent: Agent
+  end: number
+  editable?: boolean
+}) {
   const [kind, select] = useState<Kind>()
   const m = agent.metrics
   const [mount, setMount] = useState(() => (m ? defaultDisk(m)?.mount : undefined))
@@ -419,7 +530,16 @@ export function SystemMetrics({ agent, end }: { agent: Agent; end: number }) {
         )}
         <GPUHealth sample={m} agentId={agent.id} />
       </div>
-      {kind && <MetricHistory agent={agent} kind={kind} setKind={select} disk={disk} gpu={gpu} />}
+      {kind && (
+        <MetricHistory
+          editable={editable}
+          agent={agent}
+          kind={kind}
+          setKind={select}
+          disk={disk}
+          gpu={gpu}
+        />
+      )}
     </section>
   )
 }

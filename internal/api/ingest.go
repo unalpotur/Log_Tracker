@@ -105,7 +105,13 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	if !parse(w, r, &b) {
 		return
 	}
-	if b.From < 1 || b.To <= b.From || b.To-b.From > 3600000 || b.To > now()+60000 || len(b.Events) > 2000 {
+	if b.To > now()+minute {
+		w.Header().Set("X-Logscope-Reject", "clock")
+		fail(w, 400, "Paket zamanı merkezden bir dakikadan fazla ileride. Ajanın saatini kontrol edin.")
+		return
+	}
+	if b.From < 1 || b.To <= b.From || b.To-b.From > 3600000 || len(b.Events) > 2000 {
+		w.Header().Set("X-Logscope-Reject", "window")
 		fail(w, 400, "Okuma aralığı veya paket boyutu hatalı.")
 		return
 	}
@@ -163,9 +169,11 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	if replacement != 0 {
 		prefix = "docker:" + strconv.FormatInt(replacement, 10) + ":"
 	}
-	for _, event := range b.Events {
+	for index, event := range b.Events {
 		if (event.Kube != nil) != (kind == model.Kubernetes) || event.Kube != nil && !event.Kube.Matches(kube) || event.UID == "" || len(event.UID) > 1024 || event.At < b.From || event.At >= b.To || len(event.Level) > 32 {
-			fail(w, 400, "Geçersiz log kaydı.")
+			w.Header().Set("X-Logscope-Reject", "event")
+			w.Header().Set("X-Logscope-Index", strconv.Itoa(index))
+			fail(w, 400, "Geçersiz log kaydı. Sıra "+strconv.Itoa(index+1)+". Kaynak kimliğini, zamanı ve seviyeyi kontrol edin.")
 			return
 		}
 		event.UID = prefix + event.UID

@@ -34,6 +34,7 @@ func kubeTestConfig(t *testing.T, handler http.HandlerFunc) KubeConfig {
 }
 func TestKubernetesTLSInventoryAndLogOrigin(t *testing.T) {
 	var swapped atomic.Bool
+	var previous, current atomic.Int32
 	var rotated atomic.Bool
 	stamp := time.Now().Truncate(time.Millisecond)
 	timestamp := stamp.UTC().Format(time.RFC3339Nano)
@@ -83,6 +84,14 @@ func TestKubernetesTLSInventoryAndLogOrigin(t *testing.T) {
 			return
 		case "/api/v1/namespaces/vision/pods/engine-0/log":
 			q := r.URL.Query()
+			status := current.Load()
+			if q.Get("previous") == "true" {
+				status = previous.Load()
+			}
+			if status != 0 {
+				w.WriteHeader(int(status))
+				return
+			}
 			if q.Get("container") != "engine" || q.Get("timestamps") != "true" || q.Get("sinceTime") == "" {
 				t.Error(q)
 			}
@@ -154,6 +163,22 @@ func TestKubernetesTLSInventoryAndLogOrigin(t *testing.T) {
 			unique[e.UID] = true
 		}
 	}
+	for _, status := range []int32{400, 404} {
+		previous.Store(status)
+		if events, err := read(byKind["Deployment"]); err != nil || len(events) != 3 {
+			t.Fatal("missing old generation blocked current logs", status, err, len(events))
+		}
+		current.Store(status)
+		if _, err := read(byKind["Pod"]); err == nil {
+			t.Fatal("ignored failed current stream")
+		}
+		current.Store(0)
+	}
+	previous.Store(403)
+	if _, err := read(byKind["Pod"]); err == nil {
+		t.Fatal("ignored previous stream permission failure")
+	}
+	previous.Store(0)
 	swapped.Store(true)
 	if events, err := read(byKind["Pod"]); err == nil || len(events) > 1 {
 		t.Fatal("crossed Pod generations")

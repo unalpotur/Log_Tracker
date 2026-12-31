@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,7 +89,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	pending := map[int64]bool{}
 	if q := req.Queue; q != nil {
-		if q.Batches < 0 || q.Events < 0 || q.Bytes < 0 || q.Limit <= 0 || q.Oldest < 0 ||
+		if q.Rejected < 0 || q.RejectedSource < 0 || q.Batches < 0 || q.Events < 0 || q.Bytes < 0 || q.Limit <= 0 || q.Oldest < 0 ||
 			q.Limit > 4096<<20 || q.Bytes > 4096<<20 || q.Batches > q.Bytes || q.Events > q.Bytes ||
 			(q.Batches == 0) != (q.Bytes == 0) || (q.Batches == 0) != (q.Oldest == 0) ||
 			len(q.PendingDocker) > 10000 || int64(len(q.PendingDocker)) > q.Batches {
@@ -141,6 +142,9 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issue := req.Issue
+	if stamp, e := strconv.ParseInt(r.Header.Get("X-Logscope-Time"), 10, 64); e == nil && stamp > 0 && (stamp > at+minute || stamp < at-minute) {
+		issue = strings.TrimPrefix(issue+fmt.Sprintf(" · Ajan saat farkı %+d saniye. Zaman eşitlemesini kontrol edin.", (stamp-at)/1000), " · ")
+	}
 	if req.Cluster != nil && req.Cluster.Issue != "" {
 		if issue != "" {
 			issue += " · "

@@ -38,6 +38,7 @@ func (e Event) text() (string, string) {
 	}
 	clean := func(v string) string { return strings.Join(strings.Fields(v), " ") }
 	if headings, ok := map[string][2]string{
+		"disk_full":      {"Disk doluluğu", "Disk doluluğu normale döndü"},
 		"gpu_driver":     {"NVIDIA sürüm uyuşmazlığı", "GPU ölçümü normale döndü"},
 		"agent_offline":  {"Ajan çevrimdışı", "Ajan yeniden çevrimiçi"},
 		"service_down":   {"Servis çalışmıyor", "Servis yeniden çalışıyor"},

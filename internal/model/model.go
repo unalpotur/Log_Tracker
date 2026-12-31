@@ -31,14 +31,16 @@ type Source struct {
 // QueueReport contains counters only. PendingDocker holds logical source IDs
 // whose previous physical container must remain addressable during replay.
 type QueueReport struct {
-	Batches       int64   `json:"batches"`
-	Events        int64   `json:"events"`
-	Bytes         int64   `json:"bytes"`
-	Limit         int64   `json:"limit"`
-	Oldest        int64   `json:"oldest"`
-	Full          bool    `json:"full"`
-	PendingDocker []int64 `json:"pendingDocker,omitempty"`
-	ReportedAt    int64   `json:"reportedAt,omitempty"`
+	Rejected       int64   `json:"rejected,omitempty"`
+	RejectedSource int64   `json:"rejectedSource,omitempty"`
+	Batches        int64   `json:"batches"`
+	Events         int64   `json:"events"`
+	Bytes          int64   `json:"bytes"`
+	Limit          int64   `json:"limit"`
+	Oldest         int64   `json:"oldest"`
+	Full           bool    `json:"full"`
+	PendingDocker  []int64 `json:"pendingDocker,omitempty"`
+	ReportedAt     int64   `json:"reportedAt,omitempty"`
 }
 type Inventory struct {
 	Cluster *KubeCluster      `json:"cluster,omitempty"`

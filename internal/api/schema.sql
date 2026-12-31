@@ -60,6 +60,15 @@ BEGIN
  DELETE FROM agent_key_changes WHERE agent_id=NEW.id;
 END;
 -- Keep the last sample in each UTC minute. The timestamp is assigned by the server.
+CREATE TABLE IF NOT EXISTS disk_policies (
+ agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+ version INTEGER NOT NULL, enabled INTEGER NOT NULL, high INTEGER NOT NULL, clear_pct INTEGER NOT NULL, minutes INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS disk_samples (
+ agent_id INTEGER NOT NULL REFERENCES disk_policies(agent_id) ON DELETE CASCADE,
+ mount TEXT NOT NULL, started INTEGER NOT NULL, last_seen INTEGER NOT NULL, pct INTEGER NOT NULL, active INTEGER NOT NULL,
+ PRIMARY KEY(agent_id,mount)
+);
 CREATE TABLE IF NOT EXISTS agent_metrics (
  agent_id INTEGER NOT NULL REFERENCES agents(id), bucket INTEGER NOT NULL,
  payload TEXT NOT NULL, PRIMARY KEY(agent_id,bucket)
@@ -122,12 +131,12 @@ CREATE TABLE IF NOT EXISTS log_exclusions (
 );
 CREATE TABLE IF NOT EXISTS alarms (
  id INTEGER PRIMARY KEY, source_id INTEGER REFERENCES sources(id), agent_id INTEGER REFERENCES agents(id),
- category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','gpu_driver','service_down','container_down','kubernetes')),
+ category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','gpu_driver','disk_full','service_down','container_down','kubernetes')),
  fingerprint BLOB NOT NULL, severity TEXT NOT NULL, message TEXT NOT NULL,
  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1,
  resolved INTEGER, resolution TEXT NOT NULL DEFAULT '',
- CHECK ((category IN ('agent_offline','gpu_driver') AND agent_id IS NOT NULL AND source_id IS NULL)
-     OR (category NOT IN ('agent_offline','gpu_driver') AND agent_id IS NULL AND source_id IS NOT NULL))
+ CHECK ((category IN ('agent_offline','gpu_driver','disk_full') AND agent_id IS NOT NULL AND source_id IS NULL)
+     OR (category NOT IN ('agent_offline','gpu_driver','disk_full') AND agent_id IS NULL AND source_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS open_alarms ON alarms(source_id,fingerprint) WHERE resolved IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS open_agent_health ON alarms(agent_id,category) WHERE resolved IS NULL AND agent_id IS NOT NULL;

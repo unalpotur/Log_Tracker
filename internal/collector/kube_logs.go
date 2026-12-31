@@ -1,7 +1,6 @@
 package collector
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -148,6 +147,9 @@ func (k *KubeReader) readContainer(ctx context.Context, path string, l kubeLog, 
 		generation--
 	}
 	body, err := k.get(ctx, path+"/log", q)
+	if previous && (errors.Is(err, kubeNotFound) || errors.Is(err, kubeBadRequest)) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -155,8 +157,7 @@ func (k *KubeReader) readContainer(ctx context.Context, path string, l kubeLog, 
 	if err = k.verifyPod(ctx, path, l); err != nil {
 		return err
 	}
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 64<<10), 2<<20)
+	scanner := newLogLines(body, false)
 	seen := map[[32]byte]int{}
 	var last int64
 	for scanner.Scan() {
@@ -173,7 +174,7 @@ func (k *KubeReader) readContainer(ctx context.Context, path string, l kubeLog, 
 			clear(seen)
 			last = ms
 		}
-		sum := sha256.Sum256(scanner.Bytes())
+		sum := sha256.Sum256(append(scanner.Bytes(), scanner.suffix...))
 		uid := fmt.Sprintf("k8s:%s:%s:%d:%x:%d", l.uid, l.container, generation, sum, seen[sum])
 		seen[sum]++
 		e := model.Event{UID: uid, At: ms, Message: strings.ToValidUTF8(text, "�"), Kube: &l.origin}

@@ -237,7 +237,7 @@ func (s *Server) alarms(w http.ResponseWriter, r *http.Request) {
 	case "", "all":
 	case "health":
 		where += " AND x.category!='log'"
-	case "log", "agent_offline", "gpu_driver", "service_down", "container_down", "kubernetes":
+	case "log", "agent_offline", "gpu_driver", "disk_full", "service_down", "container_down", "kubernetes":
 		where += " AND x.category=?"
 		args = append(args, c)
 	default:

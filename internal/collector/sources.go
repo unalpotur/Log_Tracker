@@ -1,7 +1,6 @@
 package collector
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -214,7 +213,7 @@ func (l Local) read(ctx context.Context, w model.Watch, to int64, emit func(mode
 		if w.JournalCursor != "" {
 			from = "--cursor=" + w.JournalCursor
 		}
-		cmd = exec.CommandContext(sub, "journalctl", flag+w.Key, from, "--until="+stamp(to), "--output=json", "--all", "--quiet", "--no-pager")
+		cmd = exec.CommandContext(sub, "journalctl", flag+w.Key, from, "--until="+stamp(to), "--output=json", "--output-fields=MESSAGE,PRIORITY", "--all", "--quiet", "--no-pager")
 	case w.Kind == "docker" && !l.NoDocker && dockerID.MatchString(w.Key):
 		stamp := func(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano) }
 		cmd = exec.CommandContext(sub, "docker", dockerSocket, "logs", "--timestamps", "--since="+stamp(w.From), "--until="+stamp(to), w.Key)
@@ -250,8 +249,7 @@ func (l Local) read(ctx context.Context, w model.Watch, to int64, emit func(mode
 	return nil
 }
 func scan(input io.Reader, w model.Watch, to int64, emit func(model.Event) error) error {
-	reader := bufio.NewScanner(input)
-	reader.Buffer(make([]byte, 64<<10), 2<<20)
+	reader := newLogLines(input, w.Kind == "service")
 	var prev int64
 	counts := map[[32]byte]int{}
 	verifyCursor := w.Kind == "service" && w.JournalCursor != ""
@@ -275,11 +273,12 @@ func scan(input io.Reader, w model.Watch, to int64, emit func(model.Event) error
 					clear(counts)
 					prev = e.At
 				}
-				fp := sha256.Sum256(line)
+				fp := sha256.Sum256(append(line, reader.suffix...))
 				if counts[fp] > 0 {
 					e, err = dockerEvent(line, counts[fp])
 				}
 				counts[fp]++
+				e.UID += reader.suffix
 			}
 		}
 		if err != nil {

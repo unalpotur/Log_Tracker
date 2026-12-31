@@ -20,7 +20,7 @@ const allTypes = Object.keys(routeTypes) as RouteType[]
 const logTypes: RouteType[] = ['error', 'critical', 'custom']
 function typesFor(kind?: Source['kind'] | 'agent'): RouteType[] {
   if (!kind) return allTypes
-  if (kind === 'agent') return ['agent_offline', 'gpu_driver']
+  if (kind === 'agent') return ['agent_offline', 'gpu_driver', 'disk_full']
   return [
     ...logTypes,
     kind === 'kubernetes' ? 'kubernetes' : kind === 'docker' ? 'container_down' : 'service_down',
