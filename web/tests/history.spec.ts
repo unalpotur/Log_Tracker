@@ -87,3 +87,29 @@ test('Arşiv araması, saat ve alarm seçimleri korunur', async ({ page }) => {
   await page.getByLabel('Alarm seviyesi').selectOption('')
   await expect(page.locator('.history-row.data-row')).toHaveCount(1)
 })
+
+test('Merkez kesintisinde aynı uyarı bir kez okunur ve yeniden deneme arşivi geri getirir', async ({
+  page,
+}) => {
+  let down = false
+  let failures = 0
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (down && ['/api/v1/logs', '/api/v1/overview'].includes(path)) {
+      failures++
+      await route.abort('failed')
+    } else await route.continue()
+  })
+  await page.goto('/#logs')
+  await expect(page.locator('.history-row.data-row').first()).toBeVisible()
+  down = true
+  await page.getByRole('button', { name: 'Yenile', exact: true }).click()
+  await expect.poll(() => failures).toBeGreaterThanOrEqual(2)
+  const alert = page.getByRole('alert').filter({ hasText: 'Sunucuya bağlanılamadı.' })
+  await expect(alert).toHaveCount(1)
+  await expect(page.locator('.history-row.data-row').first()).toBeVisible()
+  down = false
+  await alert.getByRole('button', { name: 'Yeniden dene' }).click()
+  await expect(alert).toHaveCount(0)
+  await expect(page.locator('.history-row.data-row').first()).toBeVisible()
+})

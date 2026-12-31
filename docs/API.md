@@ -169,7 +169,7 @@ Merkez log zamanını veya alarmın son görülme zamanını esas alır. Önceki
 
 Seçilen mesaj 640, ek satırlar 180 karaktere kadar kullanılır. Merkez arşivdeki özel maskeleme alanlarını uygular. Analizde kimlik bilgileri ve e-posta maskelemesi daima açıktır. Model girdisinde ajan adı, IP adresi, kaynak adı veya anahtar için ayrı alan yoktur. Serbest metnin içindeki tüm hassas verilerin tanınacağı garanti edilmez.
 
-Model için [yerel Unix soketi](../README.md#yerel-modeli-etkinleştirme) gerekir. Aynı anda tek istek modele iletilir. Merkez model çağrısından önce arşiv bağlantısını serbest bırakır ve yükleme dahil en çok 35 saniye bekler. Sonuç arşivlenmez. İstek alarm, bildirim ve takip durumlarını değiştirmez.
+Model için [yerel Unix soketi](ISLETIM.md#yerel-modeli-etkinleştirme) gerekir. Aynı anda tek istek modele iletilir. Merkez model çağrısından önce arşiv bağlantısını serbest bırakır ve yükleme dahil en çok 35 saniye bekler. Sonuç arşivlenmez. İstek alarm, bildirim ve takip durumlarını değiştirmez.
 
 ### Model ve aygıt seçimi
 
@@ -228,7 +228,7 @@ Yönetici oturumu gerekir. Tüm ajanlar aynı arşiv ayarlarını kullanır. Dem
 
 Yanıt `{"message":"ERROR token=*** customer_id=*** user=***","changed":true}` olur. `PUT /protection/masking` gövdesi için `{"version":1,"credentials":true,"email":true,"fields":["customer_id"]}` gibi tam ayar gönderin. `fields` boş dizi olabilir. En fazla 16 benzersiz alan kabul edilir. Alan adları `[A-Za-z_][A-Za-z0-9_.-]{0,47}` biçimindedir ve metin olarak eşleştirilir. Eksik veya geçersiz ayar `400` döndürür.
 
-İlk açılışta kayıtlı ajan varsa maskeleme kapalıdır. Yeni kurulumda yalnızca `credentials` açıktır. Kapsam, yeni olayların `message` alanıdır. Seviye, kural ve istisna kararı gelen metinle değerlendirilir. Arşiv, arama, canlı akış, yeni alarm metni ve mesaj bazlı gruplama maskelenmiş değeri kullanır. Kaynak kimliği ve `uid` ile tekrar kontrolü değişmez. Çalışma biçimi ve sınırlamalar [mesaj maskeleme bölümünde](../README.md#mesaj-maskeleme) açıklanır.
+İlk açılışta kayıtlı ajan varsa maskeleme kapalıdır. Yeni kurulumda yalnızca `credentials` açıktır. Kapsam, yeni olayların `message` alanıdır. Seviye, kural ve istisna kararı gelen metinle değerlendirilir. Arşiv, arama, canlı akış, yeni alarm metni ve mesaj bazlı gruplama maskelenmiş değeri kullanır. Kaynak kimliği ve `uid` ile tekrar kontrolü değişmez. Çalışma biçimi ve sınırlamalar [mesaj maskeleme bölümünde](ISLETIM.md#mesaj-maskeleme) açıklanır.
 
 ### Saklama ve temizleme
 

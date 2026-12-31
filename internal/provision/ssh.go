@@ -49,10 +49,10 @@ type Request struct {
 }
 
 var (
-	account      = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@-]{0,127}$`)
-	fingerprint  = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
-	mismatch     = errors.New("SSH sunucu anahtarı değişti. Parola gönderilmedi. Makine kimliğini yeniden doğrulayın.")
-	noConnection = errors.New("SSH bağlantısı kurulamadı. IP adresini, portu ve ağ erişimini kontrol edin.")
+	account         = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@-]{0,127}$`)
+	fingerprint     = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+	errMismatch     = errors.New("SSH sunucu anahtarı değişti. Parola gönderilmedi. Makine kimliğini yeniden doğrulayın.")
+	errNoConnection = errors.New("SSH bağlantısı kurulamadı. IP adresini, portu ve ağ erişimini kontrol edin.")
 )
 
 func (r Request) Validate() error {
@@ -108,7 +108,7 @@ func connect(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Clie
 	dial := net.Dialer{Timeout: 6 * time.Second}
 	socket, err := dial.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, noConnection
+		return nil, errNoConnection
 	}
 	stop := context.AfterFunc(ctx, func() { socket.Close() })
 	defer stop()
@@ -116,13 +116,13 @@ func connect(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Clie
 	conn, chans, requests, err := ssh.NewClientConn(socket, addr, cfg)
 	if err != nil {
 		socket.Close()
-		if errors.Is(err, mismatch) {
-			return nil, mismatch
+		if errors.Is(err, errMismatch) {
+			return nil, errMismatch
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
 			return nil, errors.New("SSH girişini doğrulayamadık. Kullanıcı adını ve seçilen SSH giriş yöntemini kontrol edin.")
 		}
-		return nil, noConnection
+		return nil, errNoConnection
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		socket.SetDeadline(deadline)
@@ -182,7 +182,7 @@ func open(ctx context.Context, req Request, installed bool) (*Remote, error) {
 		User: req.Username, Auth: []ssh.AuthMethod{auth},
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			if ssh.FingerprintSHA256(key) != req.Fingerprint {
-				return mismatch
+				return errMismatch
 			}
 			return nil
 		},
@@ -215,7 +215,7 @@ command -v docker >/dev/null && getent group docker >/dev/null && test -S /var/r
 func (r *Remote) check(docker, installed bool) error {
 	session, err := r.client.NewSession()
 	if err != nil {
-		return noConnection
+		return errNoConnection
 	}
 	defer session.Close()
 	cmd := checkHost
@@ -227,11 +227,11 @@ func (r *Remote) check(docker, installed bool) error {
 	}
 	reader, err := session.StdoutPipe()
 	if err != nil || session.Start(cmd) != nil {
-		return noConnection
+		return errNoConnection
 	}
 	out, err := io.ReadAll(io.LimitReader(reader, 512))
 	if err != nil || len(out) >= 512 {
-		return noConnection
+		return errNoConnection
 	}
 	if err = session.Wait(); err != nil {
 		var status *ssh.ExitError
@@ -299,16 +299,16 @@ LOGSCOPE_REMOTE_INSTALL=1 /bin/bash ./install-agent.sh "$@" <input
 func (r *Remote) Install(password string, bundle io.Reader) error {
 	session, err := r.client.NewSession()
 	if err != nil {
-		return noConnection
+		return errNoConnection
 	}
 	defer session.Close()
 	in, err := session.StdinPipe()
 	if err != nil {
-		return noConnection
+		return errNoConnection
 	}
 	out, err := session.StdoutPipe()
 	if err != nil || session.Start(installCommand) != nil {
-		return noConnection
+		return errNoConnection
 	}
 	lines := bufio.NewReader(io.LimitReader(out, 16384))
 	prompted := false
@@ -327,7 +327,7 @@ func (r *Remote) Install(password string, bundle io.Reader) error {
 			}
 			prompted = true
 			if _, err = fmt.Fprintln(in, password); err != nil {
-				return noConnection
+				return errNoConnection
 			}
 		case "LOGSCOPE_READY":
 			if _, err = io.Copy(in, bundle); err != nil {

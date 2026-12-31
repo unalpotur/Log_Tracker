@@ -130,7 +130,7 @@ func TestAnalysisReleasesDatabaseAndLimitsInference(t *testing.T) {
 	path := modelSocket(t, func(w http.ResponseWriter, r *http.Request) {
 		started <- struct{}{}
 		<-unblock
-		http.Error(w, "model diagnostic not for browser", 503)
+		http.Error(w, "model diagnostic not for browser", http.StatusServiceUnavailable)
 	})
 	t.Setenv("LOGSCOPE_AI_SOCKET", path)
 	f := start(t, ":memory:")

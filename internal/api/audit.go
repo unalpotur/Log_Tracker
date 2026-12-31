@@ -122,6 +122,8 @@ type auditResponse struct {
 	status int
 }
 
+func (w *auditResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (w *auditResponse) WriteHeader(status int) {
 	w.status = status
 	w.ResponseWriter.WriteHeader(status)

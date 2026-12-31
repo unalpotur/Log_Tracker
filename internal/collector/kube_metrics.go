@@ -31,7 +31,7 @@ type kubeUsage struct {
 }
 
 func metricIssue(err error) string {
-	if errors.Is(err, kubeForbidden) {
+	if errors.Is(err, errKubeForbidden) {
 		return "forbidden"
 	}
 	if err != nil {

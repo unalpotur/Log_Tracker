@@ -1,4 +1,12 @@
-import { useContext, useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   Check,
   ChevronDown,
@@ -56,8 +64,10 @@ export function Modal({
   )
 }
 
+export const VisibleError = createContext<string | undefined>(undefined)
 export function ErrorNote({ text, retry }: { text?: string; retry?: () => void }) {
-  if (!text) return null
+  const visible = useContext(VisibleError)
+  if (!text || text === visible) return null
   return (
     <p role="alert" className="error-note">
       <CircleAlert size={16} />

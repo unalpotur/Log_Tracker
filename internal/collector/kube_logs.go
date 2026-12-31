@@ -147,7 +147,7 @@ func (k *KubeReader) readContainer(ctx context.Context, path string, l kubeLog, 
 		generation--
 	}
 	body, err := k.get(ctx, path+"/log", q)
-	if previous && (errors.Is(err, kubeNotFound) || errors.Is(err, kubeBadRequest)) {
+	if previous && (errors.Is(err, errKubeNotFound) || errors.Is(err, errKubeBadRequest)) {
 		return nil
 	}
 	if err != nil {

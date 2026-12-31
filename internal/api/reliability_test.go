@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,5 +59,18 @@ func TestMaskCommonCredentials(t *testing.T) {
 		if (masker{}).apply(input) != input {
 			t.Errorf("changed with masking off: %q", input)
 		}
+	}
+}
+
+func TestCanceledRequestIsNotDatabaseFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	out := httptest.NewRecorder()
+	w := &auditResponse{ResponseWriter: &requestResponse{out, ctx}}
+	if !failed(w, errors.New("sql: Rows are closed")) || !failed(out, context.Canceled) || out.Body.Len() != 0 || w.status != 0 {
+		t.Fatal("canceled request got a database error response")
+	}
+	if !failed(out, errors.New("database busy")) || out.Code != http.StatusInternalServerError {
+		t.Fatal("unrelated errors must still be reported")
 	}
 }

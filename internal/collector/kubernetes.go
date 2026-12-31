@@ -84,9 +84,9 @@ func NewKubernetes(cfg KubeConfig, host SourceReader) (*KubeReader, error) {
 
 func (k *KubeReader) ClusterOnly() bool { return k.host == nil }
 
-var kubeForbidden = errors.New("Kubernetes okuma yetkisi yok")
-var kubeBadRequest = errors.New("Kubernetes HTTP 400")
-var kubeNotFound = errors.New("Kubernetes kaynağı bulunamadı")
+var errKubeForbidden = errors.New("Kubernetes okuma yetkisi yok")
+var errKubeBadRequest = errors.New("Kubernetes HTTP 400")
+var errKubeNotFound = errors.New("Kubernetes kaynağı bulunamadı")
 
 // Read the projected service-account token anew on each call. Never forward a
 // redirect or include an API response, URL or bearer token in inventory errors.
@@ -110,11 +110,11 @@ func (k *KubeReader) get(ctx context.Context, path string, q url.Values) (io.Rea
 	res.Body.Close()
 	switch res.StatusCode {
 	case 400:
-		return nil, kubeBadRequest
+		return nil, errKubeBadRequest
 	case 401, 403:
-		return nil, kubeForbidden
+		return nil, errKubeForbidden
 	case 404:
-		return nil, kubeNotFound
+		return nil, errKubeNotFound
 	}
 	return nil, fmt.Errorf("Kubernetes HTTP %d", res.StatusCode)
 }

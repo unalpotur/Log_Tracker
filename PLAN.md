@@ -42,7 +42,7 @@
 | 25. Bildirim teslimi | Uygulandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
 | 26. Oturum ve sunucu güvenliği | Uygulandı | Sistem servisini hedef dağıtımda doğrula |
 | 27. Veri ömrü ve bakım | Uygulandı | Hedef sistemde yedekleme zamanlayıcısını ve SSH yetkilerini doğrula |
-| 28. Kalite denetimleri | Planlandı | CI, testler ve belgeler |
+| 28. Kalite denetimleri | Uygulandı | GitHub üzerinde ilk CI çalışmasını ve hedef ortam pilotlarını izle |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -323,5 +323,12 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Geçmiş türlerine ayrı saklama süreleri ver. Çıkarılan ajanı açık onayla sil. Eski bağlantılar için numaraları yeniden kullanma.
 - Çalışan veritabanından doğrulanmış SQLite yedeği al. Günlük zamanlayıcıyı paketle. Ayrı anahtarla geri yüklemeyi test et.
 - SSH parmak izi kontrolünü koruyarak kurulum ve bakımda özel anahtarı destekle. Ayrı imzalı dağıtım altyapısı Faz 6 yol haritasında kalır.
+
+## Faz 28 — Kalite denetimleri ve kılavuzlar
+
+- `scripts/check.sh` ile yerel ve GitHub denetimlerini birleştir. Yarış denetimini, bağımlılık ve kod analizini, Python, TypeScript, Playwright, TLS ve belge kontrollerini çalıştır.
+- SSH kurulum önkoşullarını, kimlik kontrolünü, parola istemini ve aktarım sonucunu komut çalıştırmayan yerel bir eşle test et. Bildirimlerde kanal sınırları ve anahtarların geri yüklenmesini kontrol et.
+- Başarısız kanal yazma ve yavaş arama testlerini sürekli çalıştır. Bağlantı kesintisinde aynı uyarıyı tek kez göster. İstemcinin iptal ettiği sorguları veritabanı hatası olarak kaydetme.
+- Biçimi `web/.prettierrc` ile sabitle. Kurulum, işletim ve sorun giderme kılavuzlarını ayrı paketle. Dağıtım lisansı hakkında karar proje sahibine aittir.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

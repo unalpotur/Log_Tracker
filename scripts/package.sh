@@ -17,7 +17,7 @@ for arch in amd64 arm64; do
   name=logscope-linux-$arch
   folder=$temp/$name
   OUTPUT_DIR=$folder ./scripts/build.sh "$arch"
-  cp deploy/{*.service,*.timer,*.sh,kubernetes-access.py,logscope_watch.py} README.md PLAN.md DESIGN.md "$folder"
+  cp deploy/{*.service,*.timer,*.sh,kubernetes-access.py,logscope_watch.py} README.md PLAN.md DESIGN.md LICENSE "$folder"
   cp -R docs "$folder/"
   mkdir -p "$folder/licenses"
   for lib in react react-dom scheduler lucide-react @fontsource-variable/public-sans; do

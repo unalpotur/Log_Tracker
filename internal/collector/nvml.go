@@ -27,8 +27,9 @@ type nvml struct {
 	temp     func(uintptr, uint32, *uint32) int32
 }
 
-type utilization struct{ gpu, memory uint32 }
-type deviceMemory struct{ total, free, used uint64 } // nvmlMemory_t, not nvmlMemory_v2_t
+// Retain unused fields as padding to match the NVML C ABI.
+type utilization struct{ gpu, _ uint32 }
+type deviceMemory struct{ total, _, used uint64 } // nvmlMemory_t, not nvmlMemory_v2_t
 
 type nvmlResult struct {
 	GPUs   []model.GPU `json:"gpus,omitempty"`

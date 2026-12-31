@@ -142,7 +142,7 @@ Linux amd64 üzerinde RTX 3050 ile NVML sorgusu ve systemd aygıt kısıtlamalar
 
 1. `go test -race -count=1 ./internal/analysis ./internal/api` ile oturum kontrolünü, maskelemeyi, kaynak ve zaman sınırlarını, yönlendirme reddini ve bozuk yanıtları sınayın. Model beklerken merkezin yeni log yazabildiğini kontrol edin.
 2. `npm --prefix web test -- analysis.spec.ts` ile demo alarmı ve log ayrıntısında iptal, tekrar deneme, klavye, dar ekran ve erişilebilirlik akışlarını çalıştırın. Tarayıcıdaki yerel model etiketi bu testte örnek bir API yanıtıyla sınanır.
-3. [Yerel modeli başlatın](../README.md#yerel-modeli-etkinleştirme). Gerçek model denemesi için aşağıdaki komutu depo kökünden çalıştırın. Test geçici bir arşiv ve örnek bir veritabanı hatası kullanır. Hem log hem alarm yanıtında `engine=ai`, `topic=db_pool` ve maskelenen ek satır beklenir.
+3. [Yerel modeli başlatın](ISLETIM.md#yerel-modeli-etkinleştirme). Gerçek model denemesi için aşağıdaki komutu depo kökünden çalıştırın. Test geçici bir arşiv ve örnek bir veritabanı hatası kullanır. Hem log hem alarm yanıtında `engine=ai`, `topic=db_pool` ve maskelenen ek satır beklenir.
 
 ```bash
 LOGSCOPE_TEST_AI_SOCKET="$PWD/.runtime/analysis/logscope.sock" \
@@ -157,7 +157,7 @@ Linux amd64 üzerinde Qwen3.5 2B Q4_K_M ve llama.cpp b11684 ile iki API uç nokt
 
 1. `go test -race -count=1 ./cmd/ai ./internal/analysis ./internal/api ./deploy` ile bellek eşiklerini, GPU ölçümünü, tek seferlik CPU denemesini, iptali, eşzamanlı işlemleri, eski seçim sürümünü ve model yolu denetimini sınayın. Bu testlerde donanım değişimi ve CUDA hataları canlandırılır.
 2. `npm --prefix web test -- analysis-settings.spec.ts analysis.spec.ts` ile klavye, telefon, model değiştirme, eski oturum, demo kısıtları ve geri dönüş gerekçesini kontrol edin. Model yönetimi yanıtları tarayıcı testlerinde örneklenir.
-3. [Model yöneticisini başlatın](../README.md#yerel-modeli-etkinleştirme). **Alarmlar → Analiz ayarları** sayfasında Otomatik modda küçük bir modelle deneme yapın. Sonucun aygıtı, süresi ve RAM değerini kontrol edin. GPU kullanıldıysa `nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory --format=csv` ile model sürecinin GPU belleğini karşılaştırın.
+3. [Model yöneticisini başlatın](ISLETIM.md#yerel-modeli-etkinleştirme). **Alarmlar → Analiz ayarları** sayfasında Otomatik modda küçük bir modelle deneme yapın. Sonucun aygıtı, süresi ve RAM değerini kontrol edin. GPU kullanıldıysa `nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory --format=csv` ile model sürecinin GPU belleğini karşılaştırın.
 4. **CPU** modunu kaydedin, sayfayı yenileyin ve tekrar deneyin. GPU'da model süreci bulunmamalı. Uygun bir NVIDIA kartı varsa **GPU** modunu da kontrol edin. Denemeler arasında diğer süreçleri durdurmayın.
 5. Otomatik modda bilgisayarın RAM'ine sığan, karttaki boş alandan büyük bir yerel model seçin. Bellek uyarısını, CPU sonucunu ve küçük modele dönünce GPU'nun tekrar seçildiğini kontrol edin. Test ortamında model yöneticisini yeniden başlatın ve son tercihin korunduğunu doğrulayın. Yeni analiz yapmadan 90 saniye bekleyip modelin bellekten çıktığını denetleyin.
 

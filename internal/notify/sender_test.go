@@ -53,9 +53,9 @@ func TestWebAndTelegram(t *testing.T) {
 			}
 			w.WriteHeader(204)
 		case "/redirect":
-			http.Redirect(w, r, "/secret/path", 307)
+			http.Redirect(w, r, "/secret/path", http.StatusTemporaryRedirect)
 		case "/error":
-			http.Error(w, "secret failure", 503)
+			http.Error(w, "secret failure", http.StatusServiceUnavailable)
 		default:
 			t.Error("wrong destination")
 		}

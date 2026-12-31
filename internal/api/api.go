@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -166,9 +167,33 @@ func fail(w http.ResponseWriter, status int, reason string) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(object{"error": reason})
 }
+
+// Cancellation can also surface as a driver-specific error from Rows.Scan.
+// Check the request itself without suppressing real database failures.
+type requestResponse struct {
+	http.ResponseWriter
+	ctx context.Context
+}
+
+func (w *requestResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func disconnected(w http.ResponseWriter) bool {
+	for {
+		if req, ok := w.(*requestResponse); ok {
+			return req.ctx.Err() != nil
+		}
+		wrapped, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return false
+		}
+		w = wrapped.Unwrap()
+	}
+}
 func failed(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return false
+	}
+	if errors.Is(err, context.Canceled) || disconnected(w) {
+		return true
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Kayıt bulunamadı.")
@@ -302,7 +327,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 			}
 		}
-		protected.ServeHTTP(w, s.forwarded(r))
+		protected.ServeHTTP(&requestResponse{w, r.Context()}, s.forwarded(r))
 	})
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

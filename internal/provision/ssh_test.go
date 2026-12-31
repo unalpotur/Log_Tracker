@@ -95,10 +95,10 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 		t.Fatalf("host identity: %v %v", host, err)
 	}
 	req := Request{Target: dst, Username: "pilot", Password: "test-only-password", Fingerprint: "SHA256:" + strings.Repeat("B", 43)}
-	if _, err = Open(ctx, req); !errors.Is(err, mismatch) || attempts.Load() != 0 {
+	if _, err = Open(ctx, req); !errors.Is(err, errMismatch) || attempts.Load() != 0 {
 		t.Fatalf("key mismatch %v, %d attempts", err, attempts.Load())
 	}
-	if _, err = OpenInstalled(ctx, req); !errors.Is(err, mismatch) || attempts.Load() != 0 {
+	if _, err = OpenInstalled(ctx, req); !errors.Is(err, errMismatch) || attempts.Load() != 0 {
 		t.Fatalf("maintenance key mismatch %v, %d attempts", err, attempts.Load())
 	}
 	req.Fingerprint = host.Fingerprint
@@ -109,6 +109,36 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, err := ssh.MarshalPrivateKey(clientKey, "logscope-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.PrivateKey = string(pem.EncodeToMemory(data))
+	req.Password = ""
+	req.SudoPassword = "for-sudo-only"
+	req.Fingerprint = "SHA256:" + strings.Repeat("C", 43)
+	if _, err = OpenInstalled(ctx, req); !errors.Is(err, errMismatch) || publicAttempts.Load() != 0 {
+		t.Fatal("untrusted server got key authentication", err)
+	}
+	req.Fingerprint = host.Fingerprint
+	if _, err = Open(ctx, req); err == nil || attempts.Load() != 1 || publicAttempts.Load() != 1 || strings.Contains(err.Error(), req.PrivateKey) || strings.Contains(err.Error(), req.SudoPassword) {
+		t.Fatalf("wrong key authentication method: password=%d public=%d deadline=%v", attempts.Load(), publicAttempts.Load(), ctx.Err())
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("test SSH server timed out")
+	}
+}
+
+// Generating and opening the encrypted fixture can take multiple seconds
+// with race instrumentation. Keep it out of the SSH network timeout.
+func TestEncryptedKeyAndPrivilegePassword(t *testing.T) {
+	_, clientKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{Target: Target{IP: "127.0.0.1"}, Username: "pilot", Password: "password", Fingerprint: "SHA256:" + strings.Repeat("B", 43)}
 	data, err := ssh.MarshalPrivateKeyWithPassphrase(clientKey, "logscope-test", []byte("for-key-only"))
 	if err != nil {
 		t.Fatal(err)
@@ -127,17 +157,14 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 		t.Fatal("key passphrase used as sudo password")
 	}
 	req.SudoPassword = "for-sudo-only"
-	req.Fingerprint = "SHA256:" + strings.Repeat("C", 43)
-	if _, err = OpenInstalled(ctx, req); !errors.Is(err, mismatch) || publicAttempts.Load() != 0 {
-		t.Fatal("untrusted server got key authentication", err)
+
+	if err = req.Validate(); err != nil {
+		t.Fatal(err)
 	}
-	req.Fingerprint = host.Fingerprint
-	if _, err = Open(ctx, req); err == nil || attempts.Load() != 1 || publicAttempts.Load() != 1 || strings.Contains(err.Error(), req.Passphrase) || strings.Contains(err.Error(), req.SudoPassword) {
-		t.Fatal("wrong key authentication method")
+	if auth, err := req.authentication(); err != nil || auth == nil {
+		t.Fatal("encrypted key rejected")
 	}
-	select {
-	case <-done:
-	case <-ctx.Done():
-		t.Fatal("test SSH server timed out")
+	if req.PrivilegePassword() != "for-sudo-only" {
+		t.Fatal("incorrect sudo credential")
 	}
 }
