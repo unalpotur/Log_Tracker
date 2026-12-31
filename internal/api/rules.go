@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"logscope/internal/logtext"
 	"net/http"
 	"regexp"
 	"slices"
@@ -12,11 +13,14 @@ import (
 )
 
 type ruleSet struct {
-	Mode    string          `json:"mode"`
-	Join    string          `json:"join"`
-	Groups  []ruleGroup     `json:"groups"`
-	Exclude []ruleCondition `json:"exclude"`
-	simple  string
+	Normalize       bool            `json:"normalize,omitempty"`
+	Multiline       bool            `json:"multiline,omitempty"`
+	ExcludeInferred bool            `json:"excludeInferred,omitempty"`
+	Mode            string          `json:"mode"`
+	Join            string          `json:"join"`
+	Groups          []ruleGroup     `json:"groups"`
+	Exclude         []ruleCondition `json:"exclude"`
+	simple          string
 }
 
 type ruleGroup struct {
@@ -52,7 +56,7 @@ func (c *ruleCondition) prepare(exclusion bool) string {
 	}
 	switch c.Type {
 	case "contains":
-		c.text = strings.ToLower(c.Value)
+		c.text = logtext.Fold(c.Value)
 	case "regex":
 		expr, err := regexp.Compile(c.Value)
 		if err != nil {
@@ -83,7 +87,7 @@ func (r *ruleSet) prepare(simple string) *ruleProblem {
 	if problem := validateSimple(simple); problem != nil {
 		return problem
 	}
-	r.simple = strings.ToLower(simple)
+	r.simple = logtext.Fold(simple)
 	if r.Mode == "" {
 		r.Mode = "extend"
 	}
@@ -170,17 +174,23 @@ func (r ruleSet) matches(level, message, lower string) bool {
 // Critical alarms remain immediate. A matching error follows the normal
 // threshold path exactly once, even if it matches several groups.
 func (r ruleSet) decide(level, message string, threshold int) string {
-	if level == "critical" {
+	return r.evaluate(level, message, threshold, true)
+}
+func (r ruleSet) evaluate(level, message string, threshold int, explicit bool) string {
+	if level == "critical" && (explicit || !r.ExcludeInferred) {
 		return "critical"
 	}
 	var lower string
 	if r.simple != "" || len(r.Groups)+len(r.Exclude) != 0 {
-		lower = strings.ToLower(message)
+		lower = logtext.Fold(message)
 	}
 	for _, c := range r.Exclude {
 		if c.matches(level, message, lower) {
 			return "excluded"
 		}
+	}
+	if level == "critical" {
+		return "critical"
 	}
 	if r.Mode == "filter" && !r.matches(level, message, lower) {
 		return "filtered"
@@ -226,7 +236,7 @@ func saveRules(tx *sql.Tx, id int64, r ruleSet) error {
 			return err
 		}
 	}
-	if len(r.Groups)+len(r.Exclude) == 0 {
+	if len(r.Groups)+len(r.Exclude) == 0 && !r.Normalize && !r.Multiline && !r.ExcludeInferred {
 		if previous == "" {
 			return nil
 		}
@@ -287,6 +297,6 @@ func (s *Server) previewRule(w http.ResponseWriter, req *http.Request) {
 		}
 		threshold = input.Policy.Threshold
 	}
-	level := classify(input.Level, input.Message)
-	respond(w, object{"level": level, "decision": input.Rules.decide(level, input.Message, threshold)})
+	level, explicit := detectLevel(input.Level, input.Message)
+	respond(w, object{"level": level, "decision": input.Rules.evaluate(level, input.Message, threshold, explicit)})
 }

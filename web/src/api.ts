@@ -95,6 +95,9 @@ export type Policy = {
 export type Join = 'all' | 'any'
 export type Condition = { type: 'contains' | 'regex' | 'level'; value: string }
 export type RuleSet = {
+  normalize?: boolean
+  multiline?: boolean
+  excludeInferred?: boolean
   mode: 'extend' | 'filter'
   join: Join
   groups: { join: Join; conditions: Condition[] }[]

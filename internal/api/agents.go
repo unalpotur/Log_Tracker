@@ -202,7 +202,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	if failed(w, recordContact(tx, id, at)) || failed(w, checkSources(tx, id, at, req.Issue, deferred)) || failed(w, checkKubernetes(tx, id, at, req.Cluster)) {
 		return
 	}
-	rows, err := tx.Query("SELECT id,kind,key,cursor,since FROM sources WHERE agent_id=? AND tracked=1 AND (present=1 OR ?) ORDER BY id", id, req.Queue != nil)
+	rows, err := tx.Query("SELECT id,kind,key,cursor,since,coalesce((SELECT json_extract(config,'$.multiline') FROM source_rules WHERE source_id=sources.id),0) FROM sources WHERE agent_id=? AND tracked=1 AND (present=1 OR ?) ORDER BY id", id, req.Queue != nil)
 	if failed(w, err) {
 		return
 	}
@@ -210,7 +210,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	watches := []model.Watch{}
 	for rows.Next() {
 		var item model.Watch
-		if failed(w, rows.Scan(&item.ID, &item.Kind, &item.Key, &item.From, &item.Since)) {
+		if failed(w, rows.Scan(&item.ID, &item.Kind, &item.Key, &item.From, &item.Since, &item.Multiline)) {
 			return
 		}
 		if req.Queue == nil {

@@ -2,6 +2,7 @@
 package analysis
 
 import (
+	"logscope/internal/logtext"
 	"regexp"
 	"strings"
 )
@@ -17,7 +18,7 @@ type guide struct {
 func rule(topic, pattern, title, cause string, steps ...string) guide {
 	g := guide{topic: topic, title: title, cause: cause, steps: steps}
 	if pattern != "" {
-		g.pattern = regexp.MustCompile("(?i)" + pattern)
+		g.pattern = regexp.MustCompile("(?i)" + strings.NewReplacer("ı", "i", "İ", "i").Replace(pattern))
 	}
 	return g
 }
@@ -27,6 +28,9 @@ var health = map[string]guide{
 		"Merkez en az 60 saniye boyunca envanter veya log paketi alamadı. Ağ, TLS veya ajan servisi etkilenmiş olabilir.",
 		"Makinenin erişilebilirliğini ve logscope-agent servisinin son günlüklerini kontrol edin.",
 		"Merkez adresini, sertifika geçerliliğini ve ağ yolunu doğrulayın. Yeni envanterin gelişini izleyin."),
+	"disk_full": rule("disk_full", "", "Disk doluluğu yüksek", "Bölümde kullanılabilir alan azaldı.",
+		"Dosya sistemi kullanımını ve hızla büyüyen günlükleri kontrol edin.",
+		"Yedek ve saklama politikasını doğrulayın. Boş alanı ve sonraki ölçümleri izleyin."),
 	"gpu_driver": rule("gpu_driver", "", "NVIDIA sürüm uyuşmazlığı",
 		"Çalışan çekirdek modülü ile kurulu NVIDIA bileşenleri farklı sürümlerde olabilir. Geçici bir NVML kütüphanesi ölçüm alınmasını sağlayabilir.",
 		"Ajanın sistem ölçümlerinde çalışan sürücüyü, kurulu NVML sürümünü ve varsa diskteki modülü karşılaştırın.",
@@ -117,6 +121,7 @@ var unknown = rule("unknown", "", "Kayıt incelemesi", "Bu kayıttan tek başın
 	"Olay saatini son dağıtım, yapılandırma değişikliği ve kaynak kullanımındaki değişimlerle karşılaştırın.")
 
 func classify(message string) guide {
+	message = logtext.Fold(message)
 	for _, g := range guides {
 		if g.pattern.MatchString(message) {
 			return g

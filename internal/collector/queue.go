@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS watches(
  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, since INTEGER NOT NULL,
  ack INTEGER NOT NULL, next INTEGER NOT NULL, journal TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS multiline(
+ source INTEGER PRIMARY KEY REFERENCES watches(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS blocks(
  seq INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
  start INTEGER NOT NULL, partial INTEGER NOT NULL, events INTEGER NOT NULL,
@@ -273,6 +276,17 @@ func (q *diskQueue) reconcile(remote []model.Watch) error {
 			return err
 		}
 	}
+	// Cache the option as well as the cursor for offline collection.
+	if _, err = tx.Exec("DELETE FROM multiline"); err != nil {
+		return err
+	}
+	for _, w := range remote {
+		if w.Multiline {
+			if _, err = tx.Exec("INSERT INTO multiline(source) VALUES(?)", w.ID); err != nil {
+				return err
+			}
+		}
+	}
 	for id := range prev {
 		if _, err = tx.Exec("DELETE FROM watches WHERE id=?", id); err != nil {
 			return err
@@ -285,7 +299,7 @@ func (q *diskQueue) reconcile(remote []model.Watch) error {
 }
 
 func (q *diskQueue) cached() ([]model.Watch, error) {
-	rows, err := q.db.Query(`SELECT id,kind,key,since,next,journal FROM watches
+	rows, err := q.db.Query(`SELECT id,kind,key,since,next,journal,EXISTS(SELECT 1 FROM multiline WHERE source=watches.id) FROM watches
         WHERE (SELECT credential FROM state)=? ORDER BY id`, q.credential[:])
 	if err != nil {
 		return nil, err
@@ -294,7 +308,7 @@ func (q *diskQueue) cached() ([]model.Watch, error) {
 	var watches []model.Watch
 	for rows.Next() {
 		var w model.Watch
-		if err = rows.Scan(&w.ID, &w.Kind, &w.Key, &w.Since, &w.From, &w.JournalCursor); err != nil {
+		if err = rows.Scan(&w.ID, &w.Kind, &w.Key, &w.Since, &w.From, &w.JournalCursor, &w.Multiline); err != nil {
 			return nil, err
 		}
 		watches = append(watches, w)

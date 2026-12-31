@@ -37,7 +37,7 @@
 | 20.2. Kubernetes kaynak görünümü | Uygulandı. Namespace grupları, Pod ve konteyner ağacı, son uygulama logu ve üst kaynak bağlantıları doğrulandı | Mevcut seçimler korunur |
 | 21. Merkez ve veri koruma | Uygulandı | Eski merkezlerde maskeleme tercihlerini inceleme |
 | 22. Log toplama ve disk sağlığı | Uygulandı | Uzun satır, kuyruk, saat farkı, disk alarmı ve temizlik |
-| 23. Alarm kalitesi | Planlandı | Gruplama, seviye ve Türkçe eşleşme |
+| 23. Alarm kalitesi | Uygulandı | Gruplama, seviye ve Türkçe eşleşme |
 | 24. Panel ve sorgular | Planlandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
 | 25. Bildirim teslimi | Planlandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
 | 26. Oturum ve sunucu güvenliği | Planlandı | İki adımlı giriş, TLS ve systemd |
@@ -293,5 +293,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Uzun satırları işaretle. Kubernetes önceki konteyner akışında kaybolan logları diğer akışlardan ayır.
 - Merkezin üç defa aynı kaydı reddetmesi hâlinde geçersiz veriyi şifreli olarak ayır. Saat farkını ve ayrılan kayıt sayısını göster.
 - Ajan başına disk alarmı, merkez depolama durumu ve süre sınırlı çok gruplu otomatik temizlik ekle.
+
+## Faz 23 — Alarm kalitesi
+
+- Seviye bildirimlerini öncele. Türkçe metin araması, kurallar ve yerel analizde aynı harf dönüşümünü kullan.
+- Değişken değerleri gruplamayı, hata izlerini birleştirmeyi ve mesajdan çıkarılan kritik kayıtları istisnalarla yönetmeyi kaynak başına seçilebilir yap.
+- 500 farklı sipariş numarasını tek alarm ve tek açılış bildirimiyle işle. Arşivde tüm kayıtları koru.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

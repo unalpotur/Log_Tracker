@@ -52,6 +52,7 @@ type Inventory struct {
 	Errors  map[string]string `json:"errors,omitempty"`
 }
 type Watch struct {
+	Multiline     bool   `json:"multiline,omitempty"`
 	Since         int64  `json:"since,omitempty"`
 	JournalCursor string `json:"-"`
 	ID            int64  `json:"id"`

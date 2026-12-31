@@ -4,56 +4,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"logscope/internal/model"
 )
 
-var (
-	critical  = regexp.MustCompile(`(?i)\b(fatal|critical|crit|panic|emerg|alert|out[ _-]?of[ _-]?memory(error)?|oom[_-]?killed)\b`)
-	errorText = regexp.MustCompile(`(?i)\b(error|err|failed|failure|exception|[\w.]+exception|hata|segfault)\b`)
-	warning   = regexp.MustCompile(`(?i)\b(warn|warning)\b|\buyarı(?:$|[[:space:]:])`)
-)
-
-func classify(level, message string) string {
-	if level == "" && strings.HasPrefix(strings.TrimSpace(message), "{") {
-		var data struct {
-			Level    string `json:"level"`
-			Severity string `json:"severity"`
-		}
-		if json.Unmarshal([]byte(message), &data) == nil {
-			level = data.Level
-			if level == "" {
-				level = data.Severity
-			}
-		}
-	}
-	switch strings.ToLower(level) {
-	case "critical", "crit", "fatal", "emerg", "emergency", "panic", "alert":
-		return "critical"
-	case "error", "err":
-		return "error"
-	case "warning", "warn":
-		return "warning"
-	case "info", "information", "notice", "debug", "trace":
-		return "info"
-	}
-	switch {
-	case critical.MatchString(message):
-		return "critical"
-	case errorText.MatchString(message):
-		return "error"
-	case warning.MatchString(message):
-		return "warning"
-	}
-	return "info"
-}
-
 // store records every level. A repeated transmission must not increment alarms.
 func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, mask masker, e model.Event) error {
-	level := classify(e.Level, e.Message)
+	level, explicit := detectLevel(e.Level, e.Message)
 	// Keep classification and rule checks faithful to the incoming event. Only
 	// the redacted text may enter the archive, the stream and the alarm record.
 	message := mask.apply(e.Message)
@@ -80,7 +39,7 @@ func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, mask masker, e m
 			return err
 		}
 	}
-	severity := rules.decide(level, e.Message, p.Threshold)
+	severity := rules.evaluate(level, e.Message, p.Threshold, explicit)
 	switch severity {
 	case "excluded", "filtered":
 		logID, err := inserted.LastInsertId()
@@ -92,7 +51,11 @@ func store(tx *sql.Tx, sourceID int64, rules ruleSet, p policy, mask masker, e m
 	case "none", "threshold":
 		return nil
 	}
-	fp := digest(severity + "\n" + strings.TrimSpace(message))
+	key := strings.TrimSpace(message)
+	if rules.Normalize {
+		key = "normalized\n" + groupKey(key)
+	}
+	fp := digest(severity + "\n" + key)
 	return raise(tx, sourceID, p, fp, severity, message, e.At, e.At, 1)
 }
 

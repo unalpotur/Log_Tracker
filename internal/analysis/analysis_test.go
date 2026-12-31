@@ -12,6 +12,7 @@ import (
 func TestGuides(t *testing.T) {
 	a := New("", false)
 	for msg, topic := range map[string]string{
+		"BAĞLANTI REDDEDİLDİ":                             "connection_refused",
 		"Upstream connection refused":                     "connection_refused",
 		"Database connection limit exceeded":              "db_pool",
 		"Auth service returned 504 after 15s":             "upstream",

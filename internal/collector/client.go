@@ -182,7 +182,7 @@ func (c *Client) collect(ctx context.Context, w model.Watch, to int64, online bo
 		size = 0
 		return nil
 	}
-	err := c.source.Read(ctx, w, to, func(e model.Event) error {
+	err := readWindow(ctx, c.source, w, to, func(e model.Event) error {
 		data, err := json.Marshal(e)
 		if err != nil {
 			return err

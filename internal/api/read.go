@@ -3,12 +3,22 @@ package api
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
+	"logscope/internal/logtext"
+	"modernc.org/sqlite"
 	"net/http"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
+
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("log_fold", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		value, _ := args[0].(string)
+		return logtext.Fold(value), nil
+	})
+}
 
 const hour = int64(3600000)
 
@@ -114,8 +124,13 @@ func filter(r *http.Request) (string, []any) {
 		}
 	}
 	if v := strings.TrimSpace(q.Get("q")); v != "" {
-		clause += " AND instr(lower(x.message),lower(?))>0"
-		args = append(args, v)
+		needle := logtext.Fold(v)
+		if strings.Contains(needle, "i") || utf8.RuneCountInString(needle) != len(needle) {
+			clause += " AND instr(log_fold(x.message),?)>0"
+		} else {
+			clause += " AND instr(lower(x.message),?)>0"
+		}
+		args = append(args, needle)
 	}
 	return clause, args
 }

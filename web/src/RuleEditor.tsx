@@ -24,6 +24,9 @@ function newItem(value: Condition = { type: 'contains', value: '' }): Item {
 }
 function draft(rules: RuleSet | null): Draft {
   return {
+    normalize: rules?.normalize ?? false,
+    multiline: rules?.multiline ?? false,
+    excludeInferred: rules?.excludeInferred ?? false,
     mode: rules?.mode ?? 'extend',
     join: rules?.join ?? 'any',
     groups:
@@ -38,6 +41,9 @@ function draft(rules: RuleSet | null): Draft {
 function serialize(value: Draft): RuleSet {
   const condition = ({ type, value }: Item) => ({ type, value })
   return {
+    normalize: value.normalize,
+    multiline: value.multiline,
+    excludeInferred: value.excludeInferred,
     mode: value.mode,
     join: value.join,
     groups: value.groups.map((g) => ({ join: g.join, conditions: g.conditions.map(condition) })),
@@ -46,7 +52,7 @@ function serialize(value: Draft): RuleSet {
 }
 const levels = { info: 'Bilgi', warning: 'Uyarı', error: 'Hata', critical: 'Kritik' }
 const decisions = {
-  critical: 'Kritik alarm hemen açılır. İstisnalar kritik kayıtları etkilemez.',
+  critical: 'Kritik alarm hemen açılır.',
   error: 'Hata alarmı hemen açılır.',
   threshold: 'Bu kayıt hata eşiğine sayılır. Alarm, belirlenen sayıya ulaşılınca açılır.',
   custom: 'Kural eşleşti. Özel alarm hemen açılır.',
@@ -197,7 +203,7 @@ function Conditions({
       </div>
       <p className="notify-hint">
         {rules.mode === 'filter'
-          ? 'Kritik kayıtlar her zaman alarm açar. Diğer kayıtlar gruplarla eşleşmelidir. Basit metin kuralı devre dışı kalır.'
+          ? 'Seviyesi açıkça kritik olan kayıtlar her zaman alarm açar. Diğer kayıtlar gruplarla eşleşmelidir. Basit metin kuralı devre dışı kalır.'
           : 'Hata alarmları devam eder. Eşleşen bilgi ve uyarı kayıtları da alarm açar.'}
       </p>
       <div className="rule-group-list">
@@ -287,7 +293,18 @@ function Conditions({
       </div>
       <section className="rule-exceptions">
         <h3>Hariç tut</h3>
-        <p>Eşleşenler arşivde kalır, eşiğe sayılmaz. Kritik kayıtlar her zaman alarm açar.</p>
+        <p>
+          Eşleşenler arşivde kalır, eşiğe sayılmaz. Seviyesi açıkça kritik olan kayıtlar her zaman alarm
+          açar.
+        </p>
+        <label className="notify-check">
+          <input
+            type="checkbox"
+            checked={!!rules.excludeInferred}
+            onChange={(e) => change({ ...rules, excludeInferred: e.target.checked })}
+          />
+          Kritik seviyesi mesajdan çıkarılan kayıtlara da istisnaları uygula
+        </label>
         {exclude.map((item, i) => (
           <ConditionRow
             key={item.key}
@@ -588,6 +605,36 @@ export function RuleEditor({ source, close }: { source: Source; close: () => voi
         <fieldset className="rule-body" disabled={busy}>
           <div className="rule-section" hidden={section !== 'general'}>
             <General source={source} filter={rules.mode === 'filter'} problem={problem} />
+            <label className="notify-check">
+              <input
+                type="checkbox"
+                checked={!!rules.normalize}
+                onChange={(e) => {
+                  reset()
+                  setRules({ ...rules, normalize: e.target.checked })
+                }}
+              />
+              Benzer hataları grupla
+            </label>
+            <p className="rule-description">
+              Sayı, zaman ve kimlik farklarını yok sayar. HTTP durum kodları ayrı kalır. Mevcut açık
+              alarmlar birleştirilmez.
+            </p>
+            <label className="notify-check">
+              <input
+                type="checkbox"
+                checked={!!rules.multiline}
+                onChange={(e) => {
+                  reset()
+                  setRules({ ...rules, multiline: e.target.checked })
+                }}
+              />
+              Devam satırlarını birleştir
+            </label>
+            <p className="rule-description">
+              Yeni ajan aynı okuma aralığındaki girintili satırları ve hata izlerini tek kayıt olarak
+              gönderir.
+            </p>
           </div>
           <div className="rule-section" hidden={section !== 'conditions'}>
             <Conditions

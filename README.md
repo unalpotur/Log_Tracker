@@ -406,6 +406,12 @@ Kubernetes erişimi isteğe bağlıdır. [Salt okunur hesap, ajan ayarları ve �
 
 Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 dakika, hatırlatma ve otomatik kapanma 0 dakikadır. Eşik sayımında olay zamanı kullanılır. Tekrar gönderilen bir kayıt ikinci kez sayılmaz. Açık eşik alarmı kapandıktan sonra sayım yeniden başlar. Otomatik kapanma için ajanın güncel veriye yetişmiş olması gerekir. Ajanın bağlantısının kesilmesi bir iyileşme sayılmaz. Otomatik kapanma yalnızca hatanın tekrar görülmediğini bildirir.
 
+**Benzer hataları grupla** seçeneği sayı, UUID, uzun onaltılık kimlik ve zaman farklarını alarm anahtarında yok sayar. `HTTP 404` ve `HTTP 500` ile `status=` biçimindeki kodlar ayrı tutulur. Arşiv her kaydı saklar. Alarm son örneği gösterir. Ayar değişince açık alarmlar korunur, ilk yeni kayıt ayrı bir grup açabilir. Sayı farkının anlamlı olduğu kaynaklarda kapalı bırakın.
+
+**Devam satırlarını birleştir** seçeneği yeni ajanda, aynı okuma aralığında en fazla iki saniye arayla gelen girintili satırları ve hata izlerini birleştirir. Bir grup en fazla 128 satır ve 512 KiB olur. Kubernetes olayları, farklı konteynerler ve yeniden başlayan konteynerin önceki akışı ayrı kalır. İki seçenek de başlangıçta kapalıdır.
+
+Kaynağın bildirdiği seviye önceliklidir. Merkez JSON (`levelname`, `log.level` ve sayısal Pino seviyeleri dahil), logfmt, klog ve satır başındaki seviye etiketlerini tanır. Açık seviye yoksa HTTP erişim kayıtları ve Türkçe dahil hata ifadeleri değerlendirilir. Arama, metin kuralları ve yerel analiz `I İ ı i` harflerini eşdeğer kabul eder.
+
 ### Koşul grupları ve istisnalar
 
 Ödeme isteği 5xx yanıtı aldığında, uygulama mesajı bilgi seviyesinde yazsa bile alarm açmak için **Alarm kuralı → Koşullar** bölümüne gidin.
@@ -423,7 +429,7 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 | **Ek eşleşme** (varsayılan) | Hatalar mevcut eşiğe tabidir. Basit metin veya koşul gruplarıyla eşleşen bilgi ve uyarı kayıtları da alarm açar. |
 | **Yalnızca eşleşenler** | Sadece gruplardan geçen hatalar eşiğe sayılır. Eşleşen bilgi ve uyarı kayıtları hemen alarm açar. **Genel** bölümündeki basit metin saklanır ve bu modda kullanılmaz. |
 
-**Kritik kayıtlar her iki modda da hemen alarm açar.** Diğer seviyelerde tek bir istisna eşleşmesi alarmı ve eşik sayımını engeller. Kuralı sonradan değiştirmek arşivi, geçmiş alarm kararlarını veya sağlık takibini değiştirmez.
+**Seviyesi açıkça kritik olan kayıtlar her iki modda da hemen alarm açar.** Koşullar bölümünde kritik seviyesi yalnızca mesajdan çıkarılmış kayıtlar için istisnaları ayrıca etkinleştirebilirsiniz. Diğer seviyelerde tek bir istisna eşleşmesi alarmı ve eşik sayımını engeller. Kuralı sonradan değiştirmek arşivi, geçmiş alarm kararlarını veya sağlık takibini değiştirmez.
 
 **Tümü (VE)** ve **En az biri (VEYA)** seçeneklerini hem grup içinde hem gruplar arasında kullanabilirsiniz. Aynı kayıt birden çok koşulu sağlasa da bir kez sayılır. Bir kaynakta en fazla 6 grup, grup başına 6 koşul ve ayrıca 8 istisna tanımlanabilir. **Metin içerir** büyük ve küçük harf ayrımı yapmaz. Regex bu ayrımı yapar. Örneğin `(?i)timeout` hem `timeout` hem de `TIMEOUT` ile eşleşir.
 
