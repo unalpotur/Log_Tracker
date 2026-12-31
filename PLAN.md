@@ -35,6 +35,14 @@
 | 20. Kubernetes takibi | Uygulandı, `192.168.1.104` pilotunda ölçekleme, Pod değişimi, kuyruk ve alarm döngüsü doğrulandı | Metrics API ve GPU adaptörü bulunan bir kümede gerçek ölçümler |
 | 20.1. Panelden Kubernetes erişimi | Uygulandı. Pilot makinede erişim açma, yetki sınırı ve belirteç yenileme doğrulandı | Yerel kubeadm ve ajan başına tek namespace. Diğer kurulumlar için elle yapılandırma |
 | 20.2. Kubernetes kaynak görünümü | Uygulandı. Namespace grupları, Pod ve konteyner ağacı, son uygulama logu ve üst kaynak bağlantıları doğrulandı | Mevcut seçimler korunur |
+| 21. Merkez ve veri koruma | Uygulandı | Eski merkezlerde maskeleme tercihlerini inceleme |
+| 22. Log toplama ve disk sağlığı | Planlandı | Uzun satır, kuyruk, saat farkı, disk alarmı ve temizlik |
+| 23. Alarm kalitesi | Planlandı | Gruplama, seviye ve Türkçe eşleşme |
+| 24. Panel ve sorgular | Planlandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
+| 25. Bildirim teslimi | Planlandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
+| 26. Oturum ve sunucu güvenliği | Planlandı | İki adımlı giriş, TLS ve systemd |
+| 27. Veri ömrü ve bakım | Planlandı | Saklama, yedekleme ve SSH anahtarı |
+| 28. Kalite denetimleri | Planlandı | CI, testler ve belgeler |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -273,4 +281,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - İş yükleri ile konteynerleri ayrı görünümlerde sun. Kaynak araması, klavye erişimi ve dar ekran desteğini koru.
 - Merkezi arşivdeki son uygulama logunun zamanını göster. Üst kaynak takip ediliyorsa ilgili arşive bağlantı ver. Envanter görüntülemek yeni bir takip başlatmasın.
 
-Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.
+## Faz 21 — Merkez ve veri koruma
+
+- Her yeni SQLite bağlantısında yabancı anahtar denetimini ve beş saniyelik bekleme süresini etkinleştir. İptal ve bağlantı yenilenmesini dosya tabanlı testle doğrula.
+- Go 1.26.12 ile derle. Ajan paketini aynı kaynak ve araç sürümünde depo revizyonundan bağımsız üret.
+- Bildirim hedefi kaydedilemezse işlemi geri al ve bekleyen teslimleri koru.
+- Maske kurallarını genişlet. Kapalı maske için uyarı göster. Kayıtlı tercihlere ve geçmiş loglara dokunma.
+
+Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

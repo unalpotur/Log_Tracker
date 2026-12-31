@@ -12,7 +12,7 @@ out=${OUTPUT_DIR:-bin}
 mkdir -p "$out"
 mkdir -p deploy/assets
 for arch in amd64 arm64; do
-  GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "deploy/assets/agent-$arch" ./cmd/agent
+  GOARCH="$arch" go build -buildvcs=false -trimpath -ldflags="-s -w" -o "deploy/assets/agent-$arch" ./cmd/agent
 done
 install -m 0755 "deploy/assets/agent-$GOARCH" "$out/logscope-agent"
 go build -trimpath -ldflags="-s -w" -o "$out/logscope-ai" ./cmd/ai

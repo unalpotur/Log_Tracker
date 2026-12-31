@@ -133,7 +133,8 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		detail = "Kanal " + onOff(next.Enabled)
-		sealed, err := s.vault.Seal(kind, next)
+		var sealed []byte
+		sealed, err = s.vault.Seal(kind, next)
 		if failed(w, err) {
 			return
 		}

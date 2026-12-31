@@ -329,7 +329,9 @@ function MaskingPanel({ policy, demo, done }: PanelProps<Masking>) {
           />
           Parolalar ve erişim anahtarları
         </label>
-        <p className="protect-indent">password, token, API anahtarı ve Authorization gibi alanlar</p>
+        <p className="protect-indent">
+          Parola ve API anahtarları, JWT, Cookie, Authorization ve özel anahtar blokları
+        </p>
         <label className="protect-check">
           <input
             type="checkbox"
@@ -443,6 +445,12 @@ export function Protection({ demo }: { demo: boolean }) {
           <dd className={active ? 'accent' : ''}>{active ? 'Açık' : 'Kapalı'}</dd>
         </div>
       </dl>
+      {!masking.credentials && (
+        <p className="notice" role="status">
+          Kimlik bilgisi maskelemesi kapalı. Yeni loglarda parolalar ve erişim anahtarları açık olarak
+          saklanabilir. Maskelemeyi açmak önceki kayıtları değiştirmez.
+        </p>
+      )}
       {demo && <p className="warning-text">Demo modunda yalnızca önizlemeleri deneyebilirsiniz.</p>}
       {notice && (
         <p role="status" className="inline accent">

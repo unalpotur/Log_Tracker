@@ -24,7 +24,10 @@ type masker struct {
 
 var (
 	fieldName    = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.-]{0,47}$`)
-	secretValues = valuePattern(`password|passwd|pwd|parola|şifre|(?:x[-_]?)?api[-_]?key|(?:(?:access|refresh|id|auth|api)[-_]?)?token|(?:client[-_]?)?secret|(?:proxy-)?authorization`)
+	secretValues = valuePattern(`(?:[a-z0-9_.-]+[_.-])?(?:password|passwd|pwd|parola|şifre|pgpassword|(?:x[-_]?)?api[-_]?key|(?:(?:access|refresh|id|auth|api)[-_]?)?token|(?:client[-_]?)?secret|(?:proxy-)?authorization|private[-_]?key|access[-_]?key(?:[-_]?id)?)|(?-i:[a-zA-Z0-9_.-]+(?:Password|Passwd|Token|Secret|PrivateKey|AccessKey|ApiKey))`)
+	jwtValue     = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[a-zA-Z0-9_-]+`)
+	awsID        = regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)
+	mysqlShort   = regexp.MustCompile(`(?i)(\b(?:mysql|mariadb)\b[^\r\n;|]*?[ \t]-p)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s;|]+)`)
 	authScheme   = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[a-z0-9._~+/=-]+`)
 	userinfo     = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s?#]+@`)
 	emailAddress = regexp.MustCompile(`(?i)[a-z0-9.!#$%'*+/^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
@@ -63,6 +66,11 @@ func (m masking) compile() (masker, error) {
 func (m masker) apply(text string) string {
 	const replacement = `$1$2$3***$2$3`
 	if m.credentials {
+		text = privateBlock.ReplaceAllString(text, "***")
+		text = cookieLine.ReplaceAllString(text, "***")
+		text = jwtValue.ReplaceAllString(text, "***")
+		text = awsID.ReplaceAllString(text, "***")
+		text = mysqlShort.ReplaceAllString(text, `$1***`)
 		text = secretValues.ReplaceAllString(text, replacement)
 		text = authScheme.ReplaceAllString(text, `$1***`)
 		text = userinfo.ReplaceAllString(text, `$1***@`)

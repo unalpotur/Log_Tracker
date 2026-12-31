@@ -576,7 +576,7 @@ Yarım kalan paketler ve kayan hata eşiği için gereken loglar, okuma konumu i
 
 Yeni kurulumda parola ve erişim anahtarı maskelemesi açıktır. Kayıtlı ajanı olan bir merkezi yükselttiğinizde ilk ayarlar kapalı gelir. Önceden kaydedilmiş ayarlar sonraki güncellemelerde korunur.
 
-- **Parolalar ve erişim anahtarları** yaygın `password`, `parola`, `şifre`, `token`, `access_token`, `api_key`, `client_secret` ve `Authorization` alanlarını, Bearer ve Basic değerlerini ve bağlantı adreslerindeki kullanıcı bilgilerini hedefler.
+- **Parolalar ve erişim anahtarları** yaygın `password`, `parola`, `şifre`, `token`, `access_token`, `api_key`, `client_secret` ve `Authorization` alanlarını, Bearer ve Basic değerlerini ve bağlantı adreslerindeki kullanıcı bilgilerini hedefler. `DB_PASSWORD`, `spring.datasource.password` ve `dbPassword` gibi adları, Cookie başlıklarını, JWT, AWS anahtar kimlikleri, `mysql -p` değerleri ve aynı mesajdaki PEM özel anahtar bloklarını da gizler. Ayrı kayıtlara bölünen sırlar için kaynakta maskeleme kullanın.
 - **E-posta adresleri** seçeneği yaygın e-posta biçimlerini gizler. **Ek alan adları** bölümüne örneğin `customer_id, session_id` yazın. En fazla 16 alan seçilebilir. Alan adlarında büyük ve küçük harf ayrımı yapılmaz.
 - Uydurma bir logla **Maskelemeyi dene** seçin. Örnek sunucuya gönderilir, arşive yazılmaz. Örneğin iki seçenek de açıksa `ERROR token=ornek user=ada@example.org` mesajı `ERROR token=*** user=***` olur. Sonucu kontrol edip **Maskelemeyi kaydet** düğmesine basın.
 
@@ -611,7 +611,7 @@ Güncelleme öncesi yedek alın. Yeni paketten yalnızca o makinedeki bileşenin
 
 ## 6. Kaynak koddan derleme
 
-Kaynak dizininde Linux, Go 1.26.8 veya üzeri, Node.js 22.12 veya üzeri ve npm gerekir. Web paneli ve iki mimarinin ajanları sunucu ikilisine gömülür. SSH desteği için sunucuyu aşağıdaki betikle derleyin.
+Kaynak dizininde Linux, Go 1.26.12 veya üzeri, Node.js 22.12 veya üzeri ve npm gerekir. Web paneli ve iki mimarinin ajanları sunucu ikilisine gömülür. SSH desteği için sunucuyu aşağıdaki betikle derleyin.
 
 ```bash
 ./scripts/build.sh

@@ -48,13 +48,23 @@ type Server struct {
 	notificationsLocked bool
 }
 
+// A canceled query may force database/sql to replace the physical connection.
+// SQLite connection settings must be applied on every open, including retries.
+func sqliteDSN(path string) string {
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return path + sep + "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+}
+
 func Open(path, password string, demo bool) (*Server, error) {
 	if demo {
 		path = ":memory:"
 	} else if !passwordLongEnough(password) {
 		return nil, errors.New("LOGSCOPE_PASSWORD en az 4 karakter olmalı")
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", sqliteDSN(path))
 	if err != nil {
 		return nil, err
 	}
