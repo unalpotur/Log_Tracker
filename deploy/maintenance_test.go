@@ -91,3 +91,43 @@ func TestMaintenanceBundle(t *testing.T) {
 		})
 	}
 }
+
+func TestKubernetesMaintenanceBundle(t *testing.T) {
+	h := sha256.Sum256([]byte("key"))
+	for _, name := range []string{"*", "a/b", "x\ny", "A", "x-", "", strings.Repeat("a", 64)} {
+		if ValidNamespace(name) {
+			t.Fatal("unsafe namespace", name)
+		}
+	}
+	if !Available() {
+		t.Skip("requires agent bundles")
+	}
+	for _, action := range []string{"kube_on", "kube_off"} {
+		b, err := KubernetesMaintenance("amd64", action, "https://center", h[:], 42, "vision-gpu")
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := map[string]bool{}
+		r := tar.NewReader(b)
+		for {
+			head, err := r.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			found[head.Name] = true
+			data, err := io.ReadAll(r)
+			if err != nil || head.Mode&0077 != 0 {
+				t.Fatal("invalid private bundle")
+			}
+			if head.Name == "expected" && string(data) != fmt.Sprintf("%s\nhttps://center\n%x\nkube-42\nvision-gpu\n%s\n", action, h, Build("amd64")) {
+				t.Fatal("unexpected scope")
+			}
+		}
+		if !maps.Equal(found, map[string]bool{"maintain-agent.sh": true, "kubernetes-access.py": true, "expected": true}) {
+			t.Fatal(found)
+		}
+	}
+}

@@ -33,6 +33,7 @@
 | 18. Bildirim yönlendirme | Uygulandı, systemd ve Docker pilotunda yerel alıcıyla ve tarayıcıda doğrulandı | Gerçek kanal alıcıları ile müşteri gruplarının eşleşmesini yöneticiyle doğrulama |
 | 19. Kalıcı ajan kuyruğu | Uygulandı, iki yeniden başlatma ve konteyner kaldırma yerel pilotta doğrulandı | Gerçek ağda uzun kesinti, disk doluluğu ve hızlı rotasyon ölçümleri |
 | 20. Kubernetes takibi | Uygulandı, `192.168.1.104` pilotunda ölçekleme, Pod değişimi, kuyruk ve alarm döngüsü doğrulandı | Metrics API ve GPU adaptörü bulunan bir kümede gerçek ölçümler |
+| 20.1. Panelden Kubernetes erişimi | Uygulandı. Pilot makinede erişim açma, yetki sınırı ve belirteç yenileme doğrulandı | Yerel kubeadm ve ajan başına tek namespace. Diğer kurulumlar için elle yapılandırma |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -256,5 +257,13 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 3. Test iş yükünde kontrollü hata ve iyileşme üret. Bildirimleri yerel test alıcısında doğrula. Düğüm kesintisi ve bellek tükenmesi gibi riskli durumları benzetilmiş olaylarla sına. Yalnızca pilot için oluşturulan kaynakları temizle.
 
 **Kabul ölçütü** — Pod değişimi ve ölçekleme sonrasında aynı takip ve alarm ayarları korunur. Deneme kayıtları merkezde birer kez görünür. Farklı kümelerde veya namespace'lerde aynı adı taşıyan kaynaklar birbirine karışmaz. Yetkisiz kaynakların verileri gösterilmez. Test alarmı açılır, iyileşince kapanır ve mevcut systemd ile Docker takipleri kesintisiz sürer.
+
+## Faz 20.1 — Panelden Kubernetes erişimi
+
+- HTTPS yönetici panelinde **Ajanı yönet → Kubernetes → Aç / Kapat** ile makineye doğrulanmış SSH bağlantısı kur. Açarken namespace ve ajan adını doğrula.
+- Yerel kubeadm kümesinde yalnızca ilgili namespace için okuma hesabı oluştur. Belirteci hedefte yenile. Yönetici ayarı ve Kubernetes belirteci merkeze gönderilmesin.
+- Yeni ajan sürecinin envanterini doğrula. Elle kurulan bağlantıları koru. Kapatırken yalnızca bu kurulumun oluşturduğu izinleri geri al.
+
+**Doğrulama** — Pilot makinede panelden tek bir namespace için verilen erişimle 18 Pod, 27 konteyner, 14 Deployment ve 2 DaemonSet listelendi. Yedi mevcut takip korundu. Yeni log takibi başlatılmadı. Belirteç değişirken ajan süreci aynı kaldı. Secret okuma, Pod içinde komut çalıştırma, başka namespace’te Pod listeleme ve Deployment silme reddedildi. Kapatma ve geri alma yalıtılmış testlerde sınandı.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

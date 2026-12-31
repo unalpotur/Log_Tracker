@@ -507,11 +507,17 @@ Kurulum kayıtları bellekte tutulur. Merkez yeniden başladığında sonuçlar�
 | `update`, `repair` | `ip`, `port` (varsayılan 22), `username`, `password`, `fingerprint` | `202` ile `id`, `agentId`, `stage`. Yeni süreçten beklenen sürüm ve en az bir servis beklenir. |
 | `nvidia_on`, `nvidia_off` | Aynı SSH alanları | `202`. NVIDIA aygıtlarını gösterir veya gizler. Aygıtların erişilebilir olması başarılı ölçüm garantisi vermez. |
 | `docker_on`, `docker_off` | Aynı SSH alanları. `docker_on` ayrıca ajan adına eşit `confirmName` ister. | `202`. Docker grubu ve keşif ayarı birlikte değiştirilir. Kapalıyken kayıtlı takipler duraklar. |
+| `kube_on` | Aynı SSH alanları, ajan adına eşit `confirmName` ve tek `namespace` (örneğin `vision`) | `202`. Güncel ajanda seçilen namespace için salt okunur erişim oluşturur. Takip açmaz. |
+| `kube_off` | Aynı SSH alanları. `namespace` gönderilmez. | `202`. Hedefi merkezde kayıtlı namespace belirler. Panelin kurduğu erişimi kapatır. |
 | `rotate` | Aynı SSH alanları ve ajan adına eşit `confirmName` | `202`. Yeni anahtar makineye yazılır. Yanıtta anahtar bulunmaz. |
 | `remove` | Aynı SSH alanları ve ajan adına birebir eşit `confirmName` | `202` döner. Makinede kaldırma doğrulandıktan sonra merkez kaydı kapatılır. |
 | `retire` | Yalnızca `confirmName` ve onay. Örnek gövde `{"action":"retire","confirm":true,"confirmName":"eski-makine"}` | `200` döner. SSH bilgisi kabul edilmez. Son bir dakikada bağlantı varsa işlem reddedilir. |
 
 `GET /agents/{id}/maintenance` içindeki `docker` ve `nvidia` son bilinen erişim durumlarıdır. Değerler `true`, `false` veya henüz bilinmiyorsa `null` olabilir. `GET /overview` içindeki `dockerEnabled=false` durumunda duraklatılmış konteynerler erişim hatası veya yeni kesinti alarmı üretmez.
+
+`kubeNamespace` varsa panelden yönetilen namespace’i, `kubeReported` son envanterde küme bildirimi olup olmadığını gösterir. Elle yapılandırılmış küme panelden değiştirilmez. `kube_on` için `namespace` 1–63 küçük ASCII harfi, rakam ve tireden oluşur. Başta ve sonda tire, liste, joker ve dosya yolu kabul edilmez. Sunucu adresi, kubeconfig veya Kubernetes belirteci bu istekte yer almaz.
+
+`kube_on` için `ready` koşulu, yeni ajan sürecinden servislerle birlikte `kube-<ajan kimliği>` kümesinin yalnızca istenen namespace’i ve hatasız envanteri bildirmesidir. Boş namespace geçerlidir. `kube_off` sonrasında yeni süreç yalnızca makine envanteri göndermelidir. Panelde yönetilen erişim kapatılmadan `remove` isteği `409` döndürür. Çevrimdışı `retire` yalnızca merkezi etkiler ve küme izinlerini kaldırmaz.
 
 `jobs` dizisi en yeni işlemle başlar. Başlatılan işlemi `id` ile eşleştirin. Her kayıt `action`, `stage`, `started`, `finished` ve varsa `error` taşır. `finished=0` işlemin sürdüğünü belirtir. Aşamalar `connecting`, `applying` ve envanter bekleyen işlemler için `inventory` olabilir. Son durumlar `ready` (doğrulandı), `failed` (başarısız), `pending` (sonuç doğrulanamadı) ve `interrupted` (merkez yeniden başladı) şeklindedir. Belirsiz sonuçta otomatik tekrar yapılmaz.
 

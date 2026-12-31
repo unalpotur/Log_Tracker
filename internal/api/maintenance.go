@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -70,6 +71,8 @@ type maintenanceTarget struct {
 	Removed        int64            `json:"removedAt"`
 	Docker         *bool            `json:"docker"`
 	Nvidia         *bool            `json:"nvidia"`
+	KubeNamespace  string           `json:"kubeNamespace,omitempty"`
+	KubeReported   bool             `json:"kubeReported"`
 	Jobs           []maintenanceJob `json:"jobs"`
 	name, instance string
 	last           int64
@@ -79,8 +82,10 @@ type maintenanceTarget struct {
 func loadTarget(tx *sql.Tx, id int64) (maintenanceTarget, error) {
 	var t maintenanceTarget
 	err := tx.QueryRow(`SELECT a.name,a.token_hash,a.last_seen,coalesce(s.ssh_ip,''),coalesce(s.ssh_port,22),coalesce(s.fingerprint,''),
- coalesce(s.arch,''),coalesce(s.build,''),coalesce(s.instance,''),coalesce(s.synced,0),coalesce(s.removed,0),p.docker,p.nvidia
- FROM agents a LEFT JOIN agent_state s ON s.agent_id=a.id LEFT JOIN agent_access p ON p.agent_id=a.id WHERE a.id=?`, id).Scan(&t.name, &t.tokenHash, &t.last, &t.IP, &t.Port, &t.Fingerprint, &t.Arch, &t.Build, &t.instance, &t.Synced, &t.Removed, &t.Docker, &t.Nvidia)
+ coalesce(s.arch,''),coalesce(s.build,''),coalesce(s.instance,''),coalesce(s.synced,0),coalesce(s.removed,0),p.docker,p.nvidia,
+ coalesce((SELECT namespace FROM managed_kube_access WHERE agent_id=a.id),''),
+ EXISTS(SELECT 1 FROM kube_clusters WHERE agent_id=a.id)
+ FROM agents a LEFT JOIN agent_state s ON s.agent_id=a.id LEFT JOIN agent_access p ON p.agent_id=a.id WHERE a.id=?`, id).Scan(&t.name, &t.tokenHash, &t.last, &t.IP, &t.Port, &t.Fingerprint, &t.Arch, &t.Build, &t.instance, &t.Synced, &t.Removed, &t.Docker, &t.Nvidia, &t.KubeNamespace, &t.KubeReported)
 	// For older SSH installations the administrator used the IP as the name.
 	// Never autofill an SSH destination using an agent-controlled inventory IP.
 	if t.IP == "" && net.ParseIP(t.name) != nil {
@@ -120,6 +125,7 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 type maintenanceRequest struct {
+	Namespace string `json:"namespace"`
 	provision.Target
 	Username    string `json:"username"`
 	Password    string `json:"password"`
@@ -144,13 +150,22 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := provision.Request{Target: input.Target, Username: input.Username, Password: input.Password, Fingerprint: input.Fingerprint}
+	if input.Action == "kube_on" {
+		if !deploy.ValidNamespace(input.Namespace) {
+			fail(w, 400, "Tek bir namespace girin. En fazla 63 küçük harf, rakam ve arada tire kullanın.")
+			return
+		}
+	} else if input.Namespace != "" {
+		fail(w, 400, "Bu işlem namespace kabul etmiyor.")
+		return
+	}
 	switch input.Action {
 	case "retire":
 		if req != (provision.Request{}) {
 			fail(w, 400, "Merkezden çıkarma işleminde SSH bilgisi göndermeyin.")
 			return
 		}
-	case "update", "repair", "remove", "nvidia_on", "nvidia_off", "docker_on", "docker_off", "rotate":
+	case "update", "repair", "remove", "nvidia_on", "nvidia_off", "docker_on", "docker_off", "rotate", "kube_on", "kube_off":
 		if s.publicURL == "" {
 			fail(w, 403, "Merkez adresini yapılandırın.")
 			return
@@ -188,9 +203,32 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Ajan zaten kaldırılmış.")
 		return
 	}
-	if (input.Action == "remove" || input.Action == "retire" || input.Action == "rotate" || input.Action == "docker_on") && input.ConfirmName != t.name {
+	if (input.Action == "remove" || input.Action == "retire" || input.Action == "rotate" || input.Action == "docker_on" || input.Action == "kube_on") && input.ConfirmName != t.name {
 		fail(w, 400, "Onay için ajan adını aynen yazın.")
 		return
+	}
+	switch input.Action {
+	case "kube_on":
+		if t.KubeNamespace != "" || t.KubeReported {
+			fail(w, 409, "Ajanın mevcut Kubernetes ayarı korunuyor. Yeni erişim açmadan önce mevcut bağlantıyı kontrol edin.")
+			return
+		}
+		if t.Build == "" || t.Build != t.Bundle {
+			fail(w, 409, "Önce Ajanı güncelle işlemini tamamlayın.")
+			return
+		}
+		job.kubeNamespace = input.Namespace
+	case "kube_off":
+		if t.KubeNamespace == "" {
+			fail(w, 409, "Bu ajan için panelden açılmış Kubernetes erişimi bulunamadı.")
+			return
+		}
+		job.kubeNamespace = t.KubeNamespace
+	case "remove":
+		if t.KubeNamespace != "" {
+			fail(w, 409, "Ajanı kaldırmadan önce Kubernetes erişimini kapatın.")
+			return
+		}
 	}
 	if input.Action == "retire" {
 		if t.last > 0 && now()-t.last < offlineAfter {
@@ -220,6 +258,9 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 	event.Action = "agent." + input.Action
 	if input.Action == "rotate" {
 		event.Detail = "SSH üzerinden yenileme"
+	}
+	if job.kubeNamespace != "" {
+		event.Detail = "Namespace · " + job.kubeNamespace
 	}
 	event.Outcome = "running"
 	job.auditID, err = event.insert(tx)
@@ -289,7 +330,12 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 			return
 		}
 	}
-	bundle, err := deploy.Maintenance(remote.Arch, action, s.publicURL, previous.tokenHash, s.agentCA, replacement)
+	var bundle *bytes.Reader
+	if job.kubeNamespace != "" {
+		bundle, err = deploy.KubernetesMaintenance(remote.Arch, action, s.publicURL, previous.tokenHash, job.AgentID, job.kubeNamespace)
+	} else {
+		bundle, err = deploy.Maintenance(remote.Arch, action, s.publicURL, previous.tokenHash, s.agentCA, replacement)
+	}
 	replacement = ""
 	if err != nil {
 		finish("failed", "Linux bakım paketi hazırlanamadı.")
@@ -327,7 +373,9 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 	defer tick.Stop()
 	for {
 		var ok bool
-		if action == "update" || action == "repair" {
+		if job.kubeNamespace != "" {
+			ok, err = s.verifiedKubeAccess(job, action, previous.instance, after)
+		} else if action == "update" || action == "repair" {
 			ok, err = s.verifiedInventory(job, remote.Arch, deploy.Build(remote.Arch), previous.instance)
 		} else {
 			ok, err = s.verifiedAccess(job.AgentID, action, after, keyHash)
@@ -362,6 +410,15 @@ func (s *Server) saveMaintenance(job installation, req provision.Request, action
 	defer tx.Rollback()
 	if err = rememberTarget(tx, job.AgentID, req); err != nil {
 		return err
+	}
+	if action == "kube_on" {
+		if _, err = tx.Exec("INSERT INTO managed_kube_access(agent_id,namespace) VALUES(?,?)", job.AgentID, job.kubeNamespace); err != nil {
+			return err
+		}
+	} else if action == "kube_off" {
+		if _, err = tx.Exec("DELETE FROM managed_kube_access WHERE agent_id=? AND namespace=?", job.AgentID, job.kubeNamespace); err != nil {
+			return err
+		}
 	}
 	if err = setJobAccess(tx, job.AgentID, action); err != nil {
 		return err
@@ -414,4 +471,23 @@ func retireAgent(tx *sql.Tx, id int64) error {
 	}
 	_, err := tx.Exec(`UPDATE alarms SET resolved=?,resolution='monitoring_stopped' WHERE `+health, at, id, id)
 	return err
+}
+
+// A fresh host inventory alone is not evidence that the reader has access.
+// Accept an empty namespace, but never a denied, wider or stale inventory.
+func (s *Server) verifiedKubeAccess(job installation, action, previous string, after int64) (bool, error) {
+	var ok bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM agent_state st
+ LEFT JOIN kube_clusters k ON k.agent_id=st.agent_id
+ WHERE st.agent_id=? AND st.removed=0 AND st.synced>=? AND st.instance!='' AND st.instance!=?
+ AND EXISTS(SELECT 1 FROM sources WHERE agent_id=st.agent_id AND present=1 AND kind='service')
+ AND CASE ?
+ WHEN 'kube_on' THEN json_extract(k.inventory,'$.name')='kube-'||st.agent_id
+    AND coalesce(json_extract(k.inventory,'$.issue'),'')=''
+    AND coalesce(json_extract(k.inventory,'$.nodeInventory'),0)=0
+    AND json_array_length(k.inventory,'$.namespaces')=1
+    AND json_extract(k.inventory,'$.namespaces[0]')=?
+ WHEN 'kube_off' THEN k.agent_id IS NULL AND NOT EXISTS(SELECT 1 FROM sources WHERE agent_id=st.agent_id AND present=1 AND kind='kubernetes')
+ ELSE 0 END)`, job.AgentID, after, previous, action, job.kubeNamespace).Scan(&ok)
+	return ok, err
 }

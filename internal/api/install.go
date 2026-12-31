@@ -19,14 +19,15 @@ import (
 )
 
 type installation struct {
-	ID       string `json:"id"`
-	Stage    string `json:"stage"`
-	AgentID  int64  `json:"agentId,omitempty"`
-	Error    string `json:"error,omitempty"`
-	Services int    `json:"services,omitempty"`
-	Docker   int    `json:"dockers,omitempty"`
-	started  time.Time
-	auditID  int64
+	ID            string `json:"id"`
+	Stage         string `json:"stage"`
+	AgentID       int64  `json:"agentId,omitempty"`
+	Error         string `json:"error,omitempty"`
+	Services      int    `json:"services,omitempty"`
+	Docker        int    `json:"dockers,omitempty"`
+	started       time.Time
+	auditID       int64
+	kubeNamespace string
 }
 
 // SetInstallURL is called once before serving. The callback address is set by

@@ -404,7 +404,12 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               (!id ? (
                 <AgentList data={data} add={() => open('add')} />
               ) : agent ? (
-                <Sources key={id} agent={agent} end={data.end} />
+                <Sources
+                  key={id}
+                  agent={agent}
+                  end={data.end}
+                  manage={admin && !data.demo ? () => open('manage') : undefined}
+                />
               ) : (
                 <p>Ajan bulunamadı.</p>
               ))}

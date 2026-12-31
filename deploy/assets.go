@@ -11,7 +11,7 @@ import (
 	"sync"
 )
 
-//go:embed all:assets logscope-agent.service install-agent.sh maintain-agent.sh
+//go:embed all:assets logscope-agent.service install-agent.sh maintain-agent.sh kubernetes-access.py
 var files embed.FS
 
 var builds = sync.OnceValue(func() map[string]string {
@@ -71,6 +71,21 @@ func Maintenance(arch, action, server string, tokenHash, ca []byte, replacement 
 	return bundle(arch, input, ca, false, false, action)
 }
 
+// Only a namespace can cross the SSH boundary. The cluster identity is
+// derived from the center's stable agent id. Neither a kubeconfig nor an API
+// address is accepted from the panel.
+var namespacePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func ValidNamespace(ns string) bool { return namespacePattern.MatchString(ns) }
+
+func KubernetesMaintenance(arch, action, server string, tokenHash []byte, agent int64, namespace string) (*bytes.Reader, error) {
+	if (action != "kube_on" && action != "kube_off") || agent < 1 || len(tokenHash) != sha256.Size || !ValidNamespace(namespace) || Build(arch) == "" {
+		return nil, errors.New("geçersiz Kubernetes bakım paketi")
+	}
+	input := fmt.Sprintf("%s\n%s\n%x\nkube-%d\n%s\n%s\n", action, server, tokenHash, agent, namespace, Build(arch))
+	return bundle(arch, input, nil, false, false, action)
+}
+
 func bundle(arch, input string, ca []byte, docker, nvidia bool, action string) (*bytes.Reader, error) {
 	if arch != "amd64" && arch != "arm64" {
 		return nil, errors.New("desteklenmeyen mimari")
@@ -89,6 +104,9 @@ func bundle(arch, input string, ca []byte, docker, nvidia bool, action string) (
 	if action != "" {
 		paths = []string{"maintain-agent.sh"}
 		inputFile = "expected"
+	}
+	if action == "kube_on" || action == "kube_off" {
+		paths = append(paths, "kubernetes-access.py")
 	}
 	if action == "nvidia_on" {
 		// Reuse exactly the installation-time device allowlist generator.

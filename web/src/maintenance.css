@@ -6,7 +6,7 @@
 }
 .maintenance-target,
 .maintenance-result,
-.maintenance-actions button > span {
+.maintenance-action {
   display: grid;
   gap: 4px;
   grid-template-columns: minmax(0, 1fr);
@@ -70,24 +70,35 @@
     min-height: 44px;
   }
 }
-.maintenance-actions button {
+.maintenance-action {
+  --action-space: 12px;
+  position: relative;
+  padding: 15px 4px;
+}
+.maintenance-action > span {
+  padding-inline: calc(18px + var(--action-space)) calc(16px + var(--action-space));
+}
+.maintenance-action button {
   display: grid;
   width: 100%;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 12px;
+  gap: var(--action-space);
   text-align: left;
   align-items: start;
-  padding: 15px 4px;
-  color: var(--muted);
+}
+.maintenance-action button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 .maintenance-actions button > svg {
   margin-top: 2px;
 }
-.maintenance-actions button + button,
+.maintenance-action + .maintenance-action,
 .maintenance-history .maintenance-result {
   border-top: 1px solid var(--rule);
 }
-.maintenance-actions button:enabled:hover {
+.maintenance-action:has(button:enabled:hover) {
   background: var(--raised);
 }
 .maintenance-history summary,
@@ -106,11 +117,24 @@
   padding-block: 12px;
 }
 @media (max-width: 500px) {
-  .maintenance-actions button {
-    gap: 8px;
+  .maintenance-action {
+    --action-space: 8px;
     padding-inline: 0;
   }
   .maintenance-history summary {
     min-height: 44px;
   }
+}
+
+.kube-access span,
+.kube-scope {
+  overflow-wrap: anywhere;
+}
+.kube-access .secondary {
+  min-height: 44px;
+}
+.kube-access-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.81rem;
 }

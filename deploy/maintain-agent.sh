@@ -10,6 +10,9 @@ mapfile -t expected <expected
 action=${expected[0]}
 case "$action" in
   rotate) [[ ${#expected[@]} == 4 && ${expected[3]} =~ ^[a-zA-Z0-9_-]{43}$ ]] || exit 45 ;;
+  kube_on|kube_off)
+    [[ ${#expected[@]} == 6 && ${expected[3]} =~ ^kube-[1-9][0-9]*$ && ${expected[4]} =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ && ${expected[5]} =~ ^[a-f0-9]{64}$ ]] || exit 45
+    ;;
   update|repair|remove|docker_on|docker_off|nvidia_on|nvidia_off) [[ ${#expected[@]} == 3 ]] || exit 45 ;;
   *) exit 45 ;;
 esac
@@ -77,6 +80,15 @@ elif [[ $action == update || $action == repair ]]; then
   LOGSCOPE_SERVER="$server" LOGSCOPE_TOKEN="$token" ./logscope-agent -check || exit 42
 fi
 unset token
+if [[ $action == kube_on || $action == kube_off ]]; then
+  [[ -x /usr/bin/python3 && -f ./kubernetes-access.py ]] || exit 52
+  if [[ $action == kube_on ]]; then
+    sum=$(sha256sum "$binary")
+    [[ ${sum%% *} == "${expected[5]}" ]] || exit 53
+    grep -Fxq 'Environment=LOGSCOPE_QUEUE_DIR=/var/lib/logscope-agent/queue' "$service" || [[ -f $drop/queue.conf ]] || exit 53
+  fi
+  exec /usr/bin/python3 -I ./kubernetes-access.py "$action" "${expected[3]}" "${expected[4]}"
+fi
 
 # A permission change only owns its standard drop-in. Do not overwrite
 # a local administrator's additional directives.

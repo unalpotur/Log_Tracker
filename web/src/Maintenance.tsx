@@ -10,6 +10,7 @@ import {
   Gpu,
   Container,
   KeyRound,
+  Network,
 } from 'lucide-react'
 import { GPUHealth } from './GPUHealth'
 import { api, Clock, message, useQuery, when, type Agent } from './api'
@@ -67,6 +68,20 @@ const actions = {
     description:
       'Ajanı yeniden başlatır ve konteyner takibini duraklatır. Konteynerler çalışmaya devam eder. Takip seçimleri ve okuma konumları korunur.',
   },
+  kube_on: {
+    icon: Network,
+    label: 'Kubernetes erişimini aç',
+    name: 'Kubernetes erişimini açma',
+    description:
+      'Yerel kubeadm kümesinde seçilen namespace için salt okunur bir hesap oluşturur. Ajan yeniden başlar. Pod logları yalnızca Takip et ile toplanır.',
+  },
+  kube_off: {
+    icon: Network,
+    label: 'Kubernetes erişimini kapat',
+    name: 'Kubernetes erişimini kapatma',
+    description:
+      'Logscope’un bu makinede oluşturduğu okuma iznini ve otomatik yenilemeyi kaldırır. Ajan yeniden başlar. İş yükleri, takip seçimleri ve arşiv korunur.',
+  },
   remove: {
     icon: Trash2,
     label: 'Ajanı kaldır',
@@ -111,6 +126,8 @@ type Target = {
   synced: number
   nvidia: boolean | null
   docker: boolean | null
+  kubeNamespace?: string
+  kubeReported?: boolean
   jobs: Job[]
 }
 type Props = { agent: Agent; url: string; demo: boolean; close: () => void }
@@ -143,6 +160,18 @@ export function Maintenance({ agent, url, demo, close }: Props) {
   const pending = !!submitted && !data?.jobs.some((j) => j.id === submitted)
   const busy = pending || (!!latest && !latest.finished)
   const removed = agent.removedAt || data?.removedAt
+  const managed = data?.kubeNamespace
+  const manualKube = !!data?.kubeReported && !managed
+  const needsUpdate = !data?.build || data.build !== data.bundle
+  const kubeReady =
+    !!managed &&
+    agent.online &&
+    !!data?.kubeReported &&
+    agent.cluster?.name === 'kube-' + agent.id &&
+    !agent.cluster.nodeInventory &&
+    agent.cluster.namespaces?.length === 1 &&
+    agent.cluster.namespaces[0] === managed &&
+    !agent.cluster?.issue
   const secure = !demo && location.protocol === 'https:'
   useEffect(() => {
     if (!busy || error) return
@@ -182,6 +211,12 @@ export function Maintenance({ agent, url, demo, close }: Props) {
             <p>
               <b>{agent.name}</b> · {actions.retire.description}
             </p>
+            {managed && (
+              <p className="warning-text">
+                Bu işlem {managed} için Kubernetes erişimini ve otomatik yenilemeyi açık bırakır. İzni
+                kaldırmak için ajan çevrimiçiyken Kubernetes erişimini kapatın.
+              </p>
+            )}
             <label className="field">
               Onay için ajan adını yazın
               <input
@@ -218,6 +253,7 @@ export function Maintenance({ agent, url, demo, close }: Props) {
             action,
             label: actions[action].label,
             description: actions[action].description,
+            namespace: action === 'kube_off' ? managed : undefined,
             started,
           }}
         />
@@ -308,6 +344,44 @@ export function Maintenance({ agent, url, demo, close }: Props) {
                     </div>
                   )
                 })}
+                <div className="access-row kube-access">
+                  <Network size={17} aria-hidden />
+                  <div>
+                    <strong>Kubernetes</strong>
+                    <span className={kubeReady ? 'accent' : 'muted'}>
+                      {managed
+                        ? (kubeReady ? 'Erişim açık' : 'Envanter doğrulanamadı') + ' · ' + managed
+                        : manualKube
+                          ? 'Elle yapılandırıldı'
+                          : needsUpdate
+                            ? 'Önce ajanı güncelleyin'
+                            : 'Erişim kapalı'}
+                    </span>
+                  </div>
+                  <div className="inline">
+                    <button
+                      className="secondary"
+                      aria-label={actions.kube_on.label}
+                      disabled={!secure || !url || !!error || !!managed || manualKube || needsUpdate}
+                      onClick={() => choose('kube_on')}
+                    >
+                      Aç
+                    </button>
+                    <button
+                      className="secondary"
+                      aria-label={actions.kube_off.label}
+                      disabled={!secure || !url || !!error || !managed}
+                      onClick={() => choose('kube_off')}
+                    >
+                      Kapat
+                    </button>
+                  </div>
+                </div>
+                {managed && (
+                  <p className="kube-access-note">
+                    Ajanı kaldırmadan önce Kubernetes erişimini kapatın.
+                  </p>
+                )}
                 {agent.metrics && <GPUHealth sample={agent.metrics} />}
               </section>
               <div className="maintenance-actions">
@@ -315,23 +389,26 @@ export function Maintenance({ agent, url, demo, close }: Props) {
                   if (key === 'retire' && agent.online) return null
                   const { icon: Icon, label, description } = actions[key]
                   return (
-                    <button
-                      key={key}
-                      disabled={!!error || !secure || (!url && key !== 'retire')}
-                      onClick={() => choose(key)}
-                      aria-label={label}
-                      aria-describedby={'action-' + key}
-                    >
-                      <Icon
-                        size={18}
-                        className={key === 'remove' || key === 'retire' ? 'danger' : 'accent'}
-                      />
-                      <span>
+                    <div className="maintenance-action" key={key}>
+                      <button
+                        disabled={
+                          !!error ||
+                          !secure ||
+                          (!url && key !== 'retire') ||
+                          (key === 'remove' && !!managed)
+                        }
+                        onClick={() => choose(key)}
+                        aria-describedby={'action-' + key}
+                      >
+                        <Icon
+                          size={18}
+                          className={key === 'remove' || key === 'retire' ? 'danger' : 'accent'}
+                        />
                         <strong>{label}</strong>
-                        <span id={'action-' + key}>{description}</span>
-                      </span>
-                      <ChevronRight size={16} />
-                    </button>
+                        <ChevronRight size={16} />
+                      </button>
+                      <span id={'action-' + key}>{description}</span>
+                    </div>
                   )
                 })}
               </div>

@@ -432,7 +432,7 @@ function LogQueue({ agent }: { agent: Agent }) {
   )
 }
 
-export function Sources({ agent, end }: { agent: Agent; end: number }) {
+export function Sources({ agent, end, manage }: { agent: Agent; end: number; manage?: () => void }) {
   const { reload } = useContext(Clock)
   const role = useContext(RoleContext)
   const { data: sources, error } = useQuery<Source[]>(
@@ -566,6 +566,16 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
           </div>
           <SearchBox hint="Kaynak ara" value={term} set={set} />
         </div>
+        {type === 'kubernetes' && hasKube && !agent.cluster && (
+          <p className="notice">
+            Kubernetes bağlantısı kapalı. Önceki takipler ve arşiv korunuyor.{' '}
+            {manage && (
+              <button className="link" onClick={manage}>
+                Kubernetes erişimini yönet <ArrowRight />
+              </button>
+            )}
+          </p>
+        )}
         {type === 'kubernetes' && hasKube && (
           <KubeFilters
             agent={agent}
@@ -721,13 +731,24 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
           </>
         ) : (
           <p className="empty">
-            {!filtered
-              ? 'Envanter yükleniyor…'
-              : !agent.host
-                ? 'Ajan ilk kez bağlandığında kaynaklar burada görünecek.'
-                : type === 'kubernetes' && !hasKube
-                  ? 'Bu ajan Kubernetes envanteri göndermiyor. Ajan sürümünü, Kubernetes yapılandırmasını ve namespace erişimini kontrol edin.'
-                  : 'Eşleşen kaynak bulunamadı.'}
+            {!filtered ? (
+              'Envanter yükleniyor…'
+            ) : !agent.host ? (
+              'Ajan ilk kez bağlandığında kaynaklar burada görünecek.'
+            ) : type === 'kubernetes' && !hasKube ? (
+              <>
+                Bu ajan Kubernetes envanteri göndermiyor.{' '}
+                {manage ? (
+                  <button className="link" onClick={manage}>
+                    Kubernetes erişimini yönet <ArrowRight />
+                  </button>
+                ) : (
+                  'Namespace erişimi için yöneticiye başvurun.'
+                )}
+              </>
+            ) : (
+              'Eşleşen kaynak bulunamadı.'
+            )}
           </p>
         )}
       </section>

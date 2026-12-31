@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS agent_state (
 );
 CREATE TABLE IF NOT EXISTS agent_jobs (
  id TEXT PRIMARY KEY, agent_id INTEGER NOT NULL REFERENCES agents(id),
- action TEXT NOT NULL CHECK(action IN ('update','repair','remove','retire','rotate','docker_on','docker_off','nvidia_on','nvidia_off')),
+ action TEXT NOT NULL CHECK(action IN ('update','repair','remove','retire','rotate','docker_on','docker_off','nvidia_on','nvidia_off','kube_on','kube_off')),
  stage TEXT NOT NULL, started INTEGER NOT NULL, finished INTEGER NOT NULL DEFAULT 0,
  error TEXT NOT NULL DEFAULT ''
 );
@@ -225,4 +225,10 @@ CREATE TABLE IF NOT EXISTS kube_records (
 CREATE TABLE IF NOT EXISTS kube_clusters (
  agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
  inventory TEXT NOT NULL
+);
+
+-- Provisioning state comes from SSH, never from an agent-controlled inventory.
+CREATE TABLE IF NOT EXISTS managed_kube_access (
+ agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+ namespace TEXT NOT NULL
 );

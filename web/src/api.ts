@@ -76,7 +76,7 @@ export type Agent = {
   services: number
   dockers: number
   kubernetes?: number
-  cluster?: { name: string; namespaces: string[] } | null
+  cluster?: { name: string; namespaces: string[]; issue?: string; nodeInventory?: boolean } | null
   tracked: number
   issues: number
   alarms: number

@@ -238,7 +238,7 @@ set -eu
 umask 077
 work=$(mktemp -d /var/tmp/logscope.XXXXXXXX)
 cleanup() {
-  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input maintain-agent.sh expected ca.conf docker.conf nvidia.conf queue.conf next.env; do
+  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input maintain-agent.sh kubernetes-access.py expected ca.conf docker.conf nvidia.conf queue.conf next.env; do
     if test -f "$work/$file"; then unlink "$work/$file"; fi
   done
   rmdir "$work" || true
@@ -316,6 +316,18 @@ func (r *Remote) Install(password string, bundle io.Reader) error {
 						return errors.New("Önceki duruma dönüş doğrulanamadı. Makinede logscope-agent servisini ve özel yedek dizinini kontrol edin.")
 					case 50:
 						return errors.New("Docker CLI, docker grubu ve /var/run/docker.sock gerekli. İzinler değiştirilmedi.")
+					case 52:
+						return errors.New("Hedefte Python 3, kubectl ve yerel kubeadm yönetici ayarı (/etc/kubernetes/admin.conf) gerekli.")
+					case 53:
+						return errors.New("Kubernetes erişimi için önce Ajanı güncelle işlemini tamamlayın.")
+					case 54:
+						return errors.New("Namespace bulunamadı, kullanıma açık değil veya Kubernetes API’ye ulaşılamıyor. Adı ve küme durumunu kontrol edin.")
+					case 55:
+						return errors.New("Mevcut Kubernetes ayarı, dosya sahipliği veya küme kimliği eşleşmedi. Özel ayarlar korunuyor.")
+					case 56:
+						return errors.New("Kubernetes okuma izni veya belirteç yenilemesi doğrulanamadı. Hedefte API ve RBAC izinlerini kontrol edin.")
+					case 57:
+						return errors.New("Kubernetes ayarlarının temizliği tamamlanamadı. Hedefte Logscope erişimini ve yenileme hizmetini kontrol edin.")
 					case 51:
 						return errors.New("NVIDIA aygıtlarını ve NVML ya da nvidia-smi kurulumunu kontrol edin. İzinler değiştirilmedi.")
 					}

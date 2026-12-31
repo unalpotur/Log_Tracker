@@ -24,6 +24,27 @@ Takip başladıktan sonraki log ve ilgili Events kayıtları aynı arşiv ve can
 
 Bir ajan kimliği tek bir küme adı ve izin kümesi kullanır. Birden fazla küme veya birbirinden ayrı müşteri grupları için ayrı ajan kimlikleri ve kuyruk dizinleri kullanın. Birden fazla ajan aynı kümeyi görüyorsa takibi tek ajanda açın. Kullanıcıların erişim sınırı ajan grubudur. Namespace filtresi yalnızca görünümü daraltır. Mevcut ajana erişim vermeden önce grup üyeliğini kontrol edin.
 
+## Panelden erişim
+
+HTTPS panelinde yönetici oturumu kullanın. Bu seçenek, ajan ile yerel kubeadm kontrol düzleminin aynı Linux makinesinde çalışması içindir. Standart systemd ajanı, yerel kuyruk, Python 3.8 veya üzeri, [`kubectl create token`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/) destekli kubectl ve yalnızca root tarafından okunabilen `/etc/kubernetes/admin.conf` gerekir. Hedefte root veya aynı parolayla sudo kullanabilen SSH hesabı gerekir.
+
+1. **Ajanlar → makine → Ajanı yönet** ekranını açın. **Önce ajanı güncelleyin** yazıyorsa **Ajanı güncelle** işlemini tamamlayın.
+2. **Kubernetes → Aç** seçin. Mevcut bir namespace adı girin (örneğin `vision`). SSH bilgilerini girip **SSH kimliğini al** seçin.
+3. Parmak izini hedef makineninkiyle karşılaştırın. Namespace’i kontrol edin, ajan adını aynen yazın ve **Kubernetes erişimini aç** ile onaylayın.
+4. **Tamamlandı** ve **Erişim açık** göründüğünde **Kubernetes → Pod’lar** filtresini seçin. Kubernetes sekmesindeki toplam, Pod’larla birlikte iş yüklerini ve konteynerleri de kapsar. Kaynakları görmek log toplamayı başlatmaz. Bunun için ilgili satırda **Takip et** seçin.
+
+Her ajan için seçilen namespace’te yeni bir ServiceAccount, Role ve [RoleBinding](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding) oluşturulur. İzinler Pod ve log okuma, iş yükü, olay ve varsa Pod ölçümlerini listelemeyle sınırlıdır. Node erişimi açılmaz. İzin kontrolü Secret okuma veya Pod içinde komut çalıştırma yetkisi saptarsa kurulum durur. Ajan yeniden başlar. Kubernetes iş yükleri ve diğer takip seçimleri korunur.
+
+Yönetici ayarı hedef makinede kalır. Ajan, `/etc/logscope-kube-managed/kubernetes.json` dosyasını ve `/run/logscope-kube-managed/token` altındaki kısa ömürlü belirteci kullanır. `logscope-kube-token.timer` açılışta ve ardından yaklaşık 10 dakikada bir yenileme hizmetini çalıştırır. Hizmet bir saatlik belirteç ister, gerçek süreyi küme belirler. Yenileme ajanı yeniden başlatmaz. Sorun halinde hedefte `systemctl status logscope-kube-token.timer logscope-kube-token.service` ile durumu kontrol edin. Parola, belirteç veya yönetici dosyasını paylaşmayın.
+
+**Kapatmak için** aynı ekranda **Kubernetes → Kapat** seçin ve SSH kimliğini doğrulayın. Logscope, kendi systemd ayarlarını ve kimlikleri kayıtla eşleşen Kubernetes nesnelerini kaldırır. Arşiv korunur. Namespace değiştirmeden veya ajanı kaldırmadan önce bu adımı tamamlayın. **Yalnızca merkezden çıkar** uzak makineye bağlanmadığı için izinleri ve yenilemeyi açık bırakır. **Elle yapılandırıldı** durumundaki bağlantılar panelden değiştirilmez.
+
+SSH bağlantısı işlem sırasında kesilirse **Doğrulanamadı** durumunu kontrol edin. **Erişim açık** görünene kadar son envanteri ve hedefteki yenileme hizmetini denetleyin. Bağlantı elle yapılandırılmış görünüyor ve hedefte `/etc/logscope-kube-managed` bulunuyorsa, yeniden kurmadan önce makinedeki yönetilen erişimi ve merkezdeki işlem geçmişini karşılaştırın. Mevcut kaynaklar otomatik olarak devralınmaz.
+
+## Elle kurulum
+
+Ayrı makinedeki küme, birden fazla namespace veya Node erişimi için bu yolu kullanın. Panelden bağladığınız ajanda aşağıdaki kurulumu ayrıca çalıştırmayın.
+
 ### 1. Salt okunur Kubernetes hesabı
 
 Mevcut bir namespace seçin. Aşağıdaki örnek bu namespace içinde yeni bir ServiceAccount, Role ve RoleBinding oluşturur. Önce seçilen bağlamı ve dosyayı inceleyin. Nesneler zaten varsa sahipliğini doğrulamadan değiştirmeyin.

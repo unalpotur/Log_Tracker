@@ -65,6 +65,8 @@ const actions: Record<string, string> = {
   'agent.nvidia_on': 'GPU erişimini açma',
   'agent.nvidia_off': 'GPU erişimini kapatma',
   'agent.docker_on': 'Docker erişimini açma',
+  'agent.kube_on': 'Kubernetes erişimini açma',
+  'agent.kube_off': 'Kubernetes erişimini kapatma',
   'agent.docker_off': 'Docker erişimini kapatma',
   'monitoring.source': 'Kaynak ayarları',
   'monitoring.resolve': 'Alarm çözme',

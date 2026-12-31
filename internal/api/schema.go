@@ -26,7 +26,7 @@ func initializeSchema(db *sql.DB) error {
 		return err
 	}
 	var previousJobs bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='agent_jobs' AND instr(sql,'docker_on')=0)").Scan(&previousJobs); err != nil {
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='agent_jobs' AND instr(sql,'kube_on')=0)").Scan(&previousJobs); err != nil {
 		return err
 	}
 	if !legacy && !previousAlarms && !previousJobs && !previousSources {

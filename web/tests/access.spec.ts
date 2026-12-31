@@ -6,6 +6,7 @@ test('Ajan izinleri, GPU tanısı ve SSH üzerinden anahtar yenileme', async ({ 
   const fingerprint = 'SHA256:' + 'F'.repeat(43)
   const name = 'gpu-lab'
   const calls: string[] = []
+  let kubeNamespace = ''
   let docker = false,
     nvidia = false
   let job: { id: string; action: string; started: number; finished: number; stage: string } | undefined
@@ -23,12 +24,15 @@ test('Ajan izinleri, GPU tanısı ve SSH üzerinden anahtar yenileme', async ({ 
           ...target,
           fingerprint,
           action,
+          ...(action === 'kube_on' ? { namespace: 'vision' } : {}),
           username: 'operator',
           password: 'test-only',
           confirm: true,
-          confirmName: ['rotate', 'docker_on'].includes(action) ? name : '',
+          confirmName: ['rotate', 'docker_on', 'kube_on'].includes(action) ? name : '',
         })
         calls.push(action)
+        if (action === 'kube_on') kubeNamespace = 'vision'
+        if (action === 'kube_off') kubeNamespace = ''
         if (action.startsWith('docker')) docker = action === 'docker_on'
         if (action.startsWith('nvidia')) nvidia = action === 'nvidia_on'
         job = { id: action, action, stage: 'ready', started: Date.now(), finished: Date.now() }
@@ -39,6 +43,8 @@ test('Ajan izinleri, GPU tanısı ve SSH üzerinden anahtar yenileme', async ({ 
           ...target,
           fingerprint,
           docker,
+          kubeNamespace,
+          kubeReported: !!kubeNamespace,
           nvidia,
           jobs: job ? [job] : [],
           arch: 'amd64',
@@ -54,7 +60,11 @@ test('Ajan izinleri, GPU tanısı ve SSH üzerinden anahtar yenileme', async ({ 
     if (path !== '/api/v1/overview') return route.fulfill({ response })
     const data = await response.json()
     const agent = data.agents.find((a: { id: number }) => a.id === 1)
-    Object.assign(agent, { name, dockerEnabled: docker })
+    Object.assign(agent, {
+      name,
+      dockerEnabled: docker,
+      cluster: kubeNamespace ? { name: 'kube-1', namespaces: [kubeNamespace] } : null,
+    })
     Object.assign(agent.metrics, {
       gpuStatus: 'unavailable',
       gpuReason: nvidia ? 'version_mismatch' : 'device_hidden',
@@ -77,7 +87,15 @@ test('Ajan izinleri, GPU tanısı ve SSH üzerinden anahtar yenileme', async ({ 
     await button(label).click()
     await page.getByLabel('SSH kullanıcı adı').fill('operator')
     await page.getByLabel('SSH parolası').fill('test-only')
+    if (label === 'Kubernetes erişimini aç') {
+      const ns = d.getByLabel('Kubernetes namespace')
+      await ns.fill('../bad')
+      await button('SSH kimliğini al').click()
+      await expect(d.getByRole('alert')).toContainText('Tek bir namespace')
+      await ns.fill('vision')
+    }
     await button('SSH kimliğini al').click()
+    if (label.startsWith('Kubernetes')) await expect(d).toContainText('Namespace · vision')
     await expect(d).toContainText(fingerprint)
     const submit = button(label === 'SSH ile anahtarı yenile' ? 'Anahtarı yenile' : label)
     if (typed) {
@@ -102,8 +120,31 @@ test('Ajan izinleri, GPU tanısı ve SSH üzerinden anahtar yenileme', async ({ 
   await run('GPU erişimini kapat')
   await run('Docker erişimini aç', true)
   await run('Docker erişimini kapat')
+  await expect(button('Kubernetes erişimini kapat')).toBeDisabled()
+  await run('Kubernetes erişimini aç', true)
+  await expect(d.locator('.kube-access')).toContainText('vision')
+  await expect(button('Kubernetes erişimini aç')).toBeDisabled()
+  await expect(button('Ajanı kaldır')).toBeDisabled()
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 760 : 1080 })
+    const access = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze()
+    expect(access.violations.map((v) => v.id)).toEqual([])
+  }
+  await run('Kubernetes erişimini kapat')
+  await expect(button('Kubernetes erişimini kapat')).toBeDisabled()
   await run('SSH ile anahtarı yenile', true)
-  expect(calls).toEqual(['nvidia_on', 'nvidia_off', 'docker_on', 'docker_off', 'rotate'])
+  expect(calls).toEqual([
+    'nvidia_on',
+    'nvidia_off',
+    'docker_on',
+    'docker_off',
+    'kube_on',
+    'kube_off',
+    'rotate',
+  ])
   await expect(d.locator('.maintenance-status')).toContainText('Anahtar yenileme')
   await page.keyboard.press('Escape')
   await expect(open).toBeFocused()

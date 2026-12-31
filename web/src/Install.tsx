@@ -55,7 +55,17 @@ type Maintenance = {
   agent: Agent
   target: { ip: string; port: number; fingerprint: string }
   action:
-    'update' | 'repair' | 'remove' | 'rotate' | 'docker_on' | 'docker_off' | 'nvidia_on' | 'nvidia_off'
+    | 'update'
+    | 'repair'
+    | 'remove'
+    | 'rotate'
+    | 'docker_on'
+    | 'docker_off'
+    | 'nvidia_on'
+    | 'nvidia_off'
+    | 'kube_on'
+    | 'kube_off'
+  namespace?: string
   label: string
   description: string
   started: (id: string) => void
@@ -71,7 +81,10 @@ export function SSHForm({
   const [ip, setIP] = useState(maintenance?.target.ip ?? '')
   const [port, setPort] = useState(String(maintenance?.target.port ?? 22))
   const [confirmName, confirm] = useState('')
-  const needsName = maintenance && ['remove', 'rotate', 'docker_on'].includes(maintenance.action)
+  const needsName =
+    maintenance && ['remove', 'rotate', 'docker_on', 'kube_on'].includes(maintenance.action)
+  const [namespace, setNamespace] = useState(maintenance?.namespace || '')
+  const kubeOn = maintenance?.action === 'kube_on'
   const [username, setUsername] = useState('')
   const [docker, setDocker] = useState(false)
   const [nvidia, setNvidia] = useState(false)
@@ -128,6 +141,10 @@ export function SSHForm({
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (busy || !password.current) return
+    if (kubeOn && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(namespace)) {
+      setError('Tek bir namespace girin. En fazla 63 küçük harf, rakam ve arada tire kullanın.')
+      return
+    }
     setBusy(true)
     setError('')
     const target = { ip: ip.trim(), port: Number(port) }
@@ -150,7 +167,12 @@ export function SSHForm({
           password: password.current.value,
           fingerprint: key.fingerprint,
           ...(maintenance
-            ? { action: maintenance.action, confirm: true, confirmName }
+            ? {
+                action: maintenance.action,
+                confirm: true,
+                confirmName,
+                ...(kubeOn ? { namespace } : {}),
+              }
             : { docker, nvidia }),
         })
         password.current.value = ''
@@ -244,6 +266,32 @@ export function SSHForm({
               />
             </label>
           </div>
+          {kubeOn && (
+            <label className="field">
+              Kubernetes namespace
+              <input
+                required
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={63}
+                placeholder="Örn. vision"
+                value={namespace}
+                readOnly={busy}
+                onChange={(e) => setNamespace(e.target.value)}
+                aria-describedby="namespace-note"
+              />
+              <small className="muted" id="namespace-note">
+                Mevcut tek bir namespace girin. Hedefte kubectl, Python 3 ve /etc/kubernetes/admin.conf
+                gerekir.
+              </small>
+            </label>
+          )}
+          {maintenance?.action === 'kube_off' && (
+            <p>
+              Namespace · <b>{namespace}</b>
+            </p>
+          )}
           <label className="field">
             SSH kullanıcı adı
             <input
@@ -337,6 +385,12 @@ export function SSHForm({
               {key.algorithm}
             </div>
             <pre>{key.fingerprint}</pre>
+            {namespace && (
+              <p className="kube-scope">
+                Namespace · <b>{namespace}</b>
+                {kubeOn ? ' · Salt okunur' : ' · Erişim kapatılacak'}
+              </p>
+            )}
             {maintenance && needsName && (
               <label className="field">
                 Onay için ajan adını yazın

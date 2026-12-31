@@ -158,6 +158,7 @@ HTTPS panelinde **Ajanlar → makine → Ajanı yönet** yolunu açın. Son enva
 | **Ajanı onar** | Eksik veya durmuş servis için ajan dosyasını, standart systemd birimini ve merkezde tanımlıysa CA sertifikasını geri yükler. Servisi etkinleştirip başlatır. Özel birim değişikliklerini önceden yedekleyin. |
 | **NVIDIA GPU → Aç / Kapat** | Ajanın NVIDIA aygıtlarına erişimini değiştirir. Sürücüleri ve GPU kullanan diğer uygulamaları değiştirmez. |
 | **Docker → Aç / Kapat** | Ajanın Docker grubuna erişimini ve konteyner keşfini birlikte değiştirir. Açma işlemi root düzeyinde yetki verdiğinden ajan adıyla onay ister. |
+| **Kubernetes → Aç / Kapat** | Yerel kubeadm kümesinde tek bir namespace için salt okunur hesap oluşturur, kısa ömürlü erişim belirtecini yeniler. Kapatırken panelin oluşturduğu izinleri geri alır. |
 | **SSH ile anahtarı yenile** | Makine adıyla onaydan sonra yeni anahtarı hedefe yazar. Yeni anahtarla ilk geçerli servis listesi kaydedilince eski anahtar iptal edilir. |
 | **Ajanı kaldır** | Ajan adını yazıp onayladığınızda makinedeki Logscope ajan servisini, yönetilen dosyaları ve ajan sistem hesabını kaldırır. Merkez takibi durdurur ve anahtarı iptal eder. |
 | **Yalnızca merkezden çıkar** | Çevrimdışı veya henüz bağlanmamış ajanlarda adla onay ister. Takibi durdurur ve anahtarı iptal eder. SSH bağlantısı açmaz. Hedefte servis ve dosyalar kalır. |
@@ -369,6 +370,10 @@ sudo systemctl is-active logscope-agent
 Sonraki eşitlemede panelde **Compose** yazısını, proje ve servis adlarını doğrulayın. Ajan kurulumu için tekrar SSH parolası girmeniz gerekmez.
 
 ### Kubernetes takibi
+
+**Yönetici olarak bağlamak için** HTTPS panelinde **Ajanlar → makine → Ajanı yönet → Kubernetes → Aç** seçin. Eski sürümde önce **Ajanı güncelle** işlemini tamamlayın. Mevcut namespace adını ve SSH bilgilerini girin, parmak izini doğrulayın ve onay için ajan adını yazın. Hedefin yerel kubeadm kontrol düzlemi olması gerekir. [Panelden erişim ve elle kurulum](docs/KUBERNETES.md#panelden-erişim) bölümünde gereksinimler ve kapatma adımları yer alır.
+
+**Kubernetes** sayısı iş yüklerini, Pod’ları ve konteynerleri birlikte sayar. Yeni izin verilmesiyle yalnızca envanter gelir. Loglar için **Takip et** seçin.
 
 **Ajanlar → makine → Kubernetes → Pod’lar** yolundan Pod listesini açın. Namespace seçin veya kaynak adını arayın. İsim üzerindeki düğme hazır sayısını, Pod kimliğini, düğümü, ölçümleri ve Kubernetes olaylarını gösterir.
 
@@ -647,6 +652,7 @@ Derlemeden sonra test ve paketleme komutları aşağıdadır. Tarayıcı testi k
 
 ```bash
 go test -race ./...
+python3 -IB deploy/test_kubernetes_access.py
 go vet ./...
 npm --prefix web test
 ./scripts/package.sh
