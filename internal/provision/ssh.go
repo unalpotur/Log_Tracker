@@ -38,11 +38,14 @@ func (t Target) Address() (string, error) {
 
 type Request struct {
 	Target
-	Username    string `json:"username"`
-	Password    string `json:"password"`
-	Fingerprint string `json:"fingerprint"`
-	Docker      bool   `json:"docker"`
-	Nvidia      bool   `json:"nvidia"`
+	Username     string `json:"username"`
+	Password     string `json:"password"`
+	PrivateKey   string `json:"privateKey,omitempty"`
+	Passphrase   string `json:"passphrase,omitempty"`
+	SudoPassword string `json:"sudoPassword,omitempty"`
+	Fingerprint  string `json:"fingerprint"`
+	Docker       bool   `json:"docker"`
+	Nvidia       bool   `json:"nvidia"`
 }
 
 var (
@@ -56,13 +59,44 @@ func (r Request) Validate() error {
 	if _, err := r.Address(); err != nil {
 		return err
 	}
-	if !account.MatchString(r.Username) || r.Password == "" || len(r.Password) > 1024 || strings.ContainsAny(r.Password, "\x00\r\n") {
-		return errors.New("Geçerli bir Linux kullanıcı adı ve parola girin.")
+	if len(r.PrivateKey) > 32768 || len(r.Passphrase) > 1024 || len(r.SudoPassword) > 1024 || strings.ContainsAny(r.SudoPassword, "\x00\r\n") {
+		return errors.New("SSH anahtarı veya parola alanı geçersiz.")
+	}
+	if (r.PrivateKey == "") == (r.Password == "") || (r.PrivateKey == "" && (r.Passphrase != "" || r.SudoPassword != "")) {
+		return errors.New("SSH parolası veya özel anahtardan yalnızca birini seçin.")
+	}
+	if !account.MatchString(r.Username) || len(r.Password) > 1024 || strings.ContainsAny(r.Password, "\x00\r\n") {
+		return errors.New("Geçerli bir Linux kullanıcı adı ve SSH bilgisi girin.")
 	}
 	if !fingerprint.MatchString(r.Fingerprint) {
 		return errors.New("Önce SSH sunucu anahtarını doğrulayın.")
 	}
 	return nil
+}
+
+// Private key material is parsed in the worker, after rate limiting. It is
+// never passed to sudo or included in the bundle or the persisted job.
+func (r Request) authentication() (ssh.AuthMethod, error) {
+	if r.PrivateKey == "" {
+		return ssh.Password(r.Password), nil
+	}
+	var signer ssh.Signer
+	var err error
+	if r.Passphrase == "" {
+		signer, err = ssh.ParsePrivateKey([]byte(r.PrivateKey))
+	} else {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase([]byte(r.PrivateKey), []byte(r.Passphrase))
+	}
+	if err != nil {
+		return nil, errors.New("SSH özel anahtarı okunamadı. Dosya biçimini ve anahtar parolasını kontrol edin.")
+	}
+	return ssh.PublicKeys(signer), nil
+}
+func (r Request) PrivilegePassword() string {
+	if r.PrivateKey != "" {
+		return r.SudoPassword
+	}
+	return r.Password
 }
 
 type Key struct {
@@ -86,7 +120,7 @@ func connect(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Clie
 			return nil, mismatch
 		}
 		if strings.Contains(err.Error(), "unable to authenticate") {
-			return nil, errors.New("SSH girişini doğrulayamadık. Kullanıcı adı, parola ve parola ile giriş iznini kontrol edin.")
+			return nil, errors.New("SSH girişini doğrulayamadık. Kullanıcı adını ve seçilen SSH giriş yöntemini kontrol edin.")
 		}
 		return nil, noConnection
 	}
@@ -139,9 +173,13 @@ func open(ctx context.Context, req Request, installed bool) (*Remote, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	auth, err := req.authentication()
+	if err != nil {
+		return nil, err
+	}
 	addr, _ := req.Address()
 	c, err := connect(ctx, addr, &ssh.ClientConfig{
-		User: req.Username, Auth: []ssh.AuthMethod{ssh.Password(req.Password)},
+		User: req.Username, Auth: []ssh.AuthMethod{auth},
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			if ssh.FingerprintSHA256(key) != req.Fingerprint {
 				return mismatch
@@ -277,10 +315,13 @@ func (r *Remote) Install(password string, bundle io.Reader) error {
 	for {
 		line, err := lines.ReadString('\n')
 		if err != nil {
-			return errors.New("Kurulum yetkisi alınamadı. Kullanıcı root olmalı veya aynı parolayla sudo çalıştırabilmeli.")
+			return errors.New("Kurulum yetkisi alınamadı. Root veya sudo yetkisi gerekli.")
 		}
 		switch strings.TrimSpace(line) {
 		case "LOGSCOPE_PASSWORD_REQUIRED":
+			if password == "" {
+				return errors.New("Bu kullanıcı için sudo parolası gerekli.")
+			}
 			if prompted {
 				return errors.New("sudo parolayı kabul etmedi.")
 			}

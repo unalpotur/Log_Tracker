@@ -125,9 +125,12 @@ func TestWindowOutboxAndRestart(t *testing.T) {
 	batch(1, "ERROR previous")
 	f.call("POST", "alarms/1/resolve", object{}, "", 200, nil)
 	batch(2, "ERROR brief")
-	f.call("POST", "alarms/2/resolve", object{}, "", 200, nil)
+	// SQLite AUTOINCREMENT may reserve an ID for the previous upsert.
+	brief := f.n("SELECT id FROM alarms WHERE message='ERROR brief'")
+	f.call("POST", fmt.Sprintf("alarms/%d/resolve", brief), object{}, "", 200, nil)
 	batch(3, "ERROR persistent")
 	batch(4, "ERROR persistent")
+	persistent := int64(f.n("SELECT id FROM alarms WHERE message='ERROR persistent'"))
 	if f.n("SELECT count(*) FROM logs") != 5 || f.n("SELECT count(*) FROM alarms") != 3 || f.n("SELECT count(*) FROM deliveries WHERE event='reminder'") != 0 || f.n("SELECT count(*) FROM deliveries WHERE state='cancelled'") != 1 {
 		t.Fatal("bad short incident or reminders")
 	}
@@ -166,7 +169,7 @@ func TestWindowOutboxAndRestart(t *testing.T) {
 	}
 	f.stop(v.ID, 200)
 	sent := f.deliver(2)
-	if sent[0].Alarm != 1 || sent[0].Event != "resolved" || sent[1].Alarm != 3 || sent[1].Count != 2 || sent[1].Event != "opened" {
+	if sent[0].Alarm != 1 || sent[0].Event != "resolved" || sent[1].Alarm != persistent || sent[1].Count != 2 || sent[1].Event != "opened" {
 		t.Fatal("wrong messages after early stop", sent)
 	}
 	f.deliver(0)

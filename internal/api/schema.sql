@@ -115,6 +115,14 @@ CREATE INDEX IF NOT EXISTS logs_source ON logs(source_id,id);
 CREATE INDEX IF NOT EXISTS logs_source_time ON logs(source_id,time,id);
 -- Keep the high-water mark even if the last archived log is deleted.
 -- Existing deployments opt in to changing the content of new messages.
+CREATE TABLE IF NOT EXISTS history_settings (
+ id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL DEFAULT 1,
+ alarm_days INTEGER NOT NULL DEFAULT 0 CHECK(alarm_days BETWEEN 0 AND 3650),
+ delivery_days INTEGER NOT NULL DEFAULT 0 CHECK(delivery_days BETWEEN 0 AND 3650),
+ audit_days INTEGER NOT NULL DEFAULT 0 CHECK(audit_days BETWEEN 0 AND 3650),
+ agent_floor INTEGER NOT NULL DEFAULT 0, source_floor INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO history_settings(id) VALUES(1);
 CREATE TABLE IF NOT EXISTS archive_settings (
  id INTEGER PRIMARY KEY CHECK(id=1),
  days INTEGER NOT NULL DEFAULT 30 CHECK(days BETWEEN 1 AND 3650),
@@ -136,7 +144,7 @@ CREATE TABLE IF NOT EXISTS log_exclusions (
  reason TEXT NOT NULL CHECK(reason IN ('excluded','filtered'))
 );
 CREATE TABLE IF NOT EXISTS alarms (
- id INTEGER PRIMARY KEY, source_id INTEGER REFERENCES sources(id), agent_id INTEGER REFERENCES agents(id),
+ id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER REFERENCES sources(id), agent_id INTEGER REFERENCES agents(id),
  category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','gpu_driver','disk_full','service_down','container_down','kubernetes')),
  fingerprint BLOB NOT NULL, severity TEXT NOT NULL, message TEXT NOT NULL,
  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1,
@@ -171,11 +179,13 @@ CREATE TABLE IF NOT EXISTS notification_channels (
  kind TEXT PRIMARY KEY, enabled INTEGER NOT NULL, revision INTEGER NOT NULL, config BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS deliveries (
- id INTEGER PRIMARY KEY, channel TEXT NOT NULL, revision INTEGER NOT NULL,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, revision INTEGER NOT NULL,
  alarm_id INTEGER REFERENCES alarms(id), event TEXT NOT NULL, occurrences INTEGER NOT NULL,
  state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
  created INTEGER NOT NULL, next_at INTEGER NOT NULL, finished INTEGER, error TEXT NOT NULL DEFAULT ''
 );
+CREATE INDEX IF NOT EXISTS finished_delivery ON deliveries(finished) WHERE finished IS NOT NULL;
+CREATE INDEX IF NOT EXISTS resolved_alarms ON alarms(resolved) WHERE resolved IS NOT NULL;
 CREATE INDEX IF NOT EXISTS pending_delivery ON deliveries(next_at,id) WHERE state='pending';
 CREATE INDEX IF NOT EXISTS alarm_deliveries ON deliveries(alarm_id,channel,revision,created);
 
@@ -241,6 +251,7 @@ CREATE TABLE IF NOT EXISTS kube_health (
  alarm_id INTEGER REFERENCES alarms(id),
  PRIMARY KEY(source_id,reason)
 );
+CREATE INDEX IF NOT EXISTS kube_alarm_ref ON kube_health(alarm_id);
 CREATE TABLE IF NOT EXISTS kube_records (
  log_id INTEGER PRIMARY KEY REFERENCES logs(id) ON DELETE CASCADE,
  origin TEXT NOT NULL, event INTEGER NOT NULL

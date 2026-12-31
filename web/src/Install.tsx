@@ -93,7 +93,15 @@ export function SSHForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [job, setJob] = useState<Job>()
+  const [usingKey, usePrivateKey] = useState(false)
+  const keyFile = useRef<HTMLInputElement>(null)
+  const passphrase = useRef<HTMLInputElement>(null)
   const password = useRef<HTMLInputElement>(null)
+  function clearCredentials() {
+    for (const input of [password.current, passphrase.current, keyFile.current])
+      if (input) input.value = ''
+    setShow(false)
+  }
   const identity = useRef<HTMLDivElement>(null)
   const { reload } = useContext(Clock)
 
@@ -153,7 +161,7 @@ export function SSHForm({
         setShow(false)
         const host = await api<HostKey>('installs/host-key', 'POST', target)
         if (maintenance?.target.fingerprint && maintenance.target.fingerprint !== host.fingerprint) {
-          password.current.value = ''
+          clearCredentials()
           throw new Error(
             'SSH sunucu anahtarı değişti. Parola gönderilmedi. Makine kimliğini kontrol edin.',
           )
@@ -161,10 +169,22 @@ export function SSHForm({
         setKey(host)
       } else {
         const path = maintenance ? 'agents/' + maintenance.agent.id + '/maintenance' : 'installs'
+        const file = keyFile.current?.files?.[0]
+        if (usingKey && (!file || !file.size || file.size > 32768))
+          throw new Error('En fazla 32 KiB boyutunda özel anahtar seçin.')
+        const credentials =
+          usingKey && file
+            ? {
+                privateKey: await file.text(),
+                passphrase: passphrase.current?.value || '',
+                sudoPassword: password.current?.value || '',
+              }
+            : { password: password.current.value }
+        if (!password.current) return
         const request = api<Job>(path, 'POST', {
           ...target,
           username: username.trim(),
-          password: password.current.value,
+          ...credentials,
           fingerprint: key.fingerprint,
           ...(maintenance
             ? {
@@ -175,7 +195,7 @@ export function SSHForm({
               }
             : { docker, nvidia }),
         })
-        password.current.value = ''
+        clearCredentials()
         const result = await request
         if (maintenance) maintenance.started(result.id)
         else setJob(result)
@@ -305,11 +325,55 @@ export function SSHForm({
               readOnly={busy}
             />
           </label>
+          <label className="field">
+            SSH giriş yöntemi
+            <select
+              value={usingKey ? 'key' : 'password'}
+              disabled={busy}
+              onChange={(e) => {
+                clearCredentials()
+                usePrivateKey(e.target.value === 'key')
+              }}
+            >
+              <option value="password">Parola</option>
+              <option value="key">Özel anahtar</option>
+            </select>
+          </label>
+          {usingKey && (
+            <>
+              <label className="field">
+                SSH özel anahtar dosyası
+                <input
+                  type="file"
+                  required
+                  ref={keyFile}
+                  disabled={busy}
+                  aria-describedby="key-file-help"
+                />
+                <span id="key-file-help" className="muted">
+                  OpenSSH veya PEM · En fazla 32 KiB. Dosya onayınızdan sonra HTTPS ile merkeze iletilir.
+                  Anahtar diske kaydedilmez.
+                </span>
+              </label>
+              <label className="field">
+                Anahtar parolası (varsa)
+                <input
+                  type="password"
+                  ref={passphrase}
+                  maxLength={1024}
+                  readOnly={busy}
+                  autoComplete="off"
+                />
+              </label>
+            </>
+          )}
           <div className="field">
-            <label htmlFor="ssh-password">SSH parolası</label>
+            <label htmlFor="ssh-password">
+              {usingKey ? 'Sudo parolası (gerekiyorsa)' : 'SSH parolası'}
+            </label>
             <div className="ssh-password">
               <input
-                required
+                required={!usingKey}
                 ref={password}
                 id="ssh-password"
                 maxLength={1024}
@@ -328,7 +392,9 @@ export function SSHForm({
               </button>
             </div>
             <span className="muted" id="auth-hint">
-              Root veya aynı parolayla sudo yetkisi gerekir. Merkez SSH parolasını kaydetmez.
+              {usingKey
+                ? 'Root veya parolasız sudo kullanıyorsanız boş bırakın.'
+                : 'Root veya aynı parolayla sudo yetkisi gerekir. Merkez SSH parolasını kaydetmez.'}
             </span>
           </div>
           {!maintenance && (
@@ -377,8 +443,8 @@ export function SSHForm({
               · Port&nbsp;{port}
             </p>
             <p>
-              Parolayı göndermeden önce bu parmak izini hedef makinenin SSH anahtarıyla karşılaştırın.
-              Yalnızca eşleşiyorsa devam edin.
+              {usingKey ? 'Anahtarı' : 'Parolayı'} göndermeden önce bu parmak izini hedef makinenin SSH
+              anahtarıyla karşılaştırın. Yalnızca eşleşiyorsa devam edin.
             </p>
             <div className="with-icon">
               <Fingerprint size={18} className="accent" />

@@ -127,12 +127,15 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 type maintenanceRequest struct {
 	Namespace string `json:"namespace"`
 	provision.Target
-	Username    string `json:"username"`
-	Password    string `json:"password"`
-	Fingerprint string `json:"fingerprint"`
-	Action      string `json:"action"`
-	Confirm     bool   `json:"confirm"`
-	ConfirmName string `json:"confirmName"`
+	Username     string `json:"username"`
+	Password     string `json:"password"`
+	PrivateKey   string `json:"privateKey,omitempty"`
+	Passphrase   string `json:"passphrase,omitempty"`
+	SudoPassword string `json:"sudoPassword,omitempty"`
+	Fingerprint  string `json:"fingerprint"`
+	Action       string `json:"action"`
+	Confirm      bool   `json:"confirm"`
+	ConfirmName  string `json:"confirmName"`
 }
 
 func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +143,7 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "Bakım için HTTPS yönetici panelini kullanın.")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	r.Body = http.MaxBytesReader(w, r.Body, 48<<10)
 	var input maintenanceRequest
 	if !parse(w, r, &input) {
 		return
@@ -149,7 +152,7 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "İşlemi açıkça onaylayın.")
 		return
 	}
-	req := provision.Request{Target: input.Target, Username: input.Username, Password: input.Password, Fingerprint: input.Fingerprint}
+	req := provision.Request{Target: input.Target, Username: input.Username, Password: input.Password, PrivateKey: input.PrivateKey, Passphrase: input.Passphrase, SudoPassword: input.SudoPassword, Fingerprint: input.Fingerprint}
 	if input.Action == "kube_on" {
 		if !deploy.ValidNamespace(input.Namespace) {
 			fail(w, 400, "Tek bir namespace girin. En fazla 63 küçük harf, rakam ve arada tire kullanın.")
@@ -320,6 +323,8 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 		return
 	}
 	defer remote.Close()
+	sudoPassword := req.PrivilegePassword()
+	req.PrivateKey, req.Password, req.Passphrase, req.SudoPassword = "", "", "", ""
 	var replacement string
 	var keyHash []byte
 	if action == "rotate" {
@@ -345,8 +350,8 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 		finish("failed", "İşlem başlatılamadı.")
 		return
 	}
-	err = remote.Install(req.Password, bundle)
-	req.Password = ""
+	err = remote.Install(sudoPassword, bundle)
+	sudoPassword = ""
 	remote.Close()
 	if errors.Is(err, provision.ErrUncertain) {
 		finish("pending", "SSH bağlantısı kesildi. Sonuç doğrulanamadı. Ajan kaydı korundu, hedefi kontrol edin.")

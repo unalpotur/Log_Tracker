@@ -25,6 +25,8 @@ type retentionPolicy struct {
 }
 
 type archiveInfo struct {
+	History     historyPolicy   `json:"history"`
+	Retired     []retiredAgent  `json:"retired"`
 	Storage     *storageInfo    `json:"storage,omitempty"`
 	Masking     masking         `json:"masking"`
 	Retention   retentionPolicy `json:"retention"`
@@ -48,6 +50,14 @@ func (s *Server) protection(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var info archiveInfo
+	info.History, err = loadHistory(tx)
+	if failed(w, err) {
+		return
+	}
+	info.Retired, err = loadRetired(tx)
+	if failed(w, err) {
+		return
+	}
 	info.Storage = storage(tx)
 	info.Masking, err = loadMask(tx)
 	if failed(w, err) {
@@ -273,6 +283,9 @@ func deleteBatch(tx *sql.Tx, ids []int64, automatic bool, at int64) error {
 func (s *Server) cleanupExpired(ctx context.Context, at int64) error {
 	if s.demo {
 		return nil
+	}
+	if err := s.expireHistory(ctx, at); err != nil {
+		return err
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

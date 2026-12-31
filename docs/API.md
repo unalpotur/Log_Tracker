@@ -242,6 +242,11 @@ Yanıt `{"message":"ERROR token=*** customer_id=*** user=***","changed":true}` o
 | Otomatik temizliği açma veya süre değiştirme | `PUT /protection/retention` | `{"days":30,"version":1,"automatic":true,"ticket":"…","confirm":true}` |
 | Otomatik temizliği durdurma | `PUT /protection/retention` | `{"days":30,"version":2,"automatic":false}` |
 
+`GET /protection` yanıtındaki `history` ve `retired` alanları ayrı saklama politikasını ve çıkarılmış ajanları döndürür. Gerçek merkezde yönetici aşağıdaki işlemleri yapabilir.
+
+- `PUT /protection/history` için `{"version":1,"alarmDays":90,"deliveryDays":30,"auditDays":180,"confirm":true}` gönderin. Değerler 0–3650 gündür. Sıfır süre sınırını kaldırır. Çözülen alarmlar ile biten teslimler ve işlemler ayrı ayrı temizlenir. Açık alarm ve bekleyen teslim korunur.
+- `POST /protection/purge` için `{"id":7,"removed":1734000000000,"confirmName":"pilot [#7]","confirm":true}` gönderin. Tam ad ve çıkarma zamanı güncel arşivle eşleşmelidir. Etkin ajan, bekleyen teslim veya bakım için `409` döner. Başarıda ajanın kaynakları ve bunlara bağlı geçmiş tek işlemde silinir. Denetim kayıtları ve yedekler bağımsızdır.
+
 Elle temizleme `{"deleted":2000}` gibi gerçek silme sayısını döndürür. Boş veya değişen ilk grup, farklı oturum, süresi dolmuş onay ya da değişmiş ayar için `409` alınır. Eksik onay veya geçersiz süre `400` döndürür. Otomatik temizlik, kayıttan sonraki dakika kontrollerinde yeni süresi dolan logları da işler.
 
 `GET /protection` diskli kurulumlarda `storage` içinde `database` (WAL dahil), `total` ve `available` değerlerini bayt olarak döndürür. Otomatik temizlik dakikada bir, üç saniye boyunca gruplar işler. Her grupta en fazla 2.000 log ve 16 MiB mesaj işlenir. Okuma konumuna henüz işlenmemiş paketler ile etkin kayan hata penceresindeki kayıtlar korunur. Temizlik yalnızca logları ve ilgili istisna işaretlerini kaldırır. Silinen log kimlikleri yeniden kullanılmaz. Alarm metinleri, bildirimler, takipler ve sistem ölçümleri değişmez.
@@ -509,7 +514,9 @@ Merkez her gönderim denemesinde planı kontrol eder. Bekleme sırasında deneme
 | `POST /installs` | `ip`, sayısal `port`, `username`, `password`, doğrulanmış `fingerprint` ve tercihe bağlı `docker`, `nvidia` (boolean, varsayılan `false`). NVIDIA izni yalnız ilgili aygıtlarla birlikte NVML veya `nvidia-smi` mevcutsa eklenir. `202` ile `id` ve `stage` döner. |
 | `GET /installs/{id}` | Kurulum durumu, varsa `agentId`, `services`, `dockers` ve `error`. Servis ve konteyner sayısı sıfır olduğunda ilgili alan yer almayabilir. |
 
-Tek IPv4 veya IPv6 adresi gönderin. SSH portu belirtilmezse 22 kullanılır. İstek gövdesi en fazla 8 KiB olabilir. SSH parolasını sadece onaylanan kurulumun HTTPS istek gövdesinde kullanın. İstek gövdesi kaydını ara sunucularda da kapatın.
+`POST /installs` ve tüm SSH bakım işlemlerinde `password` yerine `privateKey` (OpenSSH veya PEM içeriği, en çok 32 KiB), isteğe bağlı `passphrase` ve `sudoPassword` gönderilebilir. İki giriş yöntemini karıştırmayın. Özel anahtar yalnızca merkezde, istek belleğinde kullanılır. `sudoPassword` yalnızca sudo parola isterse kullanılır. Parmak izi sorgusuna veya `retire` işlemine kimlik bilgisi eklemeyin.
+
+Tek IPv4 veya IPv6 adresi gönderin. SSH portu belirtilmezse 22 kullanılır. İstek gövdesi en fazla 48 KiB olabilir. SSH bilgilerini sadece onaylanan kurulumun HTTPS istek gövdesinde kullanın. İstek gövdesi kaydını ara sunucularda da kapatın.
 
 Aşamalar `connecting`, `preparing`, `installing` ve `inventory` sırasıyla ilerler. Durumu yaklaşık saniyede bir okuyun. `ready` ilk servis envanterinin kaydedildiğini bildirir. `GET /agents/{agentId}/sources` ile kaynakları alın ve `PATCH /sources/{id}` ile seçiminizi kaydedin. `pending` durumunda ilk envanter henüz doğrulanamamıştır. Ajan kaydı korunur. `failed` durumunda `error` açıklamasını kontrol edin. Takip için kimlik bilgileri tekrar istenmez.
 
@@ -519,7 +526,7 @@ Kurulum kayıtları bellekte tutulur. Merkez yeniden başladığında sonuçlar�
 
 `GET /agents/{id}/maintenance` yanıtındaki `ip`, `port` ve `fingerprint` alanları yönetici tarafından doğrulanan SSH hedefini gösterir. Eski bir ajan IP adıyla kayıtlıysa ilk hedef bu addır. Adres yoksa boş döner. Envanter IP'si SSH adresini değiştiremez. `arch` mimari, `build` çalışan dosyanın SHA-256 özeti, `bundle` merkezdeki aynı mimariye ait paketin özetidir. Bilinmeyen değerler boş metindir. `synced` son envanter, `removedAt` takibin sonlandırıldığı zamandır. Sıfır henüz gerçekleşmediğini gösterir.
 
-`POST /agents/{id}/maintenance` için normal modda HTTPS yönetici oturumu ve `confirm: true` gerekir. Gövde sınırı 8 KiB'tır. SSH işlemlerinde önce `POST /installs/host-key` ile parmak izini alıp doğrulayın. Kullanıcı adı ve parola yalnızca onay adımında gönderilir. Kurulumla aynı anda ikinci bir işlem yapılamaz. SSH kimlik sorgusu, kurulum ve SSH bakım istekleri dakikada 12 istek sınırını paylaşır.
+`POST /agents/{id}/maintenance` için normal modda HTTPS yönetici oturumu ve `confirm: true` gerekir. Gövde sınırı 48 KiB'tır. SSH işlemlerinde önce `POST /installs/host-key` ile parmak izini alıp doğrulayın. Kullanıcı adı ve SSH bilgileri yalnızca onay adımında gönderilir. Kurulumla aynı anda ikinci bir işlem yapılamaz. SSH kimlik sorgusu, kurulum ve SSH bakım istekleri dakikada 12 istek sınırını paylaşır.
 
 | `action` | Diğer alanlar | Sonuç |
 |---|---|---|

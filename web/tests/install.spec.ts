@@ -20,7 +20,9 @@ test('SSH kurulumu, makine kimliği ve ilk envanter', async ({ page, baseURL }) 
       expect(request.postDataJSON()).toEqual({
         ...target,
         username: 'operator',
-        password: 'test-only',
+        ...(installs === 1
+          ? { password: 'test-only' }
+          : { privateKey: 'fixture-key', passphrase: 'fixture-phrase', sudoPassword: '' }),
         docker: true,
         nvidia: true,
         fingerprint,
@@ -89,7 +91,12 @@ test('SSH kurulumu, makine kimliği ve ilk envanter', async ({ page, baseURL }) 
   await page.getByText('Doğrula ve kur').click()
   await expect(page.getByRole('alert')).toContainText('doğrulayamadık')
   await expect(password).toHaveValue('')
-  await password.fill('test-only')
+  await page.getByLabel('SSH giriş yöntemi').selectOption('key')
+  await page
+    .getByLabel('SSH özel anahtar dosyası')
+    .setInputFiles({ name: 'test_key', mimeType: 'text/plain', buffer: Buffer.from('fixture-key') })
+  await page.getByLabel('Anahtar parolası').fill('fixture-phrase')
+  await checkLayout()
   await page.getByText('SSH kimliğini al').click()
   await page.getByText('Doğrula ve kur').click()
   await expect(page).toHaveURL(/#agents\/1$/)

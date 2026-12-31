@@ -31,7 +31,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow("INSERT INTO agents(name,token_hash) VALUES(?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key)).Scan(&id)
+	err = tx.QueryRow("INSERT INTO agents(id,name,token_hash) VALUES((SELECT max(agent_floor,coalesce((SELECT max(id) FROM agents),0))+1 FROM history_settings WHERE id=1),?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key)).Scan(&id)
 	if err == sql.ErrNoRows {
 		fail(w, 409, "Bu ad daha önce kullanılmış.")
 		return
@@ -174,7 +174,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Merged inventory placeholders must never get reissued to unrelated sources.
 	stmt, err := tx.Prepare(`INSERT INTO sources(id,agent_id,kind,key,name,detail,state,issue)
-        VALUES(max(coalesce((SELECT max(id) FROM sources),0),coalesce((SELECT max(retired_id) FROM docker_replacements),0))+1,?,?,?,?,?,?,?)
+        VALUES(max((SELECT source_floor FROM history_settings WHERE id=1),coalesce((SELECT max(id) FROM sources),0),coalesce((SELECT max(retired_id) FROM docker_replacements),0))+1,?,?,?,?,?,?,?)
         ON CONFLICT(agent_id,kind,key) DO UPDATE SET present=1,name=excluded.name, detail=excluded.detail,
         state=excluded.state, issue=CASE WHEN tracked=1 THEN excluded.issue ELSE '' END RETURNING id`)
 	if failed(w, err) {

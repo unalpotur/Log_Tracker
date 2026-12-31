@@ -205,6 +205,8 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		mux.HandleFunc("POST /api/v1/login", s.login)
 		mux.HandleFunc("POST /api/v1/logout", s.logout)
 		for pattern, fn := range map[string]http.HandlerFunc{
+			"PUT /api/v1/protection/history":            s.saveHistory,
+			"POST /api/v1/protection/purge":             s.purge,
 			"GET /api/v1/session":                       s.sessionInfo,
 			"GET /api/v1/session/mfa":                   s.mfa,
 			"POST /api/v1/session/mfa/setup":            s.mfa,

@@ -6,7 +6,11 @@ import './protection.css'
 
 type Retention = { version: number; days: number; automatic: boolean }
 type Masking = { version: number; credentials: boolean; email: boolean; fields: string[] }
+type HistoryPolicy = { version: number; alarmDays: number; deliveryDays: number; auditDays: number }
+type Retired = { id: number; name: string; removed: number }
 type Info = {
+  history: HistoryPolicy
+  retired: Retired[]
   storage?: { database: number; available: number; total: number }
   retention: Retention
   masking: Masking
@@ -469,7 +473,198 @@ export function Protection({ demo }: { demo: boolean }) {
       <div className="protect-layout">
         <RetentionPanel key={'r' + retention.version} policy={retention} demo={demo} done={done} />
         <MaskingPanel key={'m' + masking.version} policy={masking} demo={demo} done={done} />
+        {data.history && (
+          <HistoryPanel key={'h' + data.history.version} policy={data.history} demo={demo} done={done} />
+        )}
+        {!demo && data.retired?.length > 0 && <RetiredPanel agents={data.retired} done={done} />}
       </div>
     </>
+  )
+}
+
+const lifetimes = [
+  ['alarmDays', 'Çözülen alarmlar'],
+  ['deliveryDays', 'Biten teslimler'],
+  ['auditDays', 'Denetim olayları'],
+] as const
+
+function HistoryPanel({ policy, demo, done }: PanelProps<HistoryPolicy>) {
+  const [values, update] = useState(policy)
+  const [confirm, ask] = useState(false)
+  const [busy, wait] = useState(false)
+  const [error, report] = useState('')
+  async function apply() {
+    wait(true)
+    try {
+      await api('protection/history', 'PUT', { ...values, confirm: true })
+      ask(false)
+      done('Geçmiş saklama süreleri kaydedildi.')
+    } catch (e) {
+      report(message(e))
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <section className="panel protect-panel" aria-labelledby="history-title">
+      <div className="protect-heading">
+        <h2 id="history-title">
+          <Archive />
+          Geçmiş saklama süreleri
+        </h2>
+        <p>
+          Süreler gün cinsindendir. Süresiz saklamak için 0 girin. Açık alarmlar, bunların teslimleri ve
+          bekleyen gönderimler korunur.
+        </p>
+      </div>
+      <form
+        className="protect-body"
+        onSubmit={(e) => {
+          e.preventDefault()
+          report('')
+          ask(true)
+        }}
+      >
+        <div className="protect-days">
+          {lifetimes.map(([key, label]) => (
+            <label className="field" key={key}>
+              {label}
+              <input
+                type="number"
+                min={0}
+                max={3650}
+                required
+                disabled={demo}
+                value={Number.isFinite(values[key]) ? values[key] : ''}
+                onChange={(e) => update({ ...values, [key]: e.target.valueAsNumber })}
+              />
+            </label>
+          ))}
+        </div>
+        <div className="end">
+          <button
+            className="secondary"
+            disabled={demo || busy || lifetimes.every(([key]) => policy[key] === values[key])}
+          >
+            Süreleri gözden geçir
+          </button>
+        </div>
+      </form>
+      {confirm && (
+        <Modal title="Geçmiş saklama sürelerini onaylayın" close={() => !busy && ask(false)}>
+          <p>
+            Bu süreler tüm ajanlar için geçerlidir. Süresi dolan kayıtlar her dakika kalıcı olarak
+            silinir. Güncel bir yedeğiniz olduğundan emin olun.
+          </p>
+          <dl>
+            {lifetimes.map(([key, label]) => (
+              <div className="spread wrap" key={key}>
+                <dt>{label}</dt>
+                <dd>{values[key] === 0 ? 'Süresiz' : num(values[key]) + ' gün'}</dd>
+              </div>
+            ))}
+          </dl>
+          <ErrorNote text={error} />
+          <div className="end">
+            <button className="secondary" disabled={busy} onClick={() => ask(false)}>
+              Vazgeç
+            </button>
+            <button className="primary" disabled={busy} onClick={apply}>
+              Süreleri onayla
+            </button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  )
+}
+
+function RetiredPanel({ agents, done }: { agents: Retired[]; done: (text: string) => void }) {
+  const [selected, select] = useState<Retired>()
+  const [name, enter] = useState('')
+  const [busy, wait] = useState(false)
+  const [error, report] = useState('')
+  async function purge() {
+    if (!selected || name !== selected.name || busy) return
+    wait(true)
+    try {
+      await api('protection/purge', 'POST', {
+        id: selected.id,
+        removed: selected.removed,
+        confirmName: name,
+        confirm: true,
+      })
+      select(undefined)
+      done('Ajan arşivi kalıcı olarak silindi.')
+    } catch (e) {
+      report(message(e))
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <section className="panel protect-panel" aria-labelledby="retired-title">
+      <div className="protect-heading">
+        <h2 id="retired-title">
+          <Trash2 />
+          Çıkarılan ajanlar
+        </h2>
+        <p>Yalnızca merkezdeki arşiv silinir. Makineye bağlantı kurulmaz.</p>
+      </div>
+      <div className="protect-body">
+        {agents.map((a) => (
+          <div key={a.id} className="spread wrap">
+            <div>
+              <strong>{a.name}</strong>
+              <p>{when(a.removed)}</p>
+            </div>
+            <button
+              className="secondary danger"
+              aria-label={a.name + ' arşivini sil'}
+              onClick={() => {
+                select(a)
+                enter('')
+                report('')
+              }}
+            >
+              Arşivi sil
+            </button>
+          </div>
+        ))}
+      </div>
+      {selected && (
+        <Modal title="Ajan arşivi kalıcı olarak silinsin mi?" close={() => !busy && select(undefined)}>
+          <p>
+            Bu ajanın tüm kaynakları, logları, ölçümleri, alarmları ve ilgili bildirim kayıtları
+            silinecek. Denetim günlüğü ve yedekler korunur. Bu işlem geri alınamaz.
+          </p>
+          <p>
+            Onaylamak için <strong style={{ overflowWrap: 'anywhere' }}>{selected.name}</strong> yazın.
+          </p>
+          <label className="field">
+            Tam arşiv adı
+            <input
+              autoComplete="off"
+              value={name}
+              disabled={busy}
+              onChange={(e) => enter(e.target.value)}
+            />
+          </label>
+          <ErrorNote text={error} />
+          <div className="end">
+            <button className="secondary" disabled={busy} onClick={() => select(undefined)}>
+              Vazgeç
+            </button>
+            <button
+              className="secondary danger"
+              disabled={busy || name !== selected.name}
+              onClick={purge}
+            >
+              Kalıcı olarak sil
+            </button>
+          </div>
+        </Modal>
+      )}
+    </section>
   )
 }

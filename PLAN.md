@@ -41,7 +41,7 @@
 | 24. Panel ve sorgular | Uygulandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
 | 25. Bildirim teslimi | Uygulandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
 | 26. Oturum ve sunucu güvenliği | Uygulandı | Sistem servisini hedef dağıtımda doğrula |
-| 27. Veri ömrü ve bakım | Planlandı | Saklama, yedekleme ve SSH anahtarı |
+| 27. Veri ömrü ve bakım | Uygulandı | Hedef sistemde yedekleme zamanlayıcısını ve SSH yetkilerini doğrula |
 | 28. Kalite denetimleri | Planlandı | CI, testler ve belgeler |
 
 ## Faz 1 — Merkezi API ve veri katmanı
@@ -317,5 +317,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Hesap ve IP başına giriş sınırlarını birlikte uygula. Yalnızca tanımlı vekillerden aktarılan adresleri kabul et.
 - İsteğe bağlı iki adımlı doğrulama, tek kullanımlık kurtarma ve oturum iptali sun.
 - Merkez için systemd kısıtları ve HSTS ekle. TLS dosyalarını oturumu kesmeden yenile. GPU ajanının izinlerini koru.
+
+## Faz 27 — Veri ömrü ve bakım
+
+- Geçmiş türlerine ayrı saklama süreleri ver. Çıkarılan ajanı açık onayla sil. Eski bağlantılar için numaraları yeniden kullanma.
+- Çalışan veritabanından doğrulanmış SQLite yedeği al. Günlük zamanlayıcıyı paketle. Ayrı anahtarla geri yüklemeyi test et.
+- SSH parmak izi kontrolünü koruyarak kurulum ve bakımda özel anahtarı destekle. Ayrı imzalı dağıtım altyapısı Faz 6 yol haritasında kalır.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

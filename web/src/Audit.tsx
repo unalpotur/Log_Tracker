@@ -78,6 +78,8 @@ const actions: Record<string, string> = {
   'notification.routing': 'Bildirim yönlendirme',
   'notification.delete': 'Kanal silme',
   'notification.test': 'Denemeyi sıraya alma',
+  'protection.history': 'Geçmiş saklama süreleri',
+  'protection.purge': 'Ajan arşivi silme',
   'protection.cleanup': 'Arşiv temizliği',
   'protection.masking': 'Maskeleme ayarları',
   'protection.retention': 'Saklama ayarları',

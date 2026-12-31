@@ -5,6 +5,12 @@
   gap: 15px;
   grid-template-columns: minmax(0, 1fr);
 }
+.ssh-fields input[type='file'] {
+  max-width: 100%;
+  width: 100%;
+  padding: 8px;
+  font-size: 0.85rem;
+}
 .ssh-target {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 100px;

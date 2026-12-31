@@ -18,7 +18,13 @@ func initializeSchema(db *sql.DB) error {
 	// Phase 12.1 allowed only one open agent alarm and constrained the
 	// category to offline. Keep existing IDs, resolutions and deliveries.
 	var previousAlarms bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='alarms' AND instr(sql,'disk_full')=0)").Scan(&previousAlarms); err != nil {
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='alarms' AND (instr(sql,'disk_full')=0 OR instr(upper(sql),'AUTOINCREMENT')=0))").Scan(&previousAlarms); err != nil {
+		return err
+	}
+	// Alarm and delivery IDs are embedded in links, in-flight jobs and cursors.
+	// Never recycle them after history expiration.
+	var previousDeliveries bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='deliveries' AND instr(upper(sql),'AUTOINCREMENT')=0)").Scan(&previousDeliveries); err != nil {
 		return err
 	}
 	var previousSources bool
@@ -29,7 +35,7 @@ func initializeSchema(db *sql.DB) error {
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='agent_jobs' AND instr(sql,'kube_on')=0)").Scan(&previousJobs); err != nil {
 		return err
 	}
-	if !legacy && !previousAlarms && !previousJobs && !previousSources {
+	if !legacy && !previousAlarms && !previousJobs && !previousSources && !previousDeliveries {
 		_, err := db.Exec(schema)
 		return err
 	}
@@ -43,6 +49,11 @@ func initializeSchema(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
+	if previousDeliveries {
+		if _, err = tx.Exec(`CREATE TEMP TABLE previous_deliveries AS SELECT * FROM deliveries; DROP TABLE deliveries;`); err != nil {
+			return err
+		}
+	}
 	if legacy || previousAlarms {
 		if _, err = tx.Exec(`CREATE TEMP TABLE previous_alarms AS SELECT * FROM alarms; DROP TABLE alarms;`); err != nil {
 			return err
@@ -84,6 +95,12 @@ DROP TABLE previous_sources;`); err != nil {
 		if _, err = tx.Exec(`INSERT INTO alarms(id,source_id,agent_id,category,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved,resolution)
  SELECT id,source_id,agent_id,category,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved,resolution FROM previous_alarms;
  DROP TABLE previous_alarms;`); err != nil {
+			return err
+		}
+	}
+	if previousDeliveries {
+		if _, err = tx.Exec(`INSERT INTO deliveries(id,channel,revision,alarm_id,event,occurrences,state,attempts,created,next_at,finished,error)
+ SELECT id,channel,revision,alarm_id,event,occurrences,state,attempts,created,next_at,finished,error FROM previous_deliveries; DROP TABLE previous_deliveries;`); err != nil {
 			return err
 		}
 	}

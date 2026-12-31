@@ -40,6 +40,8 @@ var auditActions = map[string]string{
 	"POST /api/v1/notifications/{kind}/test":   "notification.test",
 	"PUT /api/v1/protection/masking":           "protection.masking",
 	"PUT /api/v1/protection/retention":         "protection.retention",
+	"PUT /api/v1/protection/history":           "protection.history",
+	"POST /api/v1/protection/purge":            "protection.purge",
 	"POST /api/v1/protection/cleanup":          "protection.cleanup",
 	"PUT /api/v1/analysis/settings":            "analysis.settings",
 }

@@ -26,7 +26,20 @@ func main() {
 	demo := flag.Bool("demo", false, "parolasız, geçici örnek veriler")
 	publicURL := flag.String("public-url", os.Getenv("LOGSCOPE_PUBLIC_URL"), "Ajanların erişebildiği HTTPS adresi")
 	caFile := flag.String("agent-ca", os.Getenv("LOGSCOPE_AGENT_CA"), "Ajana iletilecek açık HTTPS CA sertifikası")
+	backup := flag.String("backup", "", "doğrulanmış SQLite yedeği için yeni dosya veya mevcut dizin")
 	flag.Parse()
+	if *backup != "" {
+		if *demo {
+			log.Fatal("demo yedeklenemez")
+		}
+		syscall.Umask(0077)
+		name, err := backupDatabase(*path, *backup)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("SQLite yedeği doğrulandı %s", name)
+		return
+	}
 	if !*demo && *publicURL != "" && *cert == "" {
 		log.Fatal("SSH kurulumu için HTTPS gerekli")
 	}

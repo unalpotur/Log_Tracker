@@ -8,7 +8,7 @@ Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve
 
 [Erişim yönetimi](#kullanıcılar-ve-müşteri-grupları) ile her kullanıcıya kendi hesabını verin. Operatörler ve izleyiciler yalnızca sorumlu oldukları müşteri gruplarındaki ajanları görür. Yöneticiler panelde yapılan değişiklikleri [denetim günlüğünde](#denetim-günlüğü) inceleyebilir.
 
-**İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz. Merkeze ulaşamadığında seçili kaynakları [yerel log kuyruğuna](#yerel-log-kuyruğu) yazabilir.
+**İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, kullanıcı adı ve SSH parolası veya özel anahtarla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz. Merkeze ulaşamadığında seçili kaynakları [yerel log kuyruğuna](#yerel-log-kuyruğu) yazabilir.
 
 [Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)
 
@@ -141,12 +141,12 @@ Günlük, merkez güncellendiği andan itibaren oluşur. Eski işlemler sonradan
 
 ![Linux ajanı için SSH bağlantısı ve isteğe bağlı Docker ve NVIDIA erişimi](docs/ssh-install.png)
 
-Hedefte Linux amd64 veya arm64, glibc (`libdl.so.2` dahil), systemd, journald, SSH ile parola girişi, Bash, tar, flock, useradd ve `systemd-journal` grubu gerekir. Merkez hedefin SSH portuna, hedef de merkezin HTTPS portuna erişebilmelidir. SSH hesabı root olmalı veya aynı parolayla ya da parolasız olarak terminal gerektirmeden [sudo](https://manpages.debian.org/trixie/sudo/sudo.8.en.html) çalıştırabilmelidir. SSH anahtarı veya ikinci faktör gerektiren makineler için elle kurulum yolunu kullanın.
+Hedefte Linux amd64 veya arm64, glibc (`libdl.so.2` dahil), systemd, journald, SSH ile parola veya özel anahtar girişi, Bash, tar, flock, useradd ve `systemd-journal` grubu gerekir. Merkez hedefin SSH portuna, hedef de merkezin HTTPS portuna erişebilmelidir. SSH hesabı root olmalı veya aynı parolayla ya da parolasız olarak terminal gerektirmeden [sudo](https://manpages.debian.org/trixie/sudo/sudo.8.en.html) çalıştırabilmelidir. Etkileşimli ikinci faktör gerektiren SSH sunucuları için elle kurulum yolunu kullanın.
 
-1. HTTPS yönetici panelinde **Ajan kur** seçin. Hedef IP adresini, SSH portunu (varsayılan `22`), kullanıcı adını ve SSH parolasını girin. **Merkez API** adresini kontrol edin.
+1. HTTPS yönetici panelinde **Ajan kur** seçin. Hedef IP adresini, SSH portunu (varsayılan `22`), kullanıcı adını ve SSH giriş yöntemini seçin. Parola kullanıyorsanız SSH parolanızı girin. **Özel anahtar** ile OpenSSH veya PEM dosyasını seçin (en fazla 32 KiB). Gerekirse anahtarın açılış parolasını ve sudo parolasını ayrı alanlara girin. **Merkez API** adresini kontrol edin.
 2. **Docker konteynerlerini de getir** için Docker CLI, standart soket ve `docker` grubu gerekir. Bu seçenek ajana root düzeyinde yetki verir. NVIDIA sürücüsü ve NVML ya da `nvidia-smi` kuruluysa **NVIDIA GPU ölçümlerini etkinleştir** seçeneğiyle GPU aygıtlarına erişim verebilirsiniz. İki izin birbirinden bağımsızdır ve varsayılan olarak kapalıdır. CPU, RAM ve disk ölçümleri otomatik başlar.
 3. **SSH kimliğini al** ile yalnızca IP ve port merkeze gönderilir. Gösterilen SHA-256 parmak izini güvenilir bir kanaldan doğrulayın. Örneğin hedef sistemin konsolunda aşağıdaki komutla kayıtlı sunucu anahtarlarını listeleyin.
-4. Eşleşiyorsa **Doğrula ve kur** seçin. Merkez [sunucu anahtarını](https://pkg.go.dev/golang.org/x/crypto/ssh#HostKeyCallback) tekrar kontrol eder. Anahtar değiştiyse makineye parola göndermeden durur. Merkez SSH parolasını veritabanına veya uygulama günlüklerine yazmaz.
+4. Eşleşiyorsa **Doğrula ve kur** seçin. Merkez [sunucu anahtarını](https://pkg.go.dev/golang.org/x/crypto/ssh#HostKeyCallback) tekrar kontrol eder. Anahtar değiştiyse SSH kimlik doğrulamasından önce durur. Özel anahtar yalnızca onay adımında HTTPS ile merkeze iletilir ve bellekte kullanılır. Merkez anahtarı, anahtar parolasını ve sudo parolasını kaydetmez. Vekil katmanında istek gövdelerini kaydetmeyin. Merkez SSH parolasını veritabanına veya uygulama günlüklerine yazmaz.
 5. Merkez mimariye uygun ajanı kendi paketinden aktarır, hedefin HTTPS erişimini sınar ve `logscope-agent.service` birimini etkinleştirir. IP adresini ajan adı olarak kullanır. Aynı makinedeki mevcut kurulumu değiştirmez.
 6. Servisler merkeze gelince ajan ekranı otomatik açılır. **Servisler** veya **Docker** sekmesinde ilgili kaynağın yanındaki **Takip et** düğmesine basın. Yeni kayıtlar **Log arşivi** bölümünde, hatalar **Alarmlar** bölümünde görünür.
 
@@ -632,6 +632,10 @@ Planlar merkez yeniden başlasa da geçerlidir. **Test gönder** işlemi bakım 
 
 Yarım kalan paketler ve kayan hata eşiği için gereken loglar, okuma konumu ilerleyene kadar korunur. Temizlik logları ve onlara bağlı istisna işaretlerini kaldırır. **Alarm metinleri ve geçmişi, bildirimler, ölçümler, kaynaklar, yerel günlükler ve yedekler korunur.** Bu nedenle eski bir alarmın ilgili logları artık arşivde bulunmayabilir.
 
+**Geçmiş saklama süreleri** bölümünde çözülen alarmlar, biten teslimler ve denetim olayları için ayrı gün sayıları belirleyip onaylayın. Varsayılan `0` süresiz saklar. Otomatik temizlik her dakika kayıt türü başına en fazla 2.000 satır işler. Açık alarmlar, bunların teslimleri, bekleyen bildirimlere bağlı alarmlar ve devam eden işlemler korunur. Alarm silinirse daha uzun saklanan teslimin alarm bağlantısı kaldırılır.
+
+**Çıkarılan ajanlar** bölümünde arşiv adını numarasıyla birlikte yazarak yalnızca o ajanın merkezdeki arşivini kalıcı olarak silebilirsiniz. Bekleyen teslim veya bakım varsa işlem durur. Denetim olayları kendi saklama ayarına bağlıdır. Ayrı yedekler ve hedef makine değişmez. Önce güncel yedeği kontrol edin.
+
 Önizlenen bayt sayısı mesajların toplamıdır. SQLite boşalan sayfaları yeniden kullanabilir, dosya boyutu hemen küçülmeyebilir. Bu işlem fiziksel güvenli silme sağlamaz. Merkez otomatik olarak [VACUUM](https://www.sqlite.org/lang_vacuum.html) çalıştırmaz. Disk kapasitesini ve yedek saklama süresini ayrıca izleyin.
 
 ### Mesaj maskeleme
@@ -655,6 +659,22 @@ Maskeleme, `alan=değer`, `alan: değer` ve JSON içindeki metin alanları gibi 
 - Merkez, birden çok kullanıcı ve tek SQLite veritabanıyla çalışır. Büyük hacimdeki arama süresi ve yazma kapasitesi hedef ortamda ölçülmelidir.
 
 ### Yedek ve anahtar yenileme
+
+Merkez çalışırken `logscope-server -db /var/lib/logscope/logscope.db -backup /korumalı/dizin` komutunu veritabanını okuyabilen bir hesapla çalıştırın. Dizin önceden var olmalıdır. Yeni bir dosya yolu da verebilirsiniz. SQLite çevrimiçi yedekleme arayüzü WAL içindeki tamamlanmış yazmaları da alır. İnceleme sırasında uygulama açılmaz. Bütünlük ve yabancı anahtar kontrolleri başarılı olunca `0600` izinli yeni bir dosya yayımlanır. Var olan dosyanın üzerine yazılmaz. Anahtar ve sertifikaları ayrıca koruyun.
+
+Paketle kurulan sistem servisinde her gece 03.15 ile 03.25 arasında yedek almak için aşağıdaki birimleri isteğe bağlı etkinleştirin.
+
+```bash
+sudo install -m 0644 logscope-backup.service logscope-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start logscope-backup.service
+sudo journalctl -u logscope-backup.service -n 8
+sudo systemctl enable --now logscope-backup.timer
+sudo systemctl list-timers logscope-backup.timer
+```
+
+Çıktı `/var/lib/logscope-backups` altındadır. Zamanlayıcı merkezin açık olmasını gerektirir. Yedekleri başka bir depoya taşıyıp kurumunuzun saklama politikasını uygulayın. Eski yedekler otomatik silinmez. Disk alanını izleyin. Ayda bir kez ağ bağlantısı kapalı ayrı bir deneme ortamına veritabanını, ayrı saklanan anahtarı ve aynı sürüm paketi geri yükleyin. Merkezde oturum açıp bir ajanı, bir takip seçimini ve bilinen bir arşiv kaydını kontrol edin. Deneme kopyasını canlı ajanlara ve bildirim hedeflerine bağlamayın.
+
 
 Etkin veritabanının tutarlı bir kopyasını almak için merkezde SQLite CLI ile çalıştırın. Yedek konumunda boş alan olduğundan emin olun.
 

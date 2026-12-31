@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/pem"
 	"errors"
 	"net"
 	"strings"
@@ -62,6 +63,11 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 		attempts.Add(1)
 		return nil, errors.New("test rejection")
 	}}
+	var publicAttempts atomic.Int32
+	cfg.PublicKeyCallback = func(_ ssh.ConnMetadata, _ ssh.PublicKey) (*ssh.Permissions, error) {
+		publicAttempts.Add(1)
+		return nil, errors.New("test rejection")
+	}
 	cfg.AddHostKey(signer)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -71,7 +77,7 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 4; i++ {
+		for i := 0; i < 6; i++ {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
@@ -98,6 +104,36 @@ func TestHostKeyVerifiedBeforeAuthentication(t *testing.T) {
 	req.Fingerprint = host.Fingerprint
 	if _, err = Open(ctx, req); err == nil || strings.Contains(err.Error(), req.Password) || attempts.Load() != 1 {
 		t.Fatalf("authentication was not rejected safely")
+	}
+	_, clientKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := ssh.MarshalPrivateKeyWithPassphrase(clientKey, "logscope-test", []byte("for-key-only"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.PrivateKey = string(pem.EncodeToMemory(data))
+	if req.Validate() == nil {
+		t.Fatal("mixed password and key accepted")
+	}
+	req.Password = ""
+	req.Passphrase = "wrong-phrase"
+	if _, err = req.authentication(); err == nil || strings.Contains(err.Error(), req.Passphrase) {
+		t.Fatal("unsafe key failure")
+	}
+	req.Passphrase = "for-key-only"
+	if req.PrivilegePassword() != "" {
+		t.Fatal("key passphrase used as sudo password")
+	}
+	req.SudoPassword = "for-sudo-only"
+	req.Fingerprint = "SHA256:" + strings.Repeat("C", 43)
+	if _, err = OpenInstalled(ctx, req); !errors.Is(err, mismatch) || publicAttempts.Load() != 0 {
+		t.Fatal("untrusted server got key authentication", err)
+	}
+	req.Fingerprint = host.Fingerprint
+	if _, err = Open(ctx, req); err == nil || attempts.Load() != 1 || publicAttempts.Load() != 1 || strings.Contains(err.Error(), req.Passphrase) || strings.Contains(err.Error(), req.SudoPassword) {
+		t.Fatal("wrong key authentication method")
 	}
 	select {
 	case <-done:

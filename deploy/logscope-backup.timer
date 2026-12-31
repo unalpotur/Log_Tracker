@@ -1,0 +1,10 @@
+[Unit]
+Description=Logscope günlük veritabanı yedeği
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

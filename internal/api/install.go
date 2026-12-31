@@ -72,7 +72,7 @@ func (s *Server) installOnly(w http.ResponseWriter, r *http.Request) bool {
 		fail(w, 403, "SSH kurulumu için merkez adresi tanımlanmış HTTPS yönetici panelini kullanın.")
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	r.Body = http.MaxBytesReader(w, r.Body, 48<<10)
 	return true
 }
 
@@ -203,6 +203,8 @@ func (s *Server) runInstall(job installation, req provision.Request) {
 		return
 	}
 	defer remote.Close()
+	sudoPassword := req.PrivilegePassword()
+	req.PrivateKey, req.Password, req.Passphrase, req.SudoPassword = "", "", "", ""
 	stage("preparing", "")
 	key := secret()
 	bundle, err := deploy.Bundle(remote.Arch, s.publicURL, key, s.agentCA, req.Docker, req.Nvidia)
@@ -217,7 +219,7 @@ func (s *Server) runInstall(job installation, req provision.Request) {
 		return
 	}
 	defer tx.Rollback()
-	err = tx.QueryRow("INSERT INTO agents(name,token_hash,ip) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key), req.IP).Scan(&job.AgentID)
+	err = tx.QueryRow("INSERT INTO agents(id,name,token_hash,ip) VALUES((SELECT max(agent_floor,coalesce((SELECT max(id) FROM agents),0))+1 FROM history_settings WHERE id=1),?,?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, digest(key), req.IP).Scan(&job.AgentID)
 	if errors.Is(err, sql.ErrNoRows) {
 		stage("failed", "Bu IP adıyla kayıtlı bir ajan var. Ajanlar listesini kontrol edin.")
 		return
@@ -234,8 +236,8 @@ func (s *Server) runInstall(job installation, req provision.Request) {
 		return
 	}
 	stage("installing", "")
-	err = remote.Install(req.Password, bundle)
-	req.Password = ""
+	err = remote.Install(sudoPassword, bundle)
+	sudoPassword = ""
 	remote.Close()
 	if err != nil && !errors.Is(err, provision.ErrUncertain) {
 		// Never discard an existing or already connected machine.
