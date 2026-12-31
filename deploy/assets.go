@@ -7,6 +7,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"regexp"
 	"sync"
 )
 
@@ -42,16 +43,32 @@ func Bundle(arch, server, token string, ca []byte, docker, nvidia bool) (*bytes.
 	return bundle(arch, server+"\n"+token+"\n", ca, docker, nvidia, "")
 }
 
-// Maintenance never transfers a replacement token or a caller-supplied
-// program. The target checks its existing key before touching any files.
-func Maintenance(arch, action, server string, tokenHash, ca []byte) (*bytes.Reader, error) {
-	if len(tokenHash) != sha256.Size || (action != "update" && action != "repair" && action != "remove") {
+var tokenFormat = regexp.MustCompile(`^[a-zA-Z0-9_-]{43}$`)
+
+// Only a rotation may carry a new token. The remote script checks its
+// existing key and the configured center before touching any managed path.
+func Maintenance(arch, action, server string, tokenHash, ca []byte, replacement string) (*bytes.Reader, error) {
+	if len(tokenHash) != sha256.Size {
 		return nil, errors.New("geçersiz bakım paketi")
+	}
+	input := fmt.Sprintf("%s\n%s\n%x\n", action, server, tokenHash)
+	switch action {
+	case "rotate":
+		if !tokenFormat.MatchString(replacement) {
+			return nil, errors.New("geçersiz ajan anahtarı")
+		}
+		input += replacement + "\n"
+	case "update", "repair", "remove", "docker_on", "docker_off", "nvidia_on", "nvidia_off":
+		if replacement != "" {
+			return nil, errors.New("beklenmeyen ajan anahtarı")
+		}
+	default:
+		return nil, errors.New("geçersiz bakım işlemi")
 	}
 	if action != "repair" {
 		ca = nil
 	}
-	return bundle(arch, fmt.Sprintf("%s\n%s\n%x\n", action, server, tokenHash), ca, false, false, action)
+	return bundle(arch, input, ca, false, false, action)
 }
 
 func bundle(arch, input string, ca []byte, docker, nvidia bool, action string) (*bytes.Reader, error) {
@@ -73,7 +90,11 @@ func bundle(arch, input string, ca []byte, docker, nvidia bool, action string) (
 		paths = []string{"maintain-agent.sh"}
 		inputFile = "expected"
 	}
-	if action != "remove" {
+	if action == "nvidia_on" {
+		// Reuse exactly the installation-time device allowlist generator.
+		paths = append(paths, "install-agent.sh")
+	}
+	if action == "" || action == "update" || action == "repair" {
 		paths = append(paths, "assets/agent-"+arch)
 	}
 	if action == "" || action == "repair" {

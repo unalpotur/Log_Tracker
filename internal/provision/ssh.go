@@ -238,7 +238,7 @@ set -eu
 umask 077
 work=$(mktemp -d /var/tmp/logscope.XXXXXXXX)
 cleanup() {
-  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input maintain-agent.sh expected ca.conf docker.conf; do
+  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input maintain-agent.sh expected ca.conf docker.conf nvidia.conf next.env; do
     if test -f "$work/$file"; then unlink "$work/$file"; fi
   done
   rmdir "$work" || true
@@ -314,6 +314,10 @@ func (r *Remote) Install(password string, bundle io.Reader) error {
 						return errors.New("Bakım tamamlanamadı. Önceki dosyalar ve servis durumu geri yüklendi.")
 					case 49:
 						return errors.New("Önceki duruma dönüş doğrulanamadı. Makinede logscope-agent servisini ve özel yedek dizinini kontrol edin.")
+					case 50:
+						return errors.New("Docker CLI, docker grubu ve /var/run/docker.sock gerekli. İzinler değiştirilmedi.")
+					case 51:
+						return errors.New("NVIDIA aygıtları veya nvidia-smi bulunamadı. Makinede sürücüyü kontrol edin. İzinler değiştirilmedi.")
 					}
 					return errors.New("Kurulum tamamlanamadı. Hedefteki systemd durumunu ve kurulum izinlerini kontrol edin.")
 				}

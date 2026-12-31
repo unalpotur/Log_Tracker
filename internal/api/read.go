@@ -30,14 +30,15 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
       SELECT coalesce(x.agent_id,y.agent_id) AS machine, count(*) AS total, sum(x.category!='log') AS health
       FROM alarms x LEFT JOIN sources y ON y.id=x.source_id WHERE x.resolved IS NULL GROUP BY machine)
       SELECT a.id,a.name,a.host,a.ip,a.last_seen,a.issue,
-      coalesce((SELECT removed FROM agent_state WHERE agent_id=a.id),0),
+      coalesce((SELECT removed FROM agent_state WHERE agent_id=a.id),0),p.docker,
       count(CASE WHEN present=1 AND kind='service' THEN 1 END),
       count(CASE WHEN present=1 AND kind='docker' THEN 1 END),
       count(CASE WHEN tracked=1 THEN 1 END),
-      count(CASE WHEN tracked=1 AND (present=0 OR s.issue!='') THEN 1 END),
+      count(CASE WHEN tracked=1 AND (present=0 OR s.issue!='') AND (s.kind!='docker' OR coalesce(p.docker,1)=1) THEN 1 END),
       coalesce(active.total,0),coalesce(active.health,0),
       coalesce((SELECT payload FROM agent_metrics WHERE agent_id=a.id AND bucket>=? ORDER BY bucket DESC LIMIT 1),'null')
       FROM agents a LEFT JOIN sources s ON a.id=s.agent_id LEFT JOIN active ON active.machine=a.id
+      LEFT JOIN agent_access p ON p.agent_id=a.id
       GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, at/minute-1440)
 	if failed(w, err) {
 		return
@@ -48,10 +49,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, last, removed, services, dockers, tracked, issues, alarms, health int64
 		var name, host, ip, issue, sample string
-		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &removed, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
+		var dockerEnabled *bool
+		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
 			return
 		}
-		agents = append(agents, object{"id": id, "name": name, "host": host, "ip": ip, "lastSeen": last, "issue": issue, "services": services,
+		agents = append(agents, object{"id": id, "name": name, "host": host, "ip": ip, "lastSeen": last, "issue": issue, "services": services, "dockerEnabled": dockerEnabled,
 			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
 		open += alarms
 		healthOpen += health

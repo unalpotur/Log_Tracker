@@ -90,7 +90,7 @@ func TestMaintenanceInventory(t *testing.T) {
 	req := provision.Request{Target: provision.Target{IP: "192.0.2.3", Port: 2222}, Username: "private-user", Password: "private-pass", Fingerprint: "SHA256:" + strings.Repeat("K", 43)}
 	f.exec("INSERT INTO agent_jobs(id,agent_id,action,stage,started) VALUES('upgrade',1,'update','applying',?)", now())
 	f.call("POST", "agents/1/rotate", object{}, "", 404, nil)
-	if err := f.s.saveMaintenance(job, req, false); err != nil {
+	if err := f.s.saveMaintenance(job, req, "update"); err != nil {
 		t.Fatal(err)
 	}
 	record := func(value string, at int64) {

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/csv"
+	"errors"
 	"io"
 	"log"
 	"math"
@@ -170,25 +171,53 @@ func parseGPUs(data string) []model.GPU {
 	return devices
 }
 
-func gpuUsage(ctx context.Context) ([]model.GPU, string) {
+func gpuFailure(output string, err error, timeout bool) string {
+	text := strings.ToLower(output)
+	switch {
+	case timeout:
+		return "timeout"
+	case strings.Contains(text, "driver/library version mismatch"):
+		return "version_mismatch"
+	case errors.Is(err, os.ErrPermission), strings.Contains(text, "permission"), strings.Contains(text, "access denied"):
+		return "permission_denied"
+	case strings.Contains(text, "no devices were found"):
+		return "no_device"
+	case strings.Contains(text, "couldn't communicate"), strings.Contains(text, "driver not loaded"), strings.Contains(text, "failed to initialize nvml"):
+		return "driver_unavailable"
+	case err == nil:
+		return "invalid_output"
+	default:
+		return "query_failed"
+	}
+}
+
+func gpuUsage(ctx context.Context) ([]model.GPU, string, string) {
 	if _, err := exec.LookPath("nvidia-smi"); err != nil {
-		return []model.GPU{}, "unsupported"
+		return []model.GPU{}, "unsupported", "smi_missing"
 	}
 	if _, err := os.Stat("/dev/nvidiactl"); err != nil {
-		return []model.GPU{}, "unavailable"
+		if errors.Is(err, os.ErrPermission) {
+			return []model.GPU{}, "unavailable", "permission_denied"
+		}
+		return []model.GPU{}, "unavailable", "device_hidden"
 	}
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(probe, "nvidia-smi", "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits")
 	cmd.WaitDelay = 250 * time.Millisecond
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	out, err := cmd.Output()
 	if err == nil {
 		devices := parseGPUs(string(out))
 		if (model.Metrics{GPUs: devices, GPUStatus: "ok"}).Valid() {
-			return devices, "ok"
+			return devices, "ok", ""
 		}
+	} else if exit, ok := err.(*exec.ExitError); ok {
+		// NVML errors may be written to either stream. Ignore diagnostics
+		// on a successful call so warnings cannot corrupt otherwise valid CSV.
+		out = append(out, exit.Stderr...)
 	}
-	return []model.GPU{}, "unavailable"
+	return []model.GPU{}, "unavailable", gpuFailure(string(out), err, probe.Err() == context.DeadlineExceeded)
 }
 
 // Sampling has its own request and loop. A slow GPU driver or an old server
@@ -207,7 +236,7 @@ func (c *Client) RunMetrics(ctx context.Context, once bool) {
 		mem, _ := os.ReadFile("/proc/meminfo")
 		sample := model.Metrics{CPU: cpuPercent(prev, cur), Memory: memoryUsage(string(mem)), Disks: diskUsage()}
 		prev = cur
-		sample.GPUs, sample.GPUStatus = gpuUsage(ctx)
+		sample.GPUs, sample.GPUStatus, sample.GPUReason = gpuUsage(ctx)
 		job, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := c.post(job, "metrics", sample, nil)
 		cancel()

@@ -1,6 +1,17 @@
 import { useContext, useEffect, useState, type FormEvent } from 'react'
-import { ArrowUpCircle, ChevronRight, CircleCheck, History, Trash2, Unplug, Wrench } from 'lucide-react'
-import { api, Clock, message, useQuery, when, type Agent } from './api'
+import {
+  ArrowUpCircle,
+  ChevronRight,
+  CircleCheck,
+  History,
+  Trash2,
+  Unplug,
+  Wrench,
+  Gpu,
+  Container,
+  KeyRound,
+} from 'lucide-react'
+import { api, Clock, gpuDiagnostic, message, useQuery, when, type Agent } from './api'
 import { SSHForm } from './Install'
 import { ErrorNote, Modal } from './ui'
 import './maintenance.css'
@@ -18,7 +29,42 @@ const actions = {
     label: 'Ajanı onar',
     name: 'Onarım',
     description:
-      'Ajan dosyasını ve standart systemd servisini yeniden kurar. Mevcut ajan anahtarı gerekir.',
+      'Ajan dosyasını ve standart systemd servisini yeniden kurar. Mevcut anahtarı makineden okur.',
+  },
+  rotate: {
+    icon: KeyRound,
+    label: 'SSH ile anahtarı yenile',
+    name: 'Anahtar yenileme',
+    description:
+      'Yeni anahtarı makineye yazar ve ajanı yeniden başlatır. Yeni anahtarla servis listesi gelince eski anahtar iptal edilir.',
+  },
+  nvidia_on: {
+    icon: Gpu,
+    label: 'GPU erişimini aç',
+    name: 'NVIDIA GPU erişimini açma',
+    description:
+      'Ajana mevcut NVIDIA aygıtlarını okuma ve yazma izni verir. Ajan yeniden başlar. Sürücü kurulumu yapılmaz.',
+  },
+  nvidia_off: {
+    icon: Gpu,
+    label: 'GPU erişimini kapat',
+    name: 'NVIDIA GPU erişimini kapatma',
+    description:
+      'Ajanın NVIDIA aygıtlarına erişimini kaldırır ve ajanı yeniden başlatır. Diğer uygulamalar GPU kullanmaya devam eder.',
+  },
+  docker_on: {
+    icon: Container,
+    label: 'Docker erişimini aç',
+    name: 'Docker erişimini açma',
+    description:
+      'Docker grubuna erişim ajana bu makinede root düzeyinde yetki verir. Ajan yeniden başlar ve önceki konteyner takipleri sürer.',
+  },
+  docker_off: {
+    icon: Container,
+    label: 'Docker erişimini kapat',
+    name: 'Docker erişimini kapatma',
+    description:
+      'Ajanı yeniden başlatır ve konteyner takibini duraklatır. Konteynerler çalışmaya devam eder. Takip seçimleri ve okuma konumları korunur.',
   },
   remove: {
     icon: Trash2,
@@ -38,7 +84,7 @@ const actions = {
 const states = {
   connecting: 'SSH bağlantısı kuruluyor',
   applying: 'Makinede uygulanıyor',
-  inventory: 'Yeni sürüm ve envanter bekleniyor',
+  inventory: 'Yeni envanter bekleniyor',
   ready: 'Tamamlandı',
   pending: 'Doğrulanamadı',
   failed: 'Başarısız',
@@ -62,6 +108,8 @@ type Target = {
   arch: string
   removedAt: number
   synced: number
+  nvidia: boolean | null
+  docker: boolean | null
   jobs: Job[]
 }
 type Props = { agent: Agent; url: string; demo: boolean; close: () => void }
@@ -223,8 +271,48 @@ export function Maintenance({ agent, url, demo, close }: Props) {
               ) : (
                 !url && <p>SSH işlemleri için merkez adresini yapılandırın.</p>
               )}
+              <section className="agent-access" aria-label="Ajan izinleri">
+                {(['nvidia', 'docker'] as const).map((which) => {
+                  const enabled = data[which]
+                  const Icon = which === 'nvidia' ? Gpu : Container
+                  return (
+                    <div className="access-row" key={which}>
+                      <Icon size={17} aria-hidden />
+                      <div>
+                        <strong>{which === 'nvidia' ? 'NVIDIA GPU' : 'Docker'}</strong>
+                        <span className={enabled ? 'accent' : 'muted'}>
+                          {enabled == null
+                            ? 'Durum bilinmiyor'
+                            : enabled
+                              ? 'Erişim açık'
+                              : 'Erişim kapalı'}
+                        </span>
+                      </div>
+                      <div className="inline">
+                        {(['on', 'off'] as const).map((mode) => {
+                          const key = `${which}_${mode}` as const
+                          return (
+                            <button
+                              className="secondary"
+                              key={mode}
+                              aria-label={actions[key].label}
+                              disabled={!secure || !url || !!error || enabled === (mode === 'on')}
+                              onClick={() => choose(key)}
+                            >
+                              {mode === 'on' ? 'Aç' : 'Kapat'}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+                {agent.metrics?.gpuStatus === 'unavailable' && (
+                  <p className="gpu-diagnostic">{gpuDiagnostic(agent.metrics)}</p>
+                )}
+              </section>
               <div className="maintenance-actions">
-                {(Object.keys(actions) as Action[]).map((key) => {
+                {(['update', 'repair', 'rotate', 'remove', 'retire'] as const).map((key) => {
                   if (key === 'retire' && agent.online) return null
                   const { icon: Icon, label, description } = actions[key]
                   return (

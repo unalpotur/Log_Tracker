@@ -16,11 +16,36 @@ export type Metrics = {
   disks: Disk[]
   gpus: GPU[]
   gpuStatus: 'ok' | 'unsupported' | 'unavailable'
+  gpuReason?: keyof typeof gpuIssues
+}
+
+const gpuIssues = {
+  smi_missing: 'nvidia-smi bulunamadı. Makinedeki NVIDIA araçlarını kontrol edin.',
+  device_hidden:
+    'Ajan /dev/nvidiactl aygıtını göremiyor. Makinede nvidia-smi çalışıyorsa Ajanı yönet bölümünden NVIDIA GPU erişimini açın.',
+  permission_denied:
+    'GPU aygıtına erişim reddedildi. Ajan hesabının ve systemd biriminin izinlerini kontrol edin.',
+  version_mismatch:
+    'NVIDIA sürücüsü ve NVML kütüphanesinin sürümleri uyuşmuyor. Makinede nvidia-smi ile kontrol edin. Sürücü güncellendiyse bakım sırasında makineyi yeniden başlatın.',
+  driver_unavailable:
+    'NVIDIA sürücüsü yanıt vermedi. Makinede nvidia-smi ve çekirdek modülünü kontrol edin.',
+  timeout: 'nvidia-smi iki saniyede yanıt vermedi. Sonraki ölçümde yeniden denenecek.',
+  no_device: 'nvidia-smi kullanılabilir bir NVIDIA kartı bulamadı.',
+  invalid_output: 'nvidia-smi çıktısı okunamadı. Kart bilgilerini ve sürücü sürümünü kontrol edin.',
+  query_failed: 'GPU sorgusu başarısız oldu. Makinede nvidia-smi çıktısını kontrol edin.',
+}
+export function gpuDiagnostic(m?: Metrics | null) {
+  if (!m || m.gpuStatus === 'ok') return ''
+  if (m.gpuReason) return gpuIssues[m.gpuReason]
+  return m.gpuStatus === 'unsupported'
+    ? gpuIssues.smi_missing
+    : 'GPU sürücüsünü ve ajan erişimini kontrol edin. Ayrıntılı tanı için ajanı güncelleyin.'
 }
 
 export type Agent = {
   id: number
   removedAt?: number
+  dockerEnabled?: boolean | null
   metrics: Metrics | null
   name: string
   host: string

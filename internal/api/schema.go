@@ -15,7 +15,11 @@ func initializeSchema(db *sql.DB) error {
 	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('alarms') WHERE name='source_id' AND "notnull"=1)`).Scan(&legacy); err != nil {
 		return err
 	}
-	if !legacy {
+	var previousJobs bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='agent_jobs' AND instr(sql,'docker_on')=0)").Scan(&previousJobs); err != nil {
+		return err
+	}
+	if !legacy && !previousJobs {
 		_, err := db.Exec(schema)
 		return err
 	}
@@ -29,23 +33,38 @@ func initializeSchema(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`CREATE TEMP TABLE previous_alarms AS SELECT * FROM alarms; DROP TABLE alarms;`); err != nil {
-		return err
+	if legacy {
+		if _, err = tx.Exec(`CREATE TEMP TABLE previous_alarms AS SELECT * FROM alarms; DROP TABLE alarms;`); err != nil {
+			return err
+		}
+	}
+	if previousJobs {
+		if _, err = tx.Exec(`CREATE TEMP TABLE previous_jobs AS SELECT * FROM agent_jobs; DROP TABLE agent_jobs;`); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(schema); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`INSERT INTO alarms(id,source_id,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved)
+	if previousJobs {
+		if _, err = tx.Exec(`INSERT INTO agent_jobs(id,agent_id,action,stage,started,finished,error)
+ SELECT id,agent_id,action,stage,started,finished,error FROM previous_jobs; DROP TABLE previous_jobs;`); err != nil {
+			return err
+		}
+	}
+	if legacy {
+		if _, err = tx.Exec(`INSERT INTO alarms(id,source_id,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved)
  SELECT id,source_id,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved FROM previous_alarms;
  DROP TABLE previous_alarms;`); err != nil {
-		return err
+			return err
+		}
 	}
 	var invalid bool
 	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&invalid); err != nil {
 		return err
 	}
 	if invalid {
-		return errors.New("alarm geçişinde geçersiz kayıt bağlantısı bulundu")
+		return errors.New("şema geçişinde geçersiz kayıt bağlantısı bulundu")
 	}
 	if err = tx.Commit(); err != nil {
 		return err

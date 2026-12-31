@@ -114,6 +114,15 @@ Yalnızca silinebilir bir Linux test makinesinde, ayrı bir HTTPS merkezi ve den
 
 Ubuntu 22.04 amd64 sanal makinesinde önceki sürümden geçiş, hatalı kimlik, systemd başlatma hatasında geri dönüş, eksik dosyaların onarımı, kaldırma ve aynı adla yeniden kurulum denendi. Chrome ile güncelleme, onarım ve kaldırma sonrasında eski arşiv açıldı. Çevrimdışı kayıt seçeneği API ve tarayıcı testlerinde doğrulandı. ARM64 paketi için fiziksel donanım testi bekliyor.
 
+## Faz 12.1 kabul kontrolleri
+
+1. Ayrı bir test merkezinde Faz 13 ajanına bir systemd ve bir Docker takibi ekleyin. Merkezi ve ardından ajanı yükseltin. Bakım geçmişini, kaynak numaralarını ve okuma konumlarını karşılaştırın.
+2. **Ajanı yönet → Docker → Kapat** ile konteyner takibini duraklatın. Servis logları ilerlemeli. Sağlık alarmı oluşmamalı. Docker'ı tekrar açtığınızda takip kaldığı yerden sürmeli.
+3. **SSH ile anahtarı yenile** işlemini yanlış ve doğru ajan adıyla deneyin. Doğru onaydan sonra HTTPS envanteri gelmeli. Tarayıcıya anahtar dönmemeli. Hatalı envanter, süresi dolan anahtar ve merkez kesintisi senaryolarını `go test ./internal/api -run 'SSHKey|Rotation'` ile doğrulayın.
+4. Aygıtı olmayan test makinesinde NVIDIA erişimi açılmamalı. Aygıt görünürlüğü ile sürücü sonucunu ayrı değerlendirin. `python3 scripts/check-tls.py` gerçek makinede tek ölçüm alır.
+
+Ubuntu 22.04 amd64 sanal makinesinde Docker ve SSH işlemleri gerçek servislerle denendi. Aygıt görünürlüğü ve NVML sürüm hatası sanal aygıtlar ve örnek hata çıktısıyla canlandırıldı. Ayrı bir HTTPS ölçümünde yerel RTX 3050 kartı okundu.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.

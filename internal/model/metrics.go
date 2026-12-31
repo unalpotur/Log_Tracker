@@ -31,6 +31,7 @@ type Metrics struct {
 	Disks     []Disk   `json:"disks"`
 	GPUs      []GPU    `json:"gpus"`
 	GPUStatus string   `json:"gpuStatus"`
+	GPUReason string   `json:"gpuReason,omitempty"`
 }
 
 func (m Memory) Valid() bool {
@@ -49,6 +50,20 @@ func (m Metrics) Valid() bool {
 		return false
 	}
 	if (len(m.GPUs) > 0 && m.GPUStatus != "ok") || (len(m.GPUs) == 0 && m.GPUStatus != "unsupported" && m.GPUStatus != "unavailable") {
+		return false
+	}
+	// Accept earlier agents without a reason. Never retain raw driver output.
+	switch m.GPUReason {
+	case "":
+	case "smi_missing":
+		if m.GPUStatus != "unsupported" {
+			return false
+		}
+	case "device_hidden", "permission_denied", "version_mismatch", "driver_unavailable", "timeout", "no_device", "invalid_output", "query_failed":
+		if m.GPUStatus != "unavailable" {
+			return false
+		}
+	default:
 		return false
 	}
 	mounts := map[string]bool{}

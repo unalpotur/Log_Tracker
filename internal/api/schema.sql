@@ -11,12 +11,27 @@ CREATE TABLE IF NOT EXISTS agent_state (
 );
 CREATE TABLE IF NOT EXISTS agent_jobs (
  id TEXT PRIMARY KEY, agent_id INTEGER NOT NULL REFERENCES agents(id),
- action TEXT NOT NULL CHECK(action IN ('update','repair','remove','retire')),
+ action TEXT NOT NULL CHECK(action IN ('update','repair','remove','retire','rotate','docker_on','docker_off','nvidia_on','nvidia_off')),
  stage TEXT NOT NULL, started INTEGER NOT NULL, finished INTEGER NOT NULL DEFAULT 0,
  error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS jobs_by_agent ON agent_jobs(agent_id, started DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS one_agent_job ON agent_jobs(agent_id) WHERE finished=0;
+CREATE TABLE IF NOT EXISTS agent_access (
+ agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+ docker INTEGER, nvidia INTEGER
+);
+-- The replacement key is never stored in plaintext. Only an inventory can
+-- activate it, and only after SSH has completed or its outcome is unknown.
+CREATE TABLE IF NOT EXISTS agent_key_changes (
+ agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+ job_id TEXT NOT NULL REFERENCES agent_jobs(id),
+ token_hash BLOB NOT NULL UNIQUE, expires INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS cancel_pending_key AFTER UPDATE OF token_hash ON agents
+BEGIN
+ DELETE FROM agent_key_changes WHERE agent_id=NEW.id;
+END;
 -- Keep the last sample in each UTC minute. The timestamp is assigned by the server.
 CREATE TABLE IF NOT EXISTS agent_metrics (
  agent_id INTEGER NOT NULL REFERENCES agents(id), bucket INTEGER NOT NULL,

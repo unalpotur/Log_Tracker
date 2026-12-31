@@ -209,6 +209,9 @@ func (s *Server) runInstall(job installation, req provision.Request) {
 	if err == nil {
 		err = rememberTarget(tx, job.AgentID, req)
 	}
+	if err == nil {
+		err = saveAccess(tx, job.AgentID, &req.Docker, nil)
+	}
 	if err != nil || tx.Commit() != nil {
 		stage("failed", "Ajan kaydı oluşturulamadı.")
 		return

@@ -3,8 +3,26 @@
 package collector
 
 import (
+	"os"
 	"testing"
 )
+
+func TestGPUFailureReasons(t *testing.T) {
+	for input, want := range map[string]string{
+		"Failed to initialize NVML: Driver/library version mismatch\nNVML library version: 580.196": "version_mismatch",
+		"No devices were found":    "no_device",
+		"Insufficient Permissions": "permission_denied",
+		"NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.": "driver_unavailable",
+		"unknown, token=must-not-leak": "query_failed",
+	} {
+		if got := gpuFailure(input, os.ErrInvalid, false); got != want {
+			t.Fatalf("%q: got %s want %s", input, got, want)
+		}
+	}
+	if gpuFailure("", os.ErrPermission, false) != "permission_denied" || gpuFailure("", nil, false) != "invalid_output" || gpuFailure("", nil, true) != "timeout" {
+		t.Fatal("invalid GPU error classification")
+	}
+}
 
 func TestMetricCPUAndMemory(t *testing.T) {
 	prev := cpuCounters("cpu  100 20 50 300 30 0 0 0 10 2")

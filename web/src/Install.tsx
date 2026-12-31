@@ -54,7 +54,8 @@ export function Install({ demo, url, agents, close }: Props) {
 type Maintenance = {
   agent: Agent
   target: { ip: string; port: number; fingerprint: string }
-  action: 'update' | 'repair' | 'remove'
+  action:
+    'update' | 'repair' | 'remove' | 'rotate' | 'docker_on' | 'docker_off' | 'nvidia_on' | 'nvidia_off'
   label: string
   description: string
   started: (id: string) => void
@@ -70,6 +71,7 @@ export function SSHForm({
   const [ip, setIP] = useState(maintenance?.target.ip ?? '')
   const [port, setPort] = useState(String(maintenance?.target.port ?? 22))
   const [confirmName, confirm] = useState('')
+  const needsName = maintenance && ['remove', 'rotate', 'docker_on'].includes(maintenance.action)
   const [username, setUsername] = useState('')
   const [docker, setDocker] = useState(false)
   const [nvidia, setNvidia] = useState(false)
@@ -335,7 +337,7 @@ export function SSHForm({
               {key.algorithm}
             </div>
             <pre>{key.fingerprint}</pre>
-            {maintenance?.action === 'remove' && (
+            {maintenance && needsName && (
               <label className="field">
                 Onay için ajan adını yazın
                 <input
@@ -383,15 +385,14 @@ export function SSHForm({
           )}
           <button
             className={key && maintenance?.action === 'remove' ? 'secondary danger' : 'primary'}
-            disabled={
-              busy ||
-              (!!key && maintenance?.action === 'remove' && confirmName !== maintenance.agent.name)
-            }
+            disabled={busy || (!!key && !!needsName && confirmName !== maintenance?.agent.name)}
           >
             {key
               ? busy
                 ? 'Başlatılıyor…'
-                : (maintenance?.label ?? 'Doğrula ve kur')
+                : maintenance?.action === 'rotate'
+                  ? 'Anahtarı yenile'
+                  : (maintenance?.label ?? 'Doğrula ve kur')
               : busy
                 ? 'Bağlanıyor…'
                 : 'SSH kimliğini al'}

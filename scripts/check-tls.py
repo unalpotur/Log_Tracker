@@ -95,6 +95,8 @@ def check(binary_dir, root):
         assert actual["tracked"] == 0 and not actual["issue"]
         maintenance = request(f"/api/v1/agents/{agent['id']}/maintenance")
         assert maintenance["synced"] and not maintenance["removedAt"] and not maintenance["jobs"]
+        assert maintenance["docker"] is False
+        assert maintenance["nvidia"] == Path("/dev/nvidiactl").exists()
         assert maintenance["build"] == maintenance["bundle"] == hashlib.sha256(
             (binary_dir / "logscope-agent").read_bytes()
         ).hexdigest()
@@ -102,6 +104,12 @@ def check(binary_dir, root):
         assert 0 <= sample["cpuPercent"] <= 100
         assert sample["memory"]["total"] > 0 and sample["disks"][0]["mount"] == "/"
         assert sample["gpuStatus"] in ("ok", "unsupported", "unavailable")
+        if sample["gpuStatus"] == "ok":
+            assert sample["gpus"] and not sample.get("gpuReason")
+            print("GPU probe OK", [gpu["name"] for gpu in sample["gpus"]])
+        else:
+            assert sample["gpuReason"] and not sample["gpus"]
+            print("GPU diagnostic", sample["gpuReason"])
     with running():
         assert request("/api/v1/protection") == settings
         assert request("/api/v1/overview")["agents"][0]["id"] == agent["id"]

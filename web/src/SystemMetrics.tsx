@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import {
   clock,
+  gpuDiagnostic,
   relative,
   when,
   size,
@@ -412,7 +413,7 @@ export function SystemMetrics({ agent, end }: { agent: Agent; end: number }) {
             <span>GPU belleği · {memory(gpu.memory)}</span>
           </div>
         )}
-        {m.gpuStatus === 'unavailable' && <span>GPU sürücüsünü ve ajan erişimini kontrol edin.</span>}
+        {m.gpuStatus === 'unavailable' && <span className="gpu-diagnostic">{gpuDiagnostic(m)}</span>}
       </div>
       {kind && <MetricHistory agent={agent} kind={kind} setKind={select} disk={disk} gpu={gpu} />}
     </section>

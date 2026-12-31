@@ -422,6 +422,12 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
         </a>
       </div>
       {agent.issue && <p className="notice">{agent.issue}</p>}
+      {agent.dockerEnabled === false && sources?.some((s) => s.kind === 'docker' && s.tracked) && (
+        <p className="notice">
+          Docker erişimi kapalı. Konteyner takibi duraklatıldı. Ajanı yönet bölümünden erişimi yeniden
+          açabilirsiniz.
+        </p>
+      )}
       {!!agent.issues && (
         <p className="notice">
           {agent.issues} takip edilen kaynağa erişilemiyor. Ayrıntılar kaynak satırında gösteriliyor.
@@ -490,7 +496,9 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
                     ? s.kind === 'service' && s.state === 'exited'
                       ? 'Tamamlandı'
                       : states[s.state] || s.state
-                    : 'Bulunamadı'}
+                    : s.kind === 'docker' && agent.dockerEnabled === false
+                      ? 'Erişim kapalı'
+                      : 'Bulunamadı'}
                 </span>
                 <a
                   className={s.alarms ? 'count-danger' : ''}

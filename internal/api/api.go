@@ -272,9 +272,15 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) agentID(w http.ResponseWriter, r *http.Request) int64 {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	var id int64
-	if !ok || len(token) != 43 || s.db.QueryRowContext(r.Context(), "SELECT id FROM agents WHERE token_hash=?", digest(token)).Scan(&id) != nil {
-		fail(w, 401, "Ajan anahtarı geçersiz.")
-		return 0
+	if ok && len(token) == 43 {
+		h := digest(token)
+		if s.db.QueryRowContext(r.Context(), "SELECT id FROM agents WHERE token_hash=?", h).Scan(&id) == nil {
+			return id
+		}
+		if r.Pattern == "POST /api/v1/agent/sync" && s.db.QueryRowContext(r.Context(), eligibleKey, h, now()).Scan(&id) == nil {
+			return id
+		}
 	}
-	return id
+	fail(w, 401, "Ajan anahtarı geçersiz.")
+	return 0
 }

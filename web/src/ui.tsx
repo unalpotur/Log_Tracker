@@ -235,7 +235,8 @@ export function Enrollment({ agent, close, demo }: { agent?: Agent; close: () =>
           {agent ? (
             <p>
               <b>{agent.name}</b> için eski anahtar geçersiz olur. Yeni anahtarı makineye tanımlayana
-              kadar aktarım durur. Geçmiş kayıtlar korunur.
+              kadar aktarım durur. Geçmiş kayıtlar korunur. Otomatik yenileme için Ajanı yönet → SSH ile
+              anahtarı yenile seçeneğini kullanın.
             </p>
           ) : (
             <>

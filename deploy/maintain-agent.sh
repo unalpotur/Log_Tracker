@@ -6,9 +6,13 @@ umask 077
 exec 9>/run/logscope-agent-install.lock
 flock -n 9 || exit 43
 mapfile -t expected <expected
-[[ ${#expected[@]} == 3 && ${expected[2]} =~ ^[a-f0-9]{64}$ ]] || exit 45
+[[ ${#expected[@]} -ge 3 && ${expected[2]} =~ ^[a-f0-9]{64}$ ]] || exit 45
 action=${expected[0]}
-case "$action" in update|repair|remove) ;; *) exit 45;; esac
+case "$action" in
+  rotate) [[ ${#expected[@]} == 4 && ${expected[3]} =~ ^[a-zA-Z0-9_-]{43}$ ]] || exit 45 ;;
+  update|repair|remove|docker_on|docker_off|nvidia_on|nvidia_off) [[ ${#expected[@]} == 3 ]] || exit 45 ;;
+  *) exit 45 ;;
+esac
 
 unit=logscope-agent.service
 binary=/usr/local/bin/logscope-agent
@@ -46,7 +50,7 @@ active=0
 enabled=0
 if systemctl is-active --quiet "$unit"; then active=1; fi
 if systemctl is-enabled --quiet "$unit"; then enabled=1; fi
-if [[ $action == update ]]; then
+if [[ $action != repair && $action != remove ]]; then
   [[ -f $service && -f $binary && $active == 1 ]] || exit 47
 fi
 if [[ $action == remove ]]; then
@@ -54,7 +58,7 @@ if [[ $action == remove ]]; then
   if [[ -d $drop ]]; then
     [[ -z $(find "$drop" -mindepth 1 -maxdepth 1 ! -name ca.conf ! -name docker.conf ! -name nvidia.conf -print -quit) ]] || exit 46
   fi
-else
+elif [[ $action == update || $action == repair ]]; then
   if [[ $action == repair && -s ./agent-ca.pem ]]; then
     export SSL_CERT_FILE="$PWD/agent-ca.pem"
   elif [[ -s $ca ]]; then
@@ -63,6 +67,29 @@ else
   LOGSCOPE_SERVER="$server" LOGSCOPE_TOKEN="$token" ./logscope-agent -check || exit 42
 fi
 unset token
+
+# A permission change only owns its standard drop-in. Do not overwrite
+# a local administrator's additional directives.
+case "$action" in
+  docker_*)
+    if [[ -f $drop/docker.conf ]]; then
+      [[ $(cat "$drop/docker.conf") == $'[Service]\nSupplementaryGroups=docker' ]] || exit 46
+    fi
+    if [[ $action == docker_on ]]; then
+      command -v docker >/dev/null && getent group docker >/dev/null && [[ -S /var/run/docker.sock ]] || exit 50
+    fi
+    paths=("$config" "$drop/docker.conf")
+    ;;
+  nvidia_*)
+    if [[ -f $drop/nvidia.conf ]] && grep -qvE '^(\[Service\]|BindReadOnlyPaths=-/dev/nvidia(ctl|[0-9]+)|DeviceAllow=/dev/nvidia(ctl|[0-9]+) rw)$' "$drop/nvidia.conf"; then exit 46; fi
+    if [[ $action == nvidia_on ]]; then
+      /bin/bash ./install-agent.sh --print-nvidia-config >nvidia.conf
+      [[ -s nvidia.conf ]] || exit 51
+    fi
+    paths=("$drop/nvidia.conf")
+    ;;
+  rotate) paths=("$config") ;;
+esac
 
 # Copy the old files before stopping anything. Restore all managed paths and
 # the previous enable/running state on a failed replacement or removal.
@@ -108,6 +135,16 @@ finish() {
   exit "$status"
 }
 trap finish EXIT
+# Filter by a fixed field name. The new key is never a process argument.
+set_field() {
+  local field=$1 value=$2 line
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line != "$field="* ]]; then printf '%s\n' "$line"; fi
+  done <"$config" >next.env
+  printf '%s=%s\n' "$field" "$value" >>next.env
+  replace_file next.env "$config" 0600
+  unlink next.env
+}
 if [[ $action == remove ]]; then
   if (( active || enabled )) || [[ -f $service ]]; then systemctl disable --now "$unit"; fi
   if systemctl is-active --quiet "$unit"; then exit 48; fi
@@ -137,8 +174,31 @@ else
     systemctl daemon-reload
     systemctl enable "$unit"
   fi
-  replace_file ./logscope-agent "$binary" 0755
-  cmp -s ./logscope-agent "$binary" || exit 48
+  case "$action" in
+    update|repair)
+      replace_file ./logscope-agent "$binary" 0755
+      cmp -s ./logscope-agent "$binary" || exit 48
+      ;;
+    rotate) set_field LOGSCOPE_TOKEN "${expected[3]}" ;;
+    docker_on)
+      install -d -m 0755 "$drop"
+      printf '%s\n' '[Service]' 'SupplementaryGroups=docker' >docker.conf
+      replace_file docker.conf "$drop/docker.conf" 0644
+      set_field LOGSCOPE_DOCKER 1
+      ;;
+    docker_off)
+      if [[ -f $drop/docker.conf ]]; then unlink "$drop/docker.conf"; fi
+      set_field LOGSCOPE_DOCKER 0
+      ;;
+    nvidia_on)
+      install -d -m 0755 "$drop"
+      replace_file nvidia.conf "$drop/nvidia.conf" 0644
+      ;;
+    nvidia_off)
+      if [[ -f $drop/nvidia.conf ]]; then unlink "$drop/nvidia.conf"; fi
+      ;;
+  esac
+  case "$action" in docker_*|nvidia_*) systemctl daemon-reload ;; esac
   systemctl restart "$unit"
   # Type=simple may report active before execve. Wait for the actual inode
   # and require the same process to stay alive through a second check.
@@ -148,6 +208,16 @@ else
       sleep 1
       systemctl is-active --quiet "$unit"
       [[ $binary -ef /proc/$pid/exe && $(systemctl show "$unit" -p MainPID --value) == "$pid" ]] || exit 48
+      case "$action" in
+        nvidia_on) [[ -c /proc/$pid/root/dev/nvidiactl ]] || exit 48 ;;
+        nvidia_off) [[ ! -c /proc/$pid/root/dev/nvidiactl ]] || exit 48 ;;
+        docker_on|docker_off)
+          gid=$(getent group docker | cut -d: -f3 || true)
+          member=0
+          if [[ -n $gid ]] && grep -Eq "^Groups:.*[[:space:]]$gid([[:space:]]|$)" "/proc/$pid/status"; then member=1; fi
+          if [[ $action == docker_on ]]; then (( member )) || exit 48; else (( ! member )) || exit 48; fi
+          ;;
+      esac
       exit 0
     fi
     sleep 0.1

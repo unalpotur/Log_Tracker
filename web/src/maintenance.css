@@ -31,6 +31,53 @@
 .maintenance-actions {
   border-block: 1px solid var(--line);
 }
+.agent-access {
+  display: grid;
+  gap: 12px;
+}
+.access-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.87rem;
+}
+.access-row > svg {
+  color: var(--muted);
+}
+.access-row strong {
+  display: block;
+  font-weight: 570;
+}
+.access-row span {
+  font-size: 0.8rem;
+}
+.access-row .secondary {
+  padding-inline: 12px;
+  min-width: 50px;
+}
+.gpu-diagnostic {
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.metric-devices .gpu-diagnostic {
+  flex-basis: 100%;
+  color: var(--warning);
+}
+@media (max-width: 440px) {
+  .access-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .access-row > svg {
+    display: none;
+  }
+  .access-row .secondary {
+    padding-inline: 9px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .maintenance-actions button {
   display: grid;
   width: 100%;

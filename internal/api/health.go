@@ -142,7 +142,8 @@ func checkSources(tx *sql.Tx, agent, at int64, issue string) error {
  FROM sources s LEFT JOIN source_health h ON h.source_id=s.id
  LEFT JOIN source_policies p ON p.source_id=s.id
  LEFT JOIN alarms x ON x.source_id=s.id AND x.category!='log' AND x.resolved IS NULL
- WHERE s.agent_id=? AND s.tracked=1 AND coalesce(h.enabled,1)=1`, agent)
+ WHERE s.agent_id=? AND s.tracked=1 AND coalesce(h.enabled,1)=1
+ AND (s.kind!='docker' OR NOT EXISTS(SELECT 1 FROM agent_access p WHERE p.agent_id=s.agent_id AND p.docker=0))`, agent)
 	if err != nil {
 		return err
 	}

@@ -22,6 +22,7 @@
 | 10.1. Kalıcı Docker takibi | Uygulandı, gerçek Compose yeniden oluşturma testi geçti | Diğer makinelerde ajan sürümünü ve Compose etiketlerini doğrulama |
 | 11. Sistem ölçümleri | Uygulandı, Linux amd64 ve NVIDIA GPU ile denendi | Diğer makinelerde ajan yükseltme ve arm64 donanım denemesi |
 | 12. Veri koruma | Uygulandı, ayrı test arşivinde doğrulandı | Kuruma uygun saklama süresini ve maskelenecek alanları belirleme |
+| 12.1. Ajan izinleri ve anahtar yenileme | Faz 13 yönetim ekranına eklendi | Hedef makinelerin aygıt ve sürücü ayarlarını doğrulama |
 | 13. Ajan yönetimi | Uygulandı, Ubuntu 22.04 amd64 sanal makinesinde doğrulandı | Diğer dağıtımlarda ve arm64 donanımda bakım denemesi |
 | 14. Hata analizi | Başlatılmadı | Yapay zekâ ile açıklama ve çözüm önerileri |
 | 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
@@ -153,5 +154,13 @@
 - Adı yazarak kaldırma, anahtar iptali, takibi durdurma ve geçmişi koruma. Ulaşılamayan ajanlar için uzak makineye dokunmadan yalnızca merkezden çıkarma.
 
 **Kabul ölçütü** — Hatalı hedef veya kimlikte dosyalara dokunulmaz. Servis başlatılamadığında önceki dosyalar geri yüklenir. Güncelleme ve onarımın doğrulanması için beklenen dosya özetiyle yeni bir süreçten servis envanteri gerekir. Kaynak kimliği, seçim, okuma konumu ve geçmiş korunur. Kaldırılan ajan veri gönderemez, yeni sağlık alarmı açmaz ve aynı adla tekrar kurulabilir. SSH parolası işlem geçmişine yazılmaz.
+
+## Faz 12.1 — Ajan izinleri ve anahtar yenileme
+
+- Faz 13'te eklenen **Ajanı yönet** ekranından NVIDIA ve Docker erişimini ayrı ayrı açma ve kapatma. Ajan hesabı ve mevcut anahtar doğrulanır. Docker grubuna erişim için makine adıyla ek onay gerekir.
+- GPU aygıtının görünmediği, izinlerin yetersiz olduğu veya NVIDIA sürücüsü ile NVML kütüphanesinin uyuşmadığı durumları ayrı gösterme.
+- SSH üzerinden ajan anahtarını değiştirme. Yeni anahtarla gelen ilk geçerli servis envanteri ve anahtar geçişi aynı işlemde kaydedilir.
+
+**Kabul ölçütü** — İzin değişimi ajan sürümünü değiştirmez. Docker takibi kapalıyken yanlış kesinti alarmı oluşmaz. Erişim geri geldiğinde aynı kaynak ve okuma konumuyla devam edilir. Hatalı envanter veya yerel geri dönüş eski anahtarı iptal etmez. SSH üzerinden oluşturulan yeni anahtar API yanıtlarında, işlem geçmişinde ve panelde görünmez.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

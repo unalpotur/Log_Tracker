@@ -110,12 +110,15 @@ Ajan oturum açamayan ayrı bir `logscope-agent` sistem hesabıyla çalışır. 
 
 HTTPS panelinde **Ajanlar → makine → Ajanı yönet** yolunu açın. Son envanter zamanını, bildirilen paket özetini ve son on bakım işlemini buradan görebilirsiniz. Eski ajanlar ilk güncellemeye kadar sürüm bilgisi göndermez. Merkezi yükseltmek mevcut ajanları kendiliğinden güncellemez.
 
-![Test makinesinde ajan yönetimi, sürüm karşılaştırması ve işlem sonucu](docs/maintenance.png)
+![Test makinesinde ajan izinleri ve örnek NVIDIA sürüm uyuşmazlığı](docs/maintenance.png)
 
 | İşlem | Etkisi |
 |---|---|
 | **Ajanı güncelle** | Çalışan ajanın ikili dosyasını merkezdeki Linux paketinden değiştirip servisi yeniden başlatır. Paket mevcut sürümle aynıysa da işlem yapılabilir. |
 | **Ajanı onar** | Eksik veya durmuş servis için ajan dosyasını, standart systemd birimini ve merkezde tanımlıysa CA sertifikasını geri yükler. Servisi etkinleştirip başlatır. Özel birim değişikliklerini önceden yedekleyin. |
+| **NVIDIA GPU → Aç / Kapat** | Ajanın NVIDIA aygıtlarına erişimini değiştirir. Sürücüleri ve GPU kullanan diğer uygulamaları değiştirmez. |
+| **Docker → Aç / Kapat** | Ajanın Docker grubuna erişimini ve konteyner keşfini birlikte değiştirir. Açma işlemi root düzeyinde yetki verdiğinden ajan adıyla onay ister. |
+| **SSH ile anahtarı yenile** | Makine adıyla onaydan sonra yeni anahtarı hedefe yazar. Yeni anahtarla ilk geçerli servis listesi kaydedilince eski anahtar iptal edilir. |
 | **Ajanı kaldır** | Ajan adını yazıp onayladığınızda makinedeki Logscope ajan servisini, yönetilen dosyaları ve ajan sistem hesabını kaldırır. Merkez takibi durdurur ve anahtarı iptal eder. |
 | **Yalnızca merkezden çıkar** | Çevrimdışı veya henüz bağlanmamış ajanlarda adla onay ister. Takibi durdurur ve anahtarı iptal eder. SSH bağlantısı açmaz. Hedefte servis ve dosyalar kalır. |
 
@@ -126,6 +129,14 @@ Makinedeki standart `logscope-agent` hesabı ve root tarafından korunan `/etc/l
 Güncelleme ve onarım mevcut kaynak seçimlerini ve okuma konumunu korur. Servis yeniden başlatılamazsa önceki dosyalara dönüş denenir. Yeni süreç beklenen sürümle servis listesini yaklaşık 40 saniye içinde göndermezse **Doğrulanamadı** görünür. Bu durumda hedefte `sudo systemctl status logscope-agent` ve `sudo journalctl -u logscope-agent -n 50` ile durumu kontrol edin. Pencereyi kapatmak işlemi iptal etmez.
 
 Kaldırılan kayıtları **Ajanlar → Bağlantı durumu → Kaldırılanlar** filtresinden açabilirsiniz. Geçmiş loglar ve ölçümler kendi saklama sürelerine tabidir. Açık log alarmları korunur. Sağlık alarmları takip durduruldu olarak kapatılır. Aynı adla yeni kurulum ayrı bir kayıt ve anahtar oluşturur. İzlenecek kaynakları yeniden seçin.
+
+#### İzinleri ve bağlantıyı kontrol etme
+
+Önce merkezi, ardından **Ajanı güncelle** ile ilgili makineyi güncelleyin. Bu sürümden önce kurulmuş ajanlarda izin durumu bilinmeyebilir. İzin değişiklikleri standart `logscope-agent` servisini yeniden başlatır. Ajan dosyası aynı kalır. Özel izin dosyaları algılanırsa işlem durur.
+
+- **GPU** ölçümü gelmiyorsa makinenin terminalinde `nvidia-smi` çalıştırın. Komut çalışıyor ve ajan aygıtı göremiyorsa **NVIDIA GPU → Aç** seçin. İzin verildiğinde de sürücü hatası yaşanabilir. NVML sürüm uyuşmazlığında `cat /sys/module/nvidia/version` ve `modinfo -F version nvidia` ile çalışan ve diskteki modülleri karşılaştırın. Güncelleme sonrasında eski modül yüklüyse [Ubuntu'nun önerdiği yeniden başlatmayı](https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/) uygun bir bakım zamanında planlayın. Panel makineyi yeniden başlatmaz.
+- **Docker** kapatıldığında konteynerler çalışmaya devam eder. Ajanın konteyner takibi ve sağlık denetimi duraklar. Servis takibi sürer. Docker erişimini yeniden açtığınızda takipler önceki okuma konumundan devam eder. Docker'ın bu arada sildiği loglar geri getirilemez.
+- **Ajan anahtarı** makinedeki `/etc/logscope/agent.env` dosyasının `LOGSCOPE_TOKEN` alanıdır. SSH ile yenileme sırasında kopyalamanız gerekmez. Merkez yeni anahtarın yalnızca özetini tutar. Yeni anahtarla geçiş için 10 dakika tanınır. Bağlantı kesilir ve bu süre aşılırsa hedefteki ayarları ve son envanteri kontrol edin. Eşleşme kaybolmuşsa [elle yenileme](#yedek-ve-anahtar-yenileme) yolunu kullanın.
 
 ### Elle kurulum
 

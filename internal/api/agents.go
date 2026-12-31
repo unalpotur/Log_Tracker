@@ -59,7 +59,9 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seen := map[string]bool{}
+	hasService := false
 	for _, src := range req.Sources {
+		hasService = hasService || src.Kind == "service"
 		key := src.Kind + ":" + src.Key
 		if (src.Kind != "service" && src.Kind != "docker") || src.Key == "" || len(src.Key) > 512 || src.Name == "" || len(src.Name) > 512 || len(src.Detail) > 1024 || len(src.State) > 50 || len(req.Errors[key]) > 2048 || seen[key] {
 			fail(w, 400, "Geçersiz veya yinelenen kaynak bilgisi.")
@@ -76,10 +78,16 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	if hasService && failed(w, promoteKey(tx, r, id)) {
+		return
+	}
 	if !validAgentTx(w, r, tx, id) {
 		return
 	}
 	at := now()
+	if failed(w, recordAccess(tx, id, r.Header.Get("X-Logscope-Access"))) {
+		return
+	}
 	if failed(w, recordBuild(tx, id, r.Header.Get("X-Logscope-Build"), at)) {
 		return
 	}

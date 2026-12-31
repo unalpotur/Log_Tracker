@@ -68,6 +68,8 @@ type maintenanceTarget struct {
 	Bundle         string           `json:"bundle"`
 	Synced         int64            `json:"synced"`
 	Removed        int64            `json:"removedAt"`
+	Docker         *bool            `json:"docker"`
+	Nvidia         *bool            `json:"nvidia"`
 	Jobs           []maintenanceJob `json:"jobs"`
 	name, instance string
 	last           int64
@@ -77,8 +79,8 @@ type maintenanceTarget struct {
 func loadTarget(tx *sql.Tx, id int64) (maintenanceTarget, error) {
 	var t maintenanceTarget
 	err := tx.QueryRow(`SELECT a.name,a.token_hash,a.last_seen,coalesce(s.ssh_ip,''),coalesce(s.ssh_port,22),coalesce(s.fingerprint,''),
- coalesce(s.arch,''),coalesce(s.build,''),coalesce(s.instance,''),coalesce(s.synced,0),coalesce(s.removed,0)
- FROM agents a LEFT JOIN agent_state s ON s.agent_id=a.id WHERE a.id=?`, id).Scan(&t.name, &t.tokenHash, &t.last, &t.IP, &t.Port, &t.Fingerprint, &t.Arch, &t.Build, &t.instance, &t.Synced, &t.Removed)
+ coalesce(s.arch,''),coalesce(s.build,''),coalesce(s.instance,''),coalesce(s.synced,0),coalesce(s.removed,0),p.docker,p.nvidia
+ FROM agents a LEFT JOIN agent_state s ON s.agent_id=a.id LEFT JOIN agent_access p ON p.agent_id=a.id WHERE a.id=?`, id).Scan(&t.name, &t.tokenHash, &t.last, &t.IP, &t.Port, &t.Fingerprint, &t.Arch, &t.Build, &t.instance, &t.Synced, &t.Removed, &t.Docker, &t.Nvidia)
 	// For older SSH installations the administrator used the IP as the name.
 	// Never autofill an SSH destination using an agent-controlled inventory IP.
 	if t.IP == "" && net.ParseIP(t.name) != nil {
@@ -148,7 +150,7 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Merkezden çıkarma işleminde SSH bilgisi göndermeyin.")
 			return
 		}
-	case "update", "repair", "remove":
+	case "update", "repair", "remove", "nvidia_on", "nvidia_off", "docker_on", "docker_off", "rotate":
 		if s.publicURL == "" {
 			fail(w, 403, "Merkez adresini yapılandırın.")
 			return
@@ -186,7 +188,7 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Ajan zaten kaldırılmış.")
 		return
 	}
-	if (input.Action == "remove" || input.Action == "retire") && input.ConfirmName != t.name {
+	if (input.Action == "remove" || input.Action == "retire" || input.Action == "rotate" || input.Action == "docker_on") && input.ConfirmName != t.name {
 		fail(w, 400, "Onay için ajan adını aynen yazın.")
 		return
 	}
@@ -260,7 +262,18 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 		return
 	}
 	defer remote.Close()
-	bundle, err := deploy.Maintenance(remote.Arch, action, s.publicURL, previous.tokenHash, s.agentCA)
+	var replacement string
+	var keyHash []byte
+	if action == "rotate" {
+		replacement = secret()
+		keyHash = digest(replacement)
+		if err = s.prepareKey(job, keyHash); err != nil {
+			finish("failed", "Yeni anahtar hazırlanamadı.")
+			return
+		}
+	}
+	bundle, err := deploy.Maintenance(remote.Arch, action, s.publicURL, previous.tokenHash, s.agentCA, replacement)
+	replacement = ""
 	if err != nil {
 		finish("failed", "Linux bakım paketi hazırlanamadı.")
 		return
@@ -280,7 +293,8 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 		finish("failed", err.Error())
 		return
 	}
-	if err = s.saveMaintenance(job, req, action == "remove"); err != nil {
+	after := now()
+	if err = s.saveMaintenance(job, req, action); err != nil {
 		finish("pending", "Hedefte işlem uygulandı ancak merkez güncellenemedi. Ajan kaydını kontrol edin.")
 		return
 	}
@@ -295,14 +309,19 @@ func (s *Server) runMaintenance(job installation, action string, req provision.R
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
-		ok, err := s.verifiedInventory(job, remote.Arch, deploy.Build(remote.Arch), previous.instance)
+		var ok bool
+		if action == "update" || action == "repair" {
+			ok, err = s.verifiedInventory(job, remote.Arch, deploy.Build(remote.Arch), previous.instance)
+		} else {
+			ok, err = s.verifiedAccess(job.AgentID, action, after, keyHash)
+		}
 		if err == nil && ok {
 			finish("ready", "")
 			return
 		}
 		select {
 		case <-ctxWait.Done():
-			finish("pending", "Yeni süreçten beklenen sürüm ve servis listesi gelmedi. Ajan kaydı korundu. Hedefte logscope-agent günlüğünü kontrol edin.")
+			finish("pending", "İşlem yeni envanterle doğrulanamadı. Ajan kaydı korundu. Hedefte logscope-agent günlüğünü kontrol edin.")
 			return
 		case <-tick.C:
 		}
@@ -318,7 +337,7 @@ func (s *Server) verifiedInventory(job installation, arch, build, previous strin
 	return ok, err
 }
 
-func (s *Server) saveMaintenance(job installation, req provision.Request, remove bool) error {
+func (s *Server) saveMaintenance(job installation, req provision.Request, action string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -327,7 +346,10 @@ func (s *Server) saveMaintenance(job installation, req provision.Request, remove
 	if err = rememberTarget(tx, job.AgentID, req); err != nil {
 		return err
 	}
-	if remove {
+	if err = setJobAccess(tx, job.AgentID, action); err != nil {
+		return err
+	}
+	if action == "remove" {
 		if err = retireAgent(tx, job.AgentID); err != nil {
 			return err
 		}

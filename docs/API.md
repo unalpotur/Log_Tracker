@@ -32,7 +32,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `POST /agents` | `{"name":"api-prod-01"}` ile bekleyen ajan oluşturur. Dönen `id` ve `token` alanlarından anahtar sadece bu yanıtta görülür. |
 | `POST /agents/{id}/rotate` | Yeni anahtar üretir ve eskisini geçersiz kılar. |
 | `GET /agents/{id}/maintenance` | Ajan paketi, SSH hedefi ve son on bakım işlemi. |
-| `POST /agents/{id}/maintenance` | HTTPS yönetici oturumunda güncelleme, onarım, kaldırma veya yalnızca merkezden çıkarma. |
+| `POST /agents/{id}/maintenance` | HTTPS yönetici oturumunda izinleri değiştirme, anahtar yenileme, güncelleme, onarım, kaldırma veya yalnızca merkezden çıkarma. |
 | `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu, `rule`, `rules` ve `policy`. Gelişmiş kural yoksa `rules` alanı `null` döner. `present=false` son envanterde bulunmayan kaynaktır. |
 | `GET /agents/{id}/metrics?hours=1` | Tek ajanın sistem ölçümleri. `hours` için 1, 6 veya 24. Varsayılan 1 saattir. |
 | `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. `rule`, `rules`, `policy` ve `healthEnabled` takip durumundan ayrı gönderilir. Docker için `followReplacements` tek başına veya bu iki istek türünden biriyle kullanılabilir. |
@@ -278,10 +278,17 @@ Kurulum kayıtları bellekte tutulur. Merkez yeniden başladığında sonuçlar�
 | `action` | Diğer alanlar | Sonuç |
 |---|---|---|
 | `update`, `repair` | `ip`, `port` (varsayılan 22), `username`, `password`, `fingerprint` | `202` ile `id`, `agentId`, `stage`. Yeni süreçten beklenen sürüm ve en az bir servis beklenir. |
+| `nvidia_on`, `nvidia_off` | Aynı SSH alanları | `202`. NVIDIA aygıtlarını gösterir veya gizler. Aygıtların erişilebilir olması başarılı ölçüm garantisi vermez. |
+| `docker_on`, `docker_off` | Aynı SSH alanları. `docker_on` ayrıca ajan adına eşit `confirmName` ister. | `202`. Docker grubu ve keşif ayarı birlikte değiştirilir. Kapalıyken kayıtlı takipler duraklar. |
+| `rotate` | Aynı SSH alanları ve ajan adına eşit `confirmName` | `202`. Yeni anahtar makineye yazılır. Yanıtta anahtar bulunmaz. |
 | `remove` | Aynı SSH alanları ve ajan adına birebir eşit `confirmName` | `202` döner. Makinede kaldırma doğrulandıktan sonra merkez kaydı kapatılır. |
 | `retire` | Yalnızca `confirmName` ve onay. Örnek gövde `{"action":"retire","confirm":true,"confirmName":"eski-makine"}` | `200` döner. SSH bilgisi kabul edilmez. Son bir dakikada bağlantı varsa işlem reddedilir. |
 
-`GET /agents/{id}/maintenance` içindeki `jobs` dizisi en yeni işlemle başlar. Başlatılan işlemi `id` ile eşleştirin. Her kayıt `action`, `stage`, `started`, `finished` ve varsa `error` taşır. `finished=0` işlemin sürdüğünü belirtir. Aşamalar `connecting`, `applying` ve güncelleme veya onarım için `inventory` olabilir. Son durumlar `ready` (doğrulandı), `failed` (başarısız), `pending` (sonuç doğrulanamadı) ve `interrupted` (merkez yeniden başladı) şeklindedir. Belirsiz sonuçta otomatik tekrar yapılmaz.
+`GET /agents/{id}/maintenance` içindeki `docker` ve `nvidia` son bilinen erişim durumlarıdır. Değerler `true`, `false` veya henüz bilinmiyorsa `null` olabilir. `GET /overview` içindeki `dockerEnabled=false` durumunda duraklatılmış konteynerler erişim hatası veya yeni kesinti alarmı üretmez.
+
+`jobs` dizisi en yeni işlemle başlar. Başlatılan işlemi `id` ile eşleştirin. Her kayıt `action`, `stage`, `started`, `finished` ve varsa `error` taşır. `finished=0` işlemin sürdüğünü belirtir. Aşamalar `connecting`, `applying` ve envanter bekleyen işlemler için `inventory` olabilir. Son durumlar `ready` (doğrulandı), `failed` (başarısız), `pending` (sonuç doğrulanamadı) ve `interrupted` (merkez yeniden başladı) şeklindedir. Belirsiz sonuçta otomatik tekrar yapılmaz.
+
+SSH ile `rotate` sırasında eski anahtar, yeni anahtarla ilk servis envanteri kaydedilene kadar çalışır. Yeni anahtar 10 dakika içinde yalnızca `inventory`, `pending` veya `interrupted` aşamasında `POST /agent/sync` ile etkinleşebilir. Log ve ölçüm istekleri anahtarı etkinleştiremez. Başarısız kurulumda eski anahtar korunur. Ayrı `POST /agents/{id}/rotate` ucu elle yenileme içindir ve önceki anahtarı hemen iptal eder.
 
 SSH işlemleri için merkez adresi gerekir. Eksik onay veya geçersiz alanlar `400`, kapalı işlem `403`, yanlış IP, değişen parmak izi veya çakışan işlem `409`, hız sınırı `429` döndürür. Kaldırılan veya bakımı süren kayıtta anahtar yenileme kapalıdır. `GET /overview` içindeki `removedAt>0` kayıtları çevrimdışı arşiv kayıtlarıdır. Adın sonuna kayıt numarası eklenir. Aynı adla yeniden kurulum yeni bir kimlik alır. Önceki loglar ve alarmlar eski kimlik üzerinden sorgulanabilir.
 
@@ -308,10 +315,13 @@ Ajanlar aşağıdaki üç uca `Authorization: Bearer <ajan anahtarı>` ile bağl
 
 - Boyutlar bayt, sıcaklık °C, kullanım değerleri 0–100 arasındadır. Okunamayan CPU, RAM, kart kullanımı, sıcaklık veya kart belleği `null` olabilir. Sıfır geçerli bir ölçümdür.
 - `gpuStatus` kartlar okunabiliyorsa `ok`, araç yoksa `unsupported`, aygıt erişimi veya sorgu başarısızsa `unavailable` olur. Son iki durumda `gpus` boştur.
+- İsteğe bağlı `gpuReason` alanı `unsupported` için `smi_missing`, `unavailable` için `device_hidden`, `permission_denied`, `version_mismatch`, `driver_unavailable`, `timeout`, `no_device`, `invalid_output` veya `query_failed` olabilir. Başarılı sorguda gönderilmez. Ham sürücü çıktısı kabul edilmez.
 - En az bir ölçüm gerekir. Gövde en fazla 64 KiB, liste başına sınır 32 aygıttır. Yinelenen bağlama noktaları ve GPU numaraları, kapasiteyi aşan değerler ve bilinmeyen alanlar reddedilir.
 - Başarılı istekte `{"ok":true}` döner. Her dakika aynı ajanın önceki örneği yenilenir. Yeni kayıt geldiğinde 24 saatlik pencerenin öncesindeki dakika kayıtları temizlenir. Loglar ve alarmlar bu işlemden etkilenmez. Ölçüm paketi envanter bağlantı zamanını yenilemez.
 
 ### POST /agent/sync
+
+`X-Logscope-Access` başlığındaki iki boolean değer sırasıyla Docker keşfinin açık olduğunu ve ajanın `/dev/nvidiactl` aygıtını gördüğünü belirtir. Örneğin `true,false` Docker keşfi açıkken NVIDIA aygıtının görünmediğini bildirir. Bu başlık makineye izin vermez. Önce merkezi güncelleyin.
 
 Faz 13 ajanı isteğe bağlı `X-Logscope-Build` başlığını gönderir. Biçim `mimari:sha256:süreç-kimliği` şeklindedir. Mimari `amd64` veya `arm64` olabilir. Özet 64 küçük onaltılık karakterdir. Son alan her süreçte yeniden üretilir. Bu başlık kimlik doğrulaması için kullanılmaz. Başlık göndermeyen eski ajanlar izlenmeye devam eder.
 

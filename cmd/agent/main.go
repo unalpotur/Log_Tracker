@@ -40,6 +40,8 @@ func main() {
 		}
 		return
 	}
+	_, gpuErr := os.Stat("/dev/nvidiactl")
+	c.Access = fmt.Sprintf("%t,%t", !*noDocker, gpuErr == nil)
 	// Read the running inode once, even when an upgrade has replaced the path.
 	if exe, err := os.Open("/proc/self/exe"); err == nil {
 		h := sha256.New()
