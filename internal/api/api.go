@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -30,6 +31,9 @@ import (
 var schema string
 
 type Server struct {
+	proxies             []netip.Prefix
+	accountAttempts     map[string]loginLimit
+	enrollments         map[int64]enrollment
 	readers             *sql.DB
 	db                  *sql.DB
 	analyzer            *analysis.Analyzer
@@ -66,6 +70,10 @@ func Open(path, password string, demo bool) (*Server, error) {
 	} else if !passwordLongEnough(password) {
 		return nil, errors.New("LOGSCOPE_PASSWORD en az 4 karakter olmalı")
 	}
+	proxies, err := proxyNetworks(os.Getenv("LOGSCOPE_TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("sqlite", sqliteDSN(path))
 	if err != nil {
 		return nil, err
@@ -84,7 +92,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]panelSession{}, loginAttempts: map[string][]time.Time{}}
+	s := &Server{db: db, proxies: proxies, accountAttempts: map[string]loginLimit{}, enrollments: map[int64]enrollment{}, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]panelSession{}, loginAttempts: map[string][]time.Time{}}
 	s.analyzer = analysis.New(os.Getenv("LOGSCOPE_AI_SOCKET"), demo)
 	s.logUpdates = make(chan struct{})
 	s.previews = make(map[string]cleanupPreview)
@@ -198,6 +206,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		mux.HandleFunc("POST /api/v1/logout", s.logout)
 		for pattern, fn := range map[string]http.HandlerFunc{
 			"GET /api/v1/session":                       s.sessionInfo,
+			"GET /api/v1/session/mfa":                   s.mfa,
+			"POST /api/v1/session/mfa/setup":            s.mfa,
+			"PUT /api/v1/session/mfa":                   s.mfa,
 			"PUT /api/v1/session/password":              s.changePassword,
 			"GET /api/v1/access":                        s.accessList,
 			"GET /api/v1/audit":                         s.auditList,
@@ -279,7 +290,17 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 				return
 			}
 		}
-		protected.ServeHTTP(w, r)
+		if r.TLS != nil && !s.demo {
+			h := r.Host
+			if host, _, err := net.SplitHostPort(h); err == nil {
+				h = host
+			}
+			h = strings.Trim(h, "[].")
+			if net.ParseIP(h) == nil && strings.Contains(h, ".") {
+				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+			}
+		}
+		protected.ServeHTTP(w, s.forwarded(r))
 	})
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

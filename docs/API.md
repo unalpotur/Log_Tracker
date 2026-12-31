@@ -26,6 +26,12 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 )
 ```
 
+İki adımlı doğrulama açıksa `POST /login` gövdesine `code` alanında güncel altı haneli kodu veya tek kullanımlık kurtarma kodunu ekleyin. Kurtarma doğrulamayı kapatır. Altı başarısız denemeden sonra kullanıcı başına artan bekleme uygulanır. `429` yanıtındaki `Retry-After` saniye cinsindendir.
+
+- `GET /session/mfa` oturum sahibinin `enabled` durumunu verir.
+- `POST /session/mfa/setup` gövdesi `{"current":"…"}` olmalıdır. Dönen `secret` aynı oturuma beş dakika bağlı kalır.
+- `PUT /session/mfa` için `{"enabled":true,"current":"…","code":"…"}` gönderin. Başarılı yanıttaki `recovery` yalnızca bir kez gösterilir. Kapatmak için `enabled` değerini `false` yaparak yeni bir uygulama kodu girin. Zaman adımı 30 saniyedir. Kullanılan adım kabul edilmez. Değişiklik diğer oturumları kapatır.
+
 ## Kullanıcılar ve müşteri kapsamı
 
 `GET /session` ve `GET /overview` içindeki `user` alanı `{"id":3,"username":"ayse","role":"operator"}` biçimindedir. Kurulum yöneticisinin numarası `0` olur. Ajan nesnesinin `group` alanı müşteri adını, atama yoksa boş metin içerir. `installURL` yalnızca yöneticiye gösterilir. Ajanların Bearer anahtarları panel oturumu açmaz.

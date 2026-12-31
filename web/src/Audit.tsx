@@ -46,6 +46,7 @@ const categories = {
 const actions: Record<string, string> = {
   'session.login': 'Oturum açma',
   'session.logout': 'Oturumu kapatma',
+  'session.mfa': 'İki adımlı doğrulama',
   'session.password': 'Parola değiştirme',
   'access.denied': 'Yetkisiz erişim',
   'access.user_create': 'Kullanıcı oluşturma',

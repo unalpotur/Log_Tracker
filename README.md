@@ -58,7 +58,13 @@ sudo systemctl status logscope-server --no-pager
 
 Önce ajanların erişebileceği tam merkez adresini (örneğin `https://logs.example.com:8443`), ardından yönetici parolasını girin. `0.0.0.0` sunucunun dinleme adresidir. Bağlantı adresinde sunucunun IP adresini veya DNS adını kullanın. Parola en az 4 karakter olmalı ve tek tırnak içermemelidir. TLS kurulumunda merkez `0.0.0.0:8443` üzerinde dinler. Erişimi güvenlik duvarında yönetim ağı ve ajan adresleriyle sınırlayın. Örnek panel adresi `https://logs.example.com:8443` yerine kendi DNS adınızı kullanın.
 
-Sertifika ile anahtar `/etc/logscope/chain.pem` ve `/etc/logscope/key.pem` konumlarına kopyalanır. Sertifika yenilenince bu kopyaları da yenileyin ve merkezi yeniden başlatın. Özel bir sertifika otoritesi kullanıyorsanız yönetici tarayıcısında bu otoriteye güven tanımlayın. İlk merkez kurulumunda şu biçimi kullanabilirsiniz.
+Kurulum sertifikayı ve özel anahtarı `/etc/logscope-tls` dizinine koyar. `logscope-tls` grubunu sadece merkez servisi için ayırın. Yenileme için paketten `sudo ./renew-tls.sh /tam/yol/fullchain.pem /tam/yol/privkey.pem` çalıştırın. Merkez yeni HTTPS bağlantılarında dosyaları 10 saniyede en fazla bir kez kontrol eder. Geçersiz bir çift gelirse çalışan süreç son geçerli çifti korur. Yenilemeden sonra yeni bir bağlantıyla son kullanma tarihini kontrol edin.
+
+Eski `LoadCredential` kurulumunda önce merkez paketini güncelleyin. `sudo ./renew-tls.sh /etc/logscope/chain.pem /etc/logscope/key.pem` ile ilk kopyayı oluşturun. `sudoedit /etc/systemd/system/logscope-server.service.d/tls.conf` ile yalnızca sertifika ve anahtarın iki `LoadCredential` satırını kaldırın. `[Service]` içine `SupplementaryGroups=logscope-tls` ekleyin. `ExecStart` içindeki iki yolu `-tls-cert /etc/logscope-tls/chain.pem -tls-key /etc/logscope-tls/key.pem` yapın. Özel ajan CA ayarlarını koruyun. Bu ilk geçişte `sudo systemctl daemon-reload && sudo systemctl restart logscope-server` çalıştırın. Sonraki sertifika yenilemelerinde yeniden başlatma gerekmez.
+
+Tam alan adlarında HTTPS yanıtı bir yıllık HSTS içerir. Vekil arkasında yalnızca denetlediğiniz vekilleri `LOGSCOPE_TRUSTED_PROXIES` ile virgülle ayrılmış IP veya CIDR olarak belirtin. Vekilde istemci adresini doğru yazdırın. Varsayılan ayarda `X-Forwarded-For` kullanılmaz.
+
+ Özel bir sertifika otoritesi kullanıyorsanız yönetici tarayıcısında bu otoriteye güven tanımlayın. İlk merkez kurulumunda şu biçimi kullanabilirsiniz.
 
 ```bash
 sudo ./install-server.sh --tls /tam/yol/fullchain.pem /tam/yol/privkey.pem --agent-ca /tam/yol/rootCA.pem
@@ -108,6 +114,12 @@ Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etki
 **Yükseltme** için merkez veritabanını ve bildirim anahtarını yedekleyin. Yalnızca merkez sunucuyu güncellemeniz yeterlidir. İlk açılışta erişim ve denetim tabloları eklenir. Kurulum yöneticisi `LOGSCOPE_PASSWORD` ile çalışır ve panelden silinemez. Diğer hesaplar, [Argon2id ile türetilen parola özetleri](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) ve üyelikleriyle birlikte SQLite yedeğine dahildir. Eski bir yedeğe döndüğünüzde erişim izinlerini ve devre dışı hesapları tekrar kontrol edin.
 
 ![Örnek hesaplarla müşteri grupları, grupsuz ajanlar ve kullanıcı yetkileri](docs/access.png)
+
+### İki adımlı giriş
+
+**Hesabım → İki adımlı doğrulama** ekranında parolanızı doğrulayın. Anahtarı doğrulama uygulamasına zamana dayalı hesap olarak ekleyin. Beş dakika içinde altı haneli kodla onaylayın. Tek kullanımlık kurtarma kodunu ayrı, güvenli bir yere kaydedin. Telefon kaybolursa giriş sırasında parola ile birlikte bu kodu girin. Kurtarma doğrulamayı kapatır. Yeniden kurulum yapın. Doğrulama ayarı değişince diğer oturumlar kapanır. Sistem saatlerinin eşit olduğundan emin olun.
+
+Kullanıcı başına altıncı başarısız denemeden itibaren bekleme süresi 15 saniyeden başlayıp 16 dakikaya kadar çıkar. IP başına dakikada sekiz başarısız giriş sınırı da geçerlidir.
 
 ### Denetim günlüğü
 
@@ -653,7 +665,7 @@ sudo sqlite3 /var/lib/logscope/logscope.db ".backup '$backup'"
 sudo sqlite3 "$backup" 'PRAGMA integrity_check;'
 ```
 
-**Kanal yedeği** için veritabanı yanındaki `logscope.db.notifications.key` dosyasını da ayrı, korumalı bir konumda saklayın. Merkez, kanal bilgilerini bu anahtarla şifreler. Anahtarın izni `0600` olmalı, dosyayı merkez servis hesabı okuyabilmelidir. Yedekten dönüşte anahtarı geri yüklenen veritabanının tam adına `.notifications.key` eklenmiş konuma geri koyun. Anahtar okunamıyorsa loglar alınır, dış gönderimler durur. Merkez yeniden başlatıldıktan sonra bekleyen bildirimler devam eder. Deneme amaçlı geri yüklemede dış erişimi önce sınırlayın.
+**Bildirim ve iki adımlı giriş yedeği** için veritabanı yanındaki `logscope.db.notifications.key` dosyasını da ayrı, korumalı bir konumda saklayın. Merkez, kanal bilgilerini ve doğrulama anahtarlarını bu dosyayla şifreler. Dosya kaybolursa doğrulama uygulaması kodları da denetlenemez. Anahtarın izni `0600` olmalı, dosyayı merkez servis hesabı okuyabilmelidir. Yedekten dönüşte anahtarı geri yüklenen veritabanının tam adına `.notifications.key` eklenmiş konuma geri koyun. Anahtar okunamıyorsa loglar alınır, dış gönderimler durur. Merkez yeniden başlatıldıktan sonra bekleyen bildirimler devam eder. Deneme amaçlı geri yüklemede dış erişimi önce sınırlayın.
 
 Ajan anahtarı kaybolursa ajan ayrıntısında **Anahtarı yenile** seçin. Eski anahtar geçersiz olur. İlgili makinede `sudoedit /etc/logscope/agent.env` ile `LOGSCOPE_TOKEN` değerini değiştirin ve `sudo systemctl restart logscope-agent` çalıştırın. Merkez parolası `/etc/logscope/server.env` içindedir. Bu iki dosya yalnızca root tarafından okunmalıdır.
 

@@ -22,7 +22,7 @@ var channelNames = map[string]string{"email": "E-posta", "telegram": "Telegram",
 
 func (s *Server) initNotifications(path string) error {
 	var configured bool
-	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM notification_channels)").Scan(&configured); err != nil {
+	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM notification_channels) OR EXISTS(SELECT 1 FROM panel_mfa)").Scan(&configured); err != nil {
 		return err
 	}
 	vault, err := notify.OpenVault(path, configured)

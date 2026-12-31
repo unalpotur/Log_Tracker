@@ -162,3 +162,31 @@ test('Paylaşılan demoda hesap yönetimi ve kişisel parola formu yok', async (
   await expect(page.getByRole('button', { name: 'Hesabım' })).toHaveCount(0)
   await expect(page.locator('input[type=password]')).toHaveCount(0)
 })
+
+test('İki adımlı doğrulama kurulumu telefonda taşmaz ve altı hane ister', async ({ page }) => {
+  const server = 'http://127.0.0.1:17871/'
+  const password = process.env.TEST_LOGSCOPE_PASSWORD!
+  await page.setViewportSize({ width: 320, height: 650 })
+  expect((await page.request.post(server + 'api/v1/login', { data: { password } })).ok()).toBeTruthy()
+  await page.goto(server + '#agents')
+  await page.getByRole('button', { name: 'Hesabım' }).click()
+  await page.getByRole('button', { name: 'İki adımlı doğrulama' }).click()
+  await page.getByLabel('Mevcut parola').fill(password)
+  await page.getByRole('button', { name: 'Kurulumu başlat' }).click()
+  const key = page.locator('.factor-setup code')
+  await expect(key).toBeVisible()
+  expect(
+    await key.evaluate(
+      (el) =>
+        (el.textContent?.length ?? 0) >= 16 &&
+        el.getBoundingClientRect().right <= 320 &&
+        el.scrollWidth <= el.clientWidth,
+    ),
+  ).toBeTruthy()
+  const code = page.getByLabel('Uygulama kodu')
+  await code.fill('000')
+  expect(await code.evaluate((el) => (el as HTMLInputElement).validity.patternMismatch)).toBeTruthy()
+  await page.keyboard.press('Escape')
+  await expect(key).toHaveCount(0)
+  expect((await (await page.request.get(server + 'api/v1/session/mfa')).json()).enabled).toBeFalsy()
+})

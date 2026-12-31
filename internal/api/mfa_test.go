@@ -1,0 +1,98 @@
+package api
+
+import (
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/pquerna/otp/totp"
+)
+
+func TestTwoFactorLifecycleAndRecovery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	f := start(t, path)
+	f.login()
+	old := f.signIn("admin", pass, 200)
+	var draft struct{ Secret string }
+	f.call("POST", "session/mfa/setup", object{"current": pass}, "", 200, &draft)
+	code, err := totp.GenerateCode(draft.Secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := object{"enabled": true, "current": pass, "code": code}
+	old.call("PUT", "session/mfa", body, "", 409, nil)
+	var saved struct{ Recovery string }
+	f.call("PUT", "session/mfa", body, "", 200, &saved)
+	if len(saved.Recovery) < 32 {
+		t.Fatal("missing recovery code")
+	}
+	old.call("GET", "session", nil, "", 401, nil)
+	var stored []byte
+	if err = f.s.db.QueryRow("SELECT secret FROM panel_mfa").Scan(&stored); err != nil || strings.Contains(string(stored), draft.Secret) {
+		t.Fatal("secret stored as plaintext", err)
+	}
+	if f.n("SELECT count(*) FROM audit_events WHERE instr(detail,'"+saved.Recovery+"') OR instr(detail,'"+draft.Secret+"')") != 0 {
+		t.Fatal("credential in audit trail")
+	}
+	f.h.Close()
+	f.s.Close()
+	f = start(t, path)
+	f.call("POST", "login", object{"password": pass}, "", 401, nil)
+	f.call("POST", "login", object{"password": pass, "code": code}, "", 401, nil)
+	current, err := totp.GenerateCode(draft.Secret, time.Now().Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.call("POST", "login", object{"password": pass, "code": current}, "", 200, nil)
+	f.call("POST", "login", object{"password": pass, "code": current}, "", 401, nil)
+	f.call("POST", "login", object{"password": pass, "code": saved.Recovery}, "", 200, nil)
+	if f.n("SELECT count(*) FROM panel_mfa") != 0 {
+		t.Fatal("recovery not consumed")
+	}
+	f.login()
+}
+func TestProxyScopeAndAccountDelay(t *testing.T) {
+	t.Setenv("LOGSCOPE_TRUSTED_PROXIES", "192.0.2.5,2001:db8::/48")
+	f := start(t, ":memory:")
+	r := httptest.NewRequest("GET", "https://logs.example.org/healthz", nil)
+	r.Header.Set("X-Forwarded-For", "203.0.113.7, 198.51.100.1, 2001:db8::1")
+	r.RemoteAddr = "192.0.2.6:4444"
+	if f.s.forwarded(r).RemoteAddr != r.RemoteAddr {
+		t.Fatal("untrusted peer")
+	}
+	r.RemoteAddr = "192.0.2.5:4444"
+	if f.s.forwarded(r).RemoteAddr != "198.51.100.1:0" {
+		t.Fatal("wrong trusted hop")
+	}
+	for host, want := range map[string]bool{"logs.example.org:443": true, "127.0.0.1": false, "localhost": false} {
+		r.Host = host
+		rec := httptest.NewRecorder()
+		f.s.Handler(fstest.MapFS{}).ServeHTTP(rec, r)
+		if (rec.Header().Get("Strict-Transport-Security") != "") != want {
+			t.Fatal(host)
+		}
+	}
+	f.s.accessMu.Lock()
+	defer f.s.accessMu.Unlock()
+	at := time.Now()
+	for range 6 {
+		if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "Admin", at); !ok {
+			t.Fatal("early delay")
+		}
+	}
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "", at); ok {
+		t.Fatal("empty login bypass")
+	}
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "admin", at.Add(16*time.Second)); !ok {
+		t.Fatal("unexpected delay")
+	}
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "admin", at.Add(32*time.Second)); ok {
+		t.Fatal("delay did not grow")
+	}
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "operator", at); !ok {
+		t.Fatal("unrelated account blocked")
+	}
+}

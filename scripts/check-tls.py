@@ -21,20 +21,26 @@ def check(binary_dir, root):
     cert = root / "local.pem"
     key = root / "key.pem"
     db = root / "central.db"
-    subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-         "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost",
-         "-addext", "subjectAltName=IP:127.0.0.1"],
-        check=True, stderr=subprocess.PIPE,
-    )
+    def issue():
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+             "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost",
+             "-addext", "subjectAltName=IP:127.0.0.1"],
+            check=True, stderr=subprocess.PIPE,
+        )
+
+    issue()
     password = secrets.token_urlsafe(32)
     member_password = secrets.token_urlsafe(32)
     jar = http.cookiejar.CookieJar()
-    client = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}),
-        urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(cert))),
-        urllib.request.HTTPCookieProcessor(jar),
-    )
+    def new_client():
+        return urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(cert))),
+            urllib.request.HTTPCookieProcessor(jar),
+        )
+
+    client = new_client()
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         addr = "127.0.0.1:" + str(listener.getsockname()[1])
@@ -78,6 +84,21 @@ def check(binary_dir, root):
             server.wait(timeout=8)
 
     with running():
+        if os.getenv("CHECK_TLS_ROTATION") == "1":
+            issue()
+            # The new trust store accepts only the replacement certificate.
+            # A new handshake must retain our authenticated session.
+            client = new_client()
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    request("/api/v1/session")
+                    print("TLS rotation kept the session")
+                    break
+                except urllib.error.URLError as exc:
+                    if not isinstance(exc.reason, ssl.SSLCertVerificationError) or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.4)
         settings = request("/api/v1/protection")
         assert not settings["retention"]["automatic"] and settings["masking"]["credentials"]
         masked = request("/api/v1/protection/mask-preview", {

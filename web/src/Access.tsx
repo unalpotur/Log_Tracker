@@ -25,6 +25,7 @@ import {
 } from './api'
 import { ErrorNote, Modal } from './ui'
 import './access.css'
+import { TwoFactor } from './TwoFactor'
 
 type AccountRow = User & { enabled: boolean; groupIds: number[] }
 type Group = { id: number; name: string; agentIds: number[] }
@@ -115,6 +116,8 @@ function PasswordField({ optional = false }: { optional?: boolean }) {
 
 export function Account({ user, close, help }: { user: User; close: () => void; help: () => void }) {
   const [editing, setEditing] = useState(false)
+  const [factor, show] = useState(false)
+  if (factor) return <TwoFactor close={close} />
   if (editing)
     return (
       <AccessForm
@@ -159,6 +162,9 @@ export function Account({ user, close, help }: { user: User; close: () => void; 
           <KeyRound /> Parolamı değiştir
         </button>
       )}
+      <button className="secondary" onClick={() => show(true)}>
+        <ShieldCheck /> İki adımlı doğrulama
+      </button>
       {user.role === 'admin' && (
         <a href="#access" className="link" onClick={close}>
           <UsersRound /> Erişim yönetimi

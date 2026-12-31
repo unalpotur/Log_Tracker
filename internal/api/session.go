@@ -62,7 +62,7 @@ func (u identity) allows(pattern string) bool {
 		return true
 	}
 	switch pattern {
-	case "GET /api/v1/session", "PUT /api/v1/session/password",
+	case "GET /api/v1/session/mfa", "POST /api/v1/session/mfa/setup", "PUT /api/v1/session/mfa", "GET /api/v1/session", "PUT /api/v1/session/password",
 		"GET /api/v1/overview", "GET /api/v1/logs", "GET /api/v1/logs/stream", "GET /api/v1/alarms",
 		"GET /api/v1/agents/{id}/sources", "GET /api/v1/agents/{id}/metrics", "GET /api/v1/sources/{id}/replacements":
 		return u.Role == "operator" || u.Role == "viewer"
@@ -153,7 +153,7 @@ const passwordHint = "Parola en az 4 karakter, en fazla 1024 bayt olmalı."
 
 // Called with accessMu held. Reserve the attempt before the expensive hash.
 // A successful sign-in cannot clear failures against other accounts.
-func (s *Server) allowAttempt(w http.ResponseWriter, r *http.Request) (func(), bool) {
+func (s *Server) allowAttempt(w http.ResponseWriter, r *http.Request, username string) (func(), bool) {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	t := time.Now()
 	for host, times := range s.loginAttempts {
@@ -168,16 +168,22 @@ func (s *Server) allowAttempt(w http.ResponseWriter, r *http.Request) (func(), b
 	}
 	attempts := s.loginAttempts[ip]
 	if len(attempts) >= 8 {
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, 61-int(t.Sub(attempts[0])/time.Second))))
 		fail(w, 429, "Bir dakika sonra tekrar deneyin.")
 		return nil, false
 	}
+	accountSuccess, ok := s.reserveAccount(w, username, t)
+	if !ok {
+		return nil, false
+	}
 	s.loginAttempts[ip] = append(attempts, t)
-	return func() { s.loginAttempts[ip] = attempts }, true
+	return func() { s.loginAttempts[ip] = attempts; accountSuccess() }, true
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
+		Code     string `json:"code"`
 		Password string `json:"password"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
@@ -190,7 +196,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if r.Context().Err() != nil {
 		return
 	}
-	success, ok := s.allowAttempt(w, r)
+	success, ok := s.allowAttempt(w, r, req.Username)
 	if !ok {
 		return
 	}
@@ -209,6 +215,20 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		valid = verifyPassword(req.Password, hash) && enabled
+	}
+	if valid {
+		var err error
+		valid, err = s.verifyFactor(r, u, strings.TrimSpace(req.Code))
+		if failed(w, err) {
+			return
+		}
+		if !valid {
+			e := auditFor(r, identity{}, "session.login")
+			e.Outcome, e.Status = "rejected", 401
+			s.recordAudit(e)
+			fail(w, 401, "Yeni bir doğrulama kodu veya kurtarma kodu girin.")
+			return
+		}
 	}
 	if !valid {
 		e := auditFor(r, identity{}, "session.login")
@@ -277,7 +297,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Yeniden oturum açın.")
 		return
 	}
-	success, ok := s.allowAttempt(w, r)
+	success, ok := s.allowAttempt(w, r, u.Username)
 	if !ok {
 		return
 	}

@@ -16,6 +16,8 @@ import (
 var auditActions = map[string]string{
 	"POST /api/v1/maintenance-windows":         "notification.window_create",
 	"DELETE /api/v1/maintenance-windows/{id}":  "notification.window_stop",
+	"PUT /api/v1/session/mfa":                  "session.mfa",
+	"POST /api/v1/session/mfa/setup":           "session.mfa",
 	"PUT /api/v1/session/password":             "session.password",
 	"POST /api/v1/access/users":                "access.user_create",
 	"PUT /api/v1/access/users/{id}":            "access.user_update",

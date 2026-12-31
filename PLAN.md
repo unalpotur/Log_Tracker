@@ -40,7 +40,7 @@
 | 23. Alarm kalitesi | Uygulandı | Gruplama, seviye ve Türkçe eşleşme |
 | 24. Panel ve sorgular | Uygulandı | Filtreler, yavaş sorgular, erişilebilirlik ve önbellek |
 | 25. Bildirim teslimi | Uygulandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
-| 26. Oturum ve sunucu güvenliği | Planlandı | İki adımlı giriş, TLS ve systemd |
+| 26. Oturum ve sunucu güvenliği | Uygulandı | Sistem servisini hedef dağıtımda doğrula |
 | 27. Veri ömrü ve bakım | Planlandı | Saklama, yedekleme ve SSH anahtarı |
 | 28. Kalite denetimleri | Planlandı | CI, testler ve belgeler |
 
@@ -311,5 +311,11 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Aynı türde bağımsız, adlandırılmış hedefleri boş yönlendirme kapsamıyla oluştur. Var olan şifreli kayıtları, kapsamları ve teslimleri koru.
 - Telegram hız sınırına uy. Aynı hedefe bekleyen açılışları özetle. İsteğe bağlı imzalı webhook sun.
 - Başka bir makinede çalışan HTTPS sağlık denetleyicisini ve systemd zamanlayıcısını paketle. Gerçek alıcı ve dış makine kurulumu işletmeciye aittir.
+
+## Faz 26 — Oturum ve sunucu güvenliği
+
+- Hesap ve IP başına giriş sınırlarını birlikte uygula. Yalnızca tanımlı vekillerden aktarılan adresleri kabul et.
+- İsteğe bağlı iki adımlı doğrulama, tek kullanımlık kurtarma ve oturum iptali sun.
+- Merkez için systemd kısıtları ve HSTS ekle. TLS dosyalarını oturumu kesmeden yenile. GPU ajanının izinlerini koru.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

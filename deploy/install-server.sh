@@ -38,6 +38,7 @@ if (( ${#password} < 4 )) || [[ $password == *"'"* ]]; then echo "En az 4 karakt
 read -rsp "Parolayı tekrarlayın: " confirm
 printf '\n'
 if [[ $password != "$confirm" ]]; then echo "Parolalar eşleşmiyor." >&2; exit 1; fi
+if (( tls )); then ./renew-tls.sh "$cert" "$key"; fi
 install -d -m 0700 /etc/logscope
 printf "LOGSCOPE_PASSWORD='%s'\n" "$password" > /etc/logscope/server.env
 unset password confirm
@@ -45,15 +46,12 @@ install -m 0755 ./logscope-server /usr/local/bin/logscope-server
 install -m 0644 ./logscope-server.service /etc/systemd/system/logscope-server.service
 if (( tls )); then
   printf 'LOGSCOPE_PUBLIC_URL=%s\n' "$public" >> /etc/logscope/server.env
-  install -m 0600 "$cert" /etc/logscope/chain.pem
-  install -m 0600 "$key" /etc/logscope/key.pem
   install -d -m 0755 /etc/systemd/system/logscope-server.service.d
   cat >/etc/systemd/system/logscope-server.service.d/tls.conf <<'CONF'
 [Service]
-LoadCredential=chain.pem:/etc/logscope/chain.pem
-LoadCredential=key.pem:/etc/logscope/key.pem
+SupplementaryGroups=logscope-tls
 ExecStart=
-ExecStart=/usr/local/bin/logscope-server -db /var/lib/logscope/logscope.db -addr 0.0.0.0:8443 -tls-cert /run/credentials/%n/chain.pem -tls-key /run/credentials/%n/key.pem
+ExecStart=/usr/local/bin/logscope-server -db /var/lib/logscope/logscope.db -addr 0.0.0.0:8443 -tls-cert /etc/logscope-tls/chain.pem -tls-key /etc/logscope-tls/key.pem
 CONF
   if [[ -n $ca ]]; then
     install -m 0600 "$ca" /etc/logscope/server-agent-ca.pem

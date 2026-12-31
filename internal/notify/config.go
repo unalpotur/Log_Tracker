@@ -176,3 +176,18 @@ func (v Vault) Read(kind string, data []byte) (Config, error) {
 	err = json.Unmarshal(raw, &c)
 	return c, err
 }
+
+// Separate context strings bind opaque values to the owning account.
+func (v Vault) SealSecret(context, secret string) ([]byte, error) {
+	if v.aead == nil {
+		return nil, errors.New("merkez anahtarı kullanılamıyor")
+	}
+	return v.aead.Seal(nil, nil, []byte(secret), []byte(context)), nil
+}
+func (v Vault) OpenSecret(context string, data []byte) (string, error) {
+	if v.aead == nil {
+		return "", errors.New("merkez anahtarı kullanılamıyor")
+	}
+	result, err := v.aead.Open(nil, nil, data, []byte(context))
+	return string(result), err
+}

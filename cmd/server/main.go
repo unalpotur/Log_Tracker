@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"log"
@@ -111,7 +112,12 @@ func main() {
 	}
 	log.Printf("Logscope %s://%s (demo=%t)", scheme, listener.Addr(), *demo)
 	if *cert != "" {
-		err = server.ServeTLS(listener, *cert, *key)
+		loader, errLoad := certificateLoader(*cert, *key, 10*time.Second)
+		if errLoad != nil {
+			log.Fatal(errLoad)
+		}
+		server.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: loader}
+		err = server.ServeTLS(listener, "", "")
 	} else {
 		err = server.Serve(listener)
 	}

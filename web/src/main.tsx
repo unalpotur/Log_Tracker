@@ -58,13 +58,14 @@ const links = [
 
 function Login({ onSuccess }: { onSuccess: () => void }) {
   const [username, setUsername] = useState('admin')
+  const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit() {
     setBusy(true)
     try {
-      await api('login', 'POST', { username, password })
+      await api('login', 'POST', { username, password, code })
       sessionChanged()
       onSuccess()
     } catch (e) {
@@ -105,6 +106,18 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          Doğrulama kodu (açıksa)
+          <input
+            autoComplete="one-time-code"
+            type="text"
+            spellCheck={false}
+            autoCapitalize="none"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="Uygulama veya kurtarma kodu"
           />
         </label>
         <ErrorNote text={error} />

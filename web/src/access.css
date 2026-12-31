@@ -254,3 +254,18 @@
 .access-form :focus-visible {
   scroll-margin-block: 12px 96px;
 }
+
+.factor-setup code {
+  display: block;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  letter-spacing: 0.04em;
+}
+.factor-setup p {
+  line-height: 1.5;
+}
+.factor-setup button {
+  min-height: 44px;
+}
