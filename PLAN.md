@@ -29,6 +29,7 @@
 | 14.1. GPU hızlandırma ve model seçimi | Uygulandı, RTX 3050 üzerinde CUDA ve CPU geçişleri denendi | Farklı NVIDIA kartları, bellek yükleri ve büyük modellerde gecikme ölçümü |
 | 15. Erişim yönetimi | Uygulandı, API ve tarayıcıda müşteri ayrımı doğrulandı | Kurumun kullanıcılarını, grup atamalarını ve bildirim alıcılarını doğrulama |
 | 16. Denetim günlüğü | Uygulandı, yetkiler ve işlem geçmişi API ve tarayıcıda doğrulandı | Kurumun denetim kayıtları için saklama ve yedekleme süresini belirleme |
+| 17. Planlı bakım | Uygulandı, yeniden başlatma ve bir dakikalık otomatik bitiş yerel test alıcısıyla doğrulandı | Onaylı bir alıcıyla gerçek bakım takvimini deneme |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -86,7 +87,7 @@
 
 - Yerel kalıcı kuyruk, journald okuma imleçleri, hızlı log rotasyonuna dayanıklılık ve uzun kesinti testleri.
 - Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
-- Bakım pencereleri ve yönlendirme politikaları. Eşikler, kaynak sessize alma ve bildirim kanalları Faz 7 kapsamındadır.
+- Bildirim yönlendirme politikaları. Eşikler, kaynak sessize alma ve bildirim kanalları Faz 7, planlı bakım Faz 17 kapsamındadır.
 - İmzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15, denetim izi Faz 16 kapsamında uygulandı.
 - Hacim gerektirirse PostgreSQL veya Loki için karşılaştırmalı yük testi, veri aktarımı ve geri dönüş provası.
 
@@ -205,5 +206,13 @@
 - Kurulum ve bakım boyunca aynı kaydın sonucunu güncelle. Doğrulanamayan işlemi ve merkez yeniden başladığında yarıda kalan işi ayrı göster.
 
 **Kabul ölçütü** — İzleyici, operatör ve demo günlük verisi okuyamaz. SQLite değişikliği ve denetim kaydı birlikte tamamlanır. Hesap silme, log temizliği veya yeniden başlatma geçmişi silmez. Sayfalama sırasında yeni kayıt gelirse eski sayfalarda satır tekrarlanmaz.
+
+## Faz 17 — Planlı bakım
+
+- **Bildirimler → Planlı bakım** üzerinden yöneticiye tüm ajan veya takip edilen tek bir systemd servisi ya da Docker konteyneri için süreli bildirim erteleme olanağı ver. Hemen başlatma, ileri tarih, iptal, erken bitirme ve geçmişi destekle.
+- Bakım sürerken takip, ölçüm ve alarm değerlendirmesini sürdür. Etkilenen ajan, kaynak, açık alarm ve bekleyen gönderimlerde bitiş saatini göster.
+- Planı ve işlem kaydını birlikte sakla. Bakım notunu yalnızca yöneticilere göster ve denetim günlüğüne ekleme.
+
+**Kabul ölçütü** — Çakışan planlar reddedilir. Aynı ajanın diğer kaynaklarına ait bildirimler devam eder. Bakım sırasında açılıp kapanan olay mesaj üretmez. Açık kalan yeni olay için kanal başına güncel tekrar sayısıyla tek açılış sıraya girer. Önceden bildirilmiş olayın kapanışı kaybolmaz. Merkez yeniden başlasa da plan korunur. Bakımın bitmesi kalıcı sessize alma ayarını değiştirmez.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

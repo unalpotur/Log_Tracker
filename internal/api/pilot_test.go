@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"logscope/internal/collector"
+	"logscope/internal/model"
+	"logscope/internal/notify"
 )
 
 // Opt in only. No existing source is selected. The API and its database are temporary.
@@ -258,4 +260,51 @@ func TestDockerReplacementPilot(t *testing.T) {
 		t.Fatal("unexpected Compose history or alarms")
 	}
 	t.Log("Compose force-recreate: changed ID, one watch, both logs and alarms, no false outage")
+}
+
+// Run the real dispatcher across both wall-clock boundaries. Only the
+// transport is replaced, so this test cannot contact a notification service.
+func TestMaintenanceWindowPilot(t *testing.T) {
+	if os.Getenv("LOGSCOPE_PILOT") != "1" {
+		t.Skip("set LOGSCOPE_PILOT=1 for the one-minute maintenance pilot")
+	}
+	f := start(t, filepath.Join(t.TempDir(), "window.db"))
+	at := now() - minute
+	key := watchForTest(t, f, at)
+	f.call("PUT", "notifications/webhook", notify.Config{Enabled: true, URL: "https://example.org/test"}, "", 200, nil)
+	sink := &fixtureSender{}
+	f.s.sender = sink
+	start := now() + 1500
+	input := windowRequest(1, 0, start)
+	input["durationMinutes"] = 1
+	var plan maintenanceWindow
+	f.call("POST", windowsPath, input, "", 200, &plan)
+	if plan.Ends != start+minute {
+		t.Fatal(plan)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
+	done := make(chan struct{})
+	go func() { defer close(done); f.s.RunNotifications(ctx) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(time.Until(time.UnixMilli(start + 100)))
+	f.call("POST", "agent/batch", model.Batch{SourceID: 1, From: at, To: at + 2, Events: []model.Event{
+		{UID: "a", At: at, Message: "ERROR pilot"},
+		{UID: "b", At: at + 1, Message: "ERROR pilot"},
+	}}, key, 200, nil)
+	for f.n("SELECT count(*) FROM deliveries WHERE state='sent'") == 0 {
+		if ctx.Err() != nil {
+			t.Fatal("notification did not resume")
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	var finished int64
+	if err := f.s.db.QueryRow("SELECT finished FROM deliveries WHERE state='sent'").Scan(&finished); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	<-done
+	if finished < plan.Ends || len(sink.events) != 1 || sink.events[0].Count != 2 || sink.events[0].Event != "opened" {
+		t.Fatal("unexpected maintenance delivery", finished, plan, sink.events)
+	}
+	t.Logf("One opening with both occurrences delivered %d ms after scheduled end", finished-plan.Ends)
 }

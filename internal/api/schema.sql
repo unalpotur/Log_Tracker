@@ -167,3 +167,16 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 CREATE INDEX IF NOT EXISTS audit_by_time ON audit_events(at);
 CREATE INDEX IF NOT EXISTS audit_by_outcome ON audit_events(outcome,id);
+
+-- Maintenance changes notification eligibility, never the agent's tracking
+-- state. A NULL source covers the whole machine, including agent alarms.
+CREATE TABLE IF NOT EXISTS maintenance_windows (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ agent_id INTEGER NOT NULL REFERENCES agents(id),
+ source_id INTEGER REFERENCES sources(id),
+ starts INTEGER NOT NULL, ends INTEGER NOT NULL CHECK(ends>starts),
+ note TEXT NOT NULL, created_by TEXT NOT NULL,
+ stopped INTEGER NOT NULL DEFAULT 0, stopped_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS windows_by_agent ON maintenance_windows(agent_id,ends,starts) WHERE stopped=0;
+CREATE INDEX IF NOT EXISTS windows_by_end ON maintenance_windows(ends) WHERE stopped=0;

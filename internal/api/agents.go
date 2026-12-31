@@ -289,27 +289,29 @@ func (s *Server) sources(w http.ResponseWriter, r *http.Request) {
 	rows, err := tx.Query(`SELECT s.id,kind,key,name,detail,state,present,tracked,since,cursor,issue,rule,
  COALESCE(p.threshold,1),COALESCE(p.window_min,5),COALESCE(p.repeat_min,0),COALESCE(p.quiet_min,0),COALESCE(p.muted,0),
         (SELECT count(*) FROM alarms WHERE source_id=s.id AND resolved IS NULL), COALESCE(h.enabled,1),COALESCE(r.config,'null'),
-        COALESCE(d.automatic,1),COALESCE(d.project,''),COALESCE(d.service,''),COALESCE(d.one_off,0)
+        COALESCE(d.automatic,1),COALESCE(d.project,''),COALESCE(d.service,''),COALESCE(d.one_off,0),
+        coalesce((SELECT ends FROM maintenance_windows w WHERE w.agent_id=s.agent_id AND w.stopped=0
+        AND (w.source_id IS NULL OR w.source_id=s.id) AND ? BETWEEN w.starts AND w.ends-1),0)
         FROM sources s LEFT JOIN source_policies p ON p.source_id=s.id LEFT JOIN source_health h ON h.source_id=s.id
         LEFT JOIN source_rules r ON r.source_id=s.id
         LEFT JOIN docker_tracking d ON d.source_id=s.id
-        WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, id)
+        WHERE s.agent_id=? ORDER BY tracked DESC,present DESC, name COLLATE NOCASE`, now(), id)
 	if failed(w, err) {
 		return
 	}
 	defer rows.Close()
 	result := []object{}
 	for rows.Next() {
-		var id, since, cursor, alarms int64
+		var id, since, cursor, alarms, pauseUntil int64
 		var kind, key, name, detail, state, issue, rule, rules string
 		var present, tracked, healthEnabled bool
 		var p policy
 		var automatic bool
 		var compose model.Compose
-		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled, &rules, &automatic, &compose.Project, &compose.Service, &compose.OneOff)) {
+		if failed(w, rows.Scan(&id, &kind, &key, &name, &detail, &state, &present, &tracked, &since, &cursor, &issue, &rule, &p.Threshold, &p.Window, &p.Repeat, &p.Quiet, &p.Muted, &alarms, &healthEnabled, &rules, &automatic, &compose.Project, &compose.Service, &compose.OneOff, &pauseUntil)) {
 			return
 		}
-		item := object{"id": id, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "rules": json.RawMessage(rules), "policy": p, "alarms": alarms, "healthEnabled": healthEnabled}
+		item := object{"id": id, "pauseUntil": pauseUntil, "kind": kind, "key": key, "name": name, "detail": detail, "state": state, "present": present, "tracked": tracked, "since": since, "cursor": cursor, "issue": issue, "rule": rule, "rules": json.RawMessage(rules), "policy": p, "alarms": alarms, "healthEnabled": healthEnabled}
 		if kind == "docker" {
 			item["followReplacements"] = automatic && !compose.OneOff
 			if compose != (model.Compose{}) {

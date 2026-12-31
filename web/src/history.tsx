@@ -52,6 +52,15 @@ function agentCategory(category: string) {
   return category === 'agent_offline' || category === 'gpu_driver'
 }
 
+function PauseNote({ alarm }: { alarm: Alarm }) {
+  if (!alarm.pauseUntil) return null
+  return (
+    <p className="notice">
+      Planlı bakım nedeniyle dış bildirimler {when(alarm.pauseUntil)} tarihine kadar bekletiliyor.
+    </p>
+  )
+}
+
 function HealthDetail({ alarm, close, asOf }: AlarmProps) {
   // The incident can recover and disappear from the open list while it is being read.
   const { data, error } = useQuery<Page<Alarm>>('alarms?state=all&id=' + alarm.id)
@@ -64,6 +73,7 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
         <Level value={current.level} />
         <b>{[current.agent, current.source].filter(Boolean).join(' · ')}</b>
       </div>
+      <PauseNote alarm={current} />
       <div className="health-summary">
         <HeartPulse size={19} aria-hidden="true" />
         <div>
@@ -161,6 +171,7 @@ function LogAlarmDetail({ alarm, close }: AlarmProps) {
           {alarm.agent} · {alarm.source}
         </b>
       </div>
+      <PauseNote alarm={alarm} />
       <pre>{alarm.message}</pre>
       <dl>
         <div>
@@ -512,6 +523,11 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
                   )}
                   {alarm && (
                     <span className="repeats">
+                      {!!row.pauseUntil && (
+                        <small className="window-label" title={when(row.pauseUntil)}>
+                          Bakımda
+                        </small>
+                      )}
                       {health ? (
                         <>
                           <span className={row.resolution === 'recovered' ? 'accent' : ''}>

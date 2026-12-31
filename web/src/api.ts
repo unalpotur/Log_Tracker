@@ -53,6 +53,7 @@ export function gpuDiagnostic(m?: Metrics | null) {
 }
 
 export type Agent = {
+  pauseUntil?: number
   group: string
   id: number
   removedAt?: number
@@ -87,6 +88,7 @@ export type RuleSet = {
   exclude: Condition[]
 }
 export type Source = {
+  pauseUntil?: number
   id: number
   kind: 'service' | 'docker'
   key: string
@@ -123,6 +125,7 @@ export const healthKinds = {
   container_down: 'Docker durumu',
 }
 export type Alarm = Row & {
+  pauseUntil?: number
   first: number
   last: number
   count: number

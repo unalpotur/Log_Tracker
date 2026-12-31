@@ -1,6 +1,6 @@
 # Logscope
 
-Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimleri isteğe bağlıdır.
+Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimleri isteğe bağlıdır. [Planlı bakım](#planlı-bakım) sırasında seçtiğiniz makinenin veya kaynağın bildirimlerini geçici olarak bekletebilirsiniz.
 
 **Ajanlar → Sistem ölçümleri** ekranında CPU, RAM, disk ve NVIDIA GPU kullanımını makineler arasında karşılaştırabilirsiniz. Bir makineyi açarak son 24 saatin grafiğini ve ölçüm tablosunu inceleyebilirsiniz.
 
@@ -476,6 +476,20 @@ HTTPS yönetici panelinde **Bildirimler** bölümünü açın. İlk kurulumda t�
 Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderilir. Mesajda ajan ve kaynak adı, seviye, tekrar sayısı ve tanımlıysa merkez bağlantısı yer alır. Ham log metni gönderilmez. Son 50 gönderim panelde görünür. Hatalı alarm gönderimleri 15 saniye, 1 dakika ve 5 dakika sonra yeniden denenir. Test gönderimleri tekrarlanmaz. Merkez yeniden başlarsa sıradaki işler devam eder. Alıcı yanıt vermeden bağlantı koparsa tekrar teslim mümkündür. Kanal değişikliği veya kaldırma, eski hedef için sırada bekleyen gönderimleri iptal eder.
 
 Özel ağdaki SMTP veya webhook sunucusu için merkezde `LOGSCOPE_NOTIFY_PRIVATE_HOSTS` değişkenine izin verdiğiniz tam hedef adlarını veya özel IP adreslerini virgülle ayırarak yazın. Örneğin `LOGSCOPE_NOTIFY_PRIVATE_HOSTS=posta.example.internal,hooks.example.internal`. Servis kurulumunda `/etc/logscope/server.env` dosyasını kullanıp merkezi yeniden başlatın. Özel hedefler için de geçerli TLS sertifikası gerekir. Loopback ve bağlantı yereli adresleri kabul edilmez.
+
+### Planlı bakım
+
+Yönetici olarak **Bildirimler → Planlı bakım → Bakım planla** yolunu izleyin. Bu işlem yalnızca merkezdeki bildirimleri etkiler. Ajanı güncellemeniz gerekmez. Loglar, ölçümler ve alarmlar kaydedilmeye devam eder.
+
+1. Ajanı ve kapsamı seçin. Örneğin `face-engine` konteynerini yenileyecekseniz yalnızca onu seçin. Aynı makinedeki diğer servislerin, GPU’nun ve ajan bağlantısının bildirimleri devam eder. Makineyi yeniden başlatacaksanız **Tüm ajan ve kaynakları** seçeneğini kullanın.
+2. **Hemen** veya **İleri tarih** seçin. Başlangıcı önümüzdeki 365 gün içinde tarayıcınızın yerel saatiyle belirleyebilirsiniz. Süre 1 dakika ile 7 gün arasındadır. İsterseniz yalnızca yöneticilerin görebileceği kısa bir not girin.
+3. Bitiş saatini kontrol edip **Bakımı başlat** veya **Planı kaydet** seçin. Aynı hedefte çakışan planlara izin verilmez. Henüz başlamayan planı **İptal et**, süren bakımı **Bitir** ile sonlandırabilirsiniz. **Bakım geçmişi** son 20 işlemi gösterir.
+
+![Örnek ajanlar için etkin ve ileri tarihli bakım planları](docs/maintenance-windows.png)
+
+Bakım sırasında açılıp kapanan alarm için sonradan mesaj gönderilmez. Yeni alarm açık kalırsa bakım bitince her etkin kanala güncel tekrar sayısıyla tek açılış bildirimi gönderilir. Önceden bildirilmiş bir alarmın kapanışı ve bekleyen yeniden denemeler bakım sonrasında devam eder. Bakım sırasında hatırlatmalar birikmez. Kaynağın kalıcı sessize alma ayarı korunur.
+
+Planlar merkez yeniden başlasa da geçerlidir. **Test gönder** işlemi bakım sırasında da çalışır. Bakım başlamadan gönderimine başlanmış bir mesaj alıcıya ulaşabilir.
 
 ## 5. Verilerin saklanması ve sınırlar
 

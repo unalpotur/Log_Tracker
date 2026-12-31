@@ -179,22 +179,23 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 		result = append(result, object{"kind": kind, "configured": true, "config": c.Public(), "destination": c.Destination(kind)})
 	}
 	rows, err := tx.Query(`SELECT d.id,d.channel,d.event,d.state,d.attempts,d.created,d.next_at,d.error,
- COALESCE(d.alarm_id,0),coalesce(s.name,''),coalesce(a.name,''),coalesce(x.category,'')
+ COALESCE(d.alarm_id,0),coalesce(s.name,''),coalesce(a.name,''),coalesce(x.category,''),
+ CASE WHEN d.state='pending' THEN `+alarmPauseUntil+` ELSE 0 END
  FROM deliveries d LEFT JOIN alarms x ON d.alarm_id=x.id LEFT JOIN sources s ON x.source_id=s.id
- LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id) ORDER BY d.id DESC LIMIT 50`)
+ LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id) ORDER BY d.id DESC LIMIT 50`, now())
 	if failed(w, err) {
 		return
 	}
 	defer rows.Close()
 	history := []object{}
 	for rows.Next() {
-		var id, created, next, alarm int64
+		var id, created, next, alarm, pauseUntil int64
 		var attempts int
 		var kind, event, state, reason, source, agent, category string
-		if failed(w, rows.Scan(&id, &kind, &event, &state, &attempts, &created, &next, &reason, &alarm, &source, &agent, &category)) {
+		if failed(w, rows.Scan(&id, &kind, &event, &state, &attempts, &created, &next, &reason, &alarm, &source, &agent, &category, &pauseUntil)) {
 			return
 		}
-		history = append(history, object{"id": id, "kind": kind, "event": event, "state": state, "attempts": attempts, "created": created, "next": next, "error": reason, "alarmId": alarm, "source": source, "agent": agent, "category": category})
+		history = append(history, object{"id": id, "kind": kind, "event": event, "state": state, "attempts": attempts, "created": created, "next": next, "error": reason, "alarmId": alarm, "source": source, "agent": agent, "category": category, "pauseUntil": pauseUntil})
 	}
 	if failed(w, rows.Err()) || failed(w, tx.Commit()) {
 		return
@@ -245,14 +246,28 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 	var raw []byte
 	var attempts int
 	var source, agent int64
-	err := s.db.QueryRowContext(ctx, `SELECT d.id,d.event,d.created,d.occurrences,d.attempts,c.config,coalesce(x.id,0),
+	// A scheduled window may start while we wait behind a write. Take the
+	// timestamp after acquiring the connection and release it before network I/O.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return false, err
+	}
+	at := now()
+	err = conn.QueryRowContext(ctx, `SELECT d.id,d.event,d.created,
+ CASE WHEN d.event='opened' AND d.attempts=0 AND EXISTS (
+   SELECT 1 FROM maintenance_windows w WHERE w.agent_id=coalesce(x.agent_id,s.agent_id)
+   AND (w.source_id IS NULL OR w.source_id=x.source_id)
+   AND d.created BETWEEN w.starts AND w.ends-1 AND (w.stopped=0 OR w.stopped>=d.created)
+ ) THEN x.occurrences ELSE d.occurrences END,d.attempts,c.config,coalesce(x.id,0),
  coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0),coalesce(nullif(x.category,'log'),'')
  FROM deliveries d JOIN notification_channels c ON c.kind=d.channel AND c.revision=d.revision
  LEFT JOIN alarms x ON x.id=d.alarm_id LEFT JOIN sources s ON x.source_id=s.id LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id)
  WHERE d.channel=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
+ AND NOT EXISTS (SELECT 1`+alarmWindow+`)
  AND NOT EXISTS (SELECT 1 FROM deliveries prior WHERE prior.channel=d.channel AND prior.alarm_id=d.alarm_id
  AND prior.state='pending' AND prior.id<d.id)
- ORDER BY d.next_at,d.id LIMIT 1`, kind, now()).Scan(&e.ID, &e.Event, &e.Created, &e.Count, &attempts, &raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &source, &agent, &e.Category)
+ ORDER BY d.next_at,d.id LIMIT 1`, kind, at, at).Scan(&e.ID, &e.Event, &e.Created, &e.Count, &attempts, &raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &source, &agent, &e.Category)
+	conn.Close()
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -296,7 +311,7 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	_, err = tx.Exec("UPDATE deliveries SET state=?,attempts=?,next_at=?,finished=?,error=? WHERE id=? AND state='pending'", state, attempts, next, finished, reason, e.ID)
+	_, err = tx.Exec("UPDATE deliveries SET state=?,attempts=?,next_at=?,finished=?,error=?,occurrences=? WHERE id=? AND state='pending'", state, attempts, next, finished, reason, e.Count, e.ID)
 	if err != nil {
 		return false, err
 	}

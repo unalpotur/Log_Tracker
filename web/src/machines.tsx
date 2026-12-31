@@ -328,6 +328,11 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
               <span className="cut">
                 <b>{a.name}</b>
                 {a.group && <small className="customer-name">{a.group}</small>}
+                {!!a.pauseUntil && (
+                  <small className="window-label" title={when(a.pauseUntil)}>
+                    Planlı bakım
+                  </small>
+                )}
               </span>
               {!!(a.issue || a.issues) && (
                 <CircleAlert className="warning-text" aria-label="Kaynak erişim sorunu" size={15} />
@@ -441,6 +446,17 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
           Logları gör <ArrowRight />
         </a>
       </div>
+      {!!agent.pauseUntil && (
+        <p className="notice">
+          Planlı bakım nedeniyle bu ajanın bildirimleri {when(agent.pauseUntil)} tarihine kadar
+          bekletiliyor.{' '}
+          {role === 'admin' && (
+            <a className="accent" href="#notifications">
+              Bakım planlarını gör
+            </a>
+          )}
+        </p>
+      )}
       {agent.issue && <p className="notice">{agent.issue}</p>}
       {agent.dockerEnabled === false && sources?.some((s) => s.kind === 'docker' && s.tracked) && (
         <p className="notice">
@@ -525,6 +541,11 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
                   href={'#alarms?agent=' + agent.id + '&source=' + s.id}
                 >
                   {s.alarms} <small>alarm</small>
+                  {!!s.pauseUntil && !agent.pauseUntil && (
+                    <small className="window-label" title={'Bakım bitişi ' + when(s.pauseUntil)}>
+                      Bakımda
+                    </small>
+                  )}
                 </a>
                 <span title={s.since ? 'Takip başlangıcı ' + when(s.since) : undefined}>
                   {!s.tracked ? '—' : s.cursor > s.since ? when(s.cursor) : 'Bekliyor'}

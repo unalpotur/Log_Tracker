@@ -38,11 +38,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
       count(CASE WHEN tracked=1 THEN 1 END),
       count(CASE WHEN tracked=1 AND (present=0 OR s.issue!='') AND (s.kind!='docker' OR coalesce(p.docker,1)=1) THEN 1 END),
       coalesce(active.total,0),coalesce(active.health,0),
+      coalesce((SELECT ends FROM maintenance_windows w
+       WHERE w.agent_id=a.id AND w.source_id IS NULL AND w.stopped=0 AND ? BETWEEN w.starts AND w.ends-1),0),
       coalesce((SELECT payload FROM agent_metrics WHERE agent_id=a.id AND bucket>=? ORDER BY bucket DESC LIMIT 1),'null')
       FROM agents a LEFT JOIN sources s ON a.id=s.agent_id LEFT JOIN active ON active.machine=a.id
       LEFT JOIN agent_access p ON p.agent_id=a.id
       LEFT JOIN customer_agents ca ON ca.agent_id=a.id LEFT JOIN customer_groups g ON g.id=ca.group_id
-      WHERE 1=1 `+scope+` GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, at/minute-1440)
+      WHERE 1=1 `+scope+` GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, at, at/minute-1440)
 	if failed(w, err) {
 		return
 	}
@@ -50,13 +52,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	agents := []object{}
 	var open, healthOpen int64
 	for rows.Next() {
-		var id, last, removed, services, dockers, tracked, issues, alarms, health int64
+		var id, last, removed, services, dockers, tracked, issues, alarms, health, pauseUntil int64
 		var name, host, ip, issue, sample, group string
 		var dockerEnabled *bool
-		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &group, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &sample)) {
+		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &group, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &pauseUntil, &sample)) {
 			return
 		}
-		agents = append(agents, object{"id": id, "name": name, "host": host, "ip": ip, "group": group, "lastSeen": last, "issue": issue, "services": services, "dockerEnabled": dockerEnabled,
+		agents = append(agents, object{"id": id, "pauseUntil": pauseUntil, "name": name, "host": host, "ip": ip, "group": group, "lastSeen": last, "issue": issue, "services": services, "dockerEnabled": dockerEnabled,
 			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
 		open += alarms
 		healthOpen += health
@@ -195,22 +197,22 @@ func page[T any](w http.ResponseWriter, rows []T) {
 }
 func readAlarms(tx *sql.Tx, clause string, args ...any) ([]object, error) {
 	rows, err := tx.Query(`SELECT x.id,x.first_seen,x.last_seen,x.severity,x.occurrences,x.message,x.resolved,
-        coalesce(s.id,0),coalesce(s.name,''),coalesce(s.kind,'agent'),a.id,a.name,x.category,x.resolution
-        FROM alarms x LEFT JOIN sources s ON x.source_id=s.id JOIN agents a ON coalesce(x.agent_id,s.agent_id)=a.id WHERE 1=1 `+clause, args...)
+        coalesce(s.id,0),coalesce(s.name,''),coalesce(s.kind,'agent'),a.id,a.name,x.category,x.resolution,CASE WHEN x.resolved IS NULL THEN `+alarmPauseUntil+` ELSE 0 END
+        FROM alarms x LEFT JOIN sources s ON x.source_id=s.id JOIN agents a ON coalesce(x.agent_id,s.agent_id)=a.id WHERE 1=1 `+clause, append([]any{now()}, args...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	alarms := []object{}
 	for rows.Next() {
-		var id, first, last, count, src, aid int64
+		var id, first, last, count, src, aid, pauseUntil int64
 		var severity, msg, sourceName, kind, agent, category, resolution string
 		var resolved *int64
-		if err := rows.Scan(&id, &first, &last, &severity, &count, &msg, &resolved, &src, &sourceName, &kind, &aid, &agent, &category, &resolution); err != nil {
+		if err := rows.Scan(&id, &first, &last, &severity, &count, &msg, &resolved, &src, &sourceName, &kind, &aid, &agent, &category, &resolution, &pauseUntil); err != nil {
 			return nil, err
 		}
 		alarms = append(alarms, object{"id": id, "first": first, "last": last, "level": severity, "count": count, "message": msg,
-			"resolved": resolved, "sourceId": src, "source": sourceName, "kind": kind, "agentId": aid, "agent": agent, "category": category, "resolution": resolution})
+			"resolved": resolved, "sourceId": src, "source": sourceName, "kind": kind, "agentId": aid, "agent": agent, "category": category, "resolution": resolution, "pauseUntil": pauseUntil})
 	}
 	return alarms, rows.Err()
 }

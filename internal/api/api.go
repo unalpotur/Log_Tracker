@@ -150,16 +150,19 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		mux.HandleFunc("POST /api/v1/login", s.login)
 		mux.HandleFunc("POST /api/v1/logout", s.logout)
 		for pattern, fn := range map[string]http.HandlerFunc{
-			"GET /api/v1/session":               s.sessionInfo,
-			"PUT /api/v1/session/password":      s.changePassword,
-			"GET /api/v1/access":                s.accessList,
-			"GET /api/v1/audit":                 s.auditList,
-			"POST /api/v1/access/users":         s.saveUser,
-			"PUT /api/v1/access/users/{id}":     s.saveUser,
-			"DELETE /api/v1/access/users/{id}":  s.removeAccess,
-			"POST /api/v1/access/groups":        s.saveGroup,
-			"PUT /api/v1/access/groups/{id}":    s.saveGroup,
-			"DELETE /api/v1/access/groups/{id}": s.removeAccess,
+			"GET /api/v1/session":                     s.sessionInfo,
+			"PUT /api/v1/session/password":            s.changePassword,
+			"GET /api/v1/access":                      s.accessList,
+			"GET /api/v1/audit":                       s.auditList,
+			"GET /api/v1/maintenance-windows":         s.listWindows,
+			"POST /api/v1/maintenance-windows":        s.createWindow,
+			"DELETE /api/v1/maintenance-windows/{id}": s.stopWindow,
+			"POST /api/v1/access/users":               s.saveUser,
+			"PUT /api/v1/access/users/{id}":           s.saveUser,
+			"DELETE /api/v1/access/users/{id}":        s.removeAccess,
+			"POST /api/v1/access/groups":              s.saveGroup,
+			"PUT /api/v1/access/groups/{id}":          s.saveGroup,
+			"DELETE /api/v1/access/groups/{id}":       s.removeAccess,
 		} {
 			mux.HandleFunc(pattern, s.panelHandler(pattern, fn))
 		}

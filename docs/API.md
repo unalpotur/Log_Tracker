@@ -395,6 +395,37 @@ Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örne
 
 `event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti veya çalışma durumu doğrulandı) veya `test` değerini alır. Sağlık bildirimlerinde ayrıca `category` bulunur. Ajan bağlantı bildiriminde `source` gönderilmez. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
 
+## Planlı bakım
+
+Yönetici oturumu gerekir. Oturumsuz istek `401`, izleyici veya operatör `403` alır. Demo bu uçları sunmaz (`404`).
+
+| Uç | İşlem |
+|---|---|
+| `GET /maintenance-windows` | Merkez saati `now`, başlangıç sırasıyla etkin ve gelecek planlar `windows`, bitiş veya iptal sırasıyla en yeni 20 kayıt `history` olarak döner. |
+| `POST /maintenance-windows` | Plan oluşturur. `200` yanıtında `id`, `starts` ve `ends` bulunur. |
+| `DELETE /maintenance-windows/{id}` | Gelecek planı iptal eder veya etkin bakımı hemen bitirir. `200` ve `{"ok":true}` döner. Geçmişi silmez. |
+
+Örneğin aşağıdaki gövde 1 numaralı ajanın tüm bildirimlerini bir saat bekletir.
+
+```json
+{
+  "agentId": 1,
+  "sourceId": 0,
+  "starts": 0,
+  "durationMinutes": 60,
+  "note": "Sürücü güncellemesi"
+}
+```
+
+- `sourceId` ve `starts` zorunludur. `sourceId: 0` tüm ajanı, GPU ve bağlantı alarmlarını da kapsar. Pozitif değer, aynı ajana ait takip edilen bir kaynağın merkezdeki kimliğidir.
+- `starts: 0` hemen başlatır. İleri tarih en fazla 365 gün sonrasıdır. Başlangıç dahildir, bitiş hariçtir. `durationMinutes` 1–10080 arasında tam sayı olmalıdır. `note` isteğe bağlıdır ve tek satırda en fazla 120 karakterdir.
+- Geçersiz gövde veya zaman `400`, bulunamayan hedef, kaldırılmış ajan veya takip edilmeyen kaynak `404` döndürür. Aynı hedefin çakışan planları ve bitmiş bir bakımı sonlandırma girişimi `409` döndürür. Farklı kaynaklar aynı anda bakımda olabilir. Ajan genelindeki plan o ajanın tüm kaynaklarıyla çakışır.
+- Liste satırları `id`, `agentId`, `agent`, `sourceId`, `source`, `kind`, `starts`, `ends`, `note` ve `createdBy` alanlarını içerir. İptalde veya erken bitişte `stopped` gerçek işlem zamanını, `stoppedBy` işlemi yapanı gösterir. `stopped < starts` ise plan iptal edilmiştir. Ajan kaldırıldığında merkez açık ve gelecek planlarını sonlandırır. Denetim işlemleri `notification.window_create` ve `notification.window_stop` adlarıyla kaydedilir. Not, denetim günlüğüne yazılmaz.
+
+`GET /overview` içindeki ajanlarda, `GET /agents/{id}/sources` sonuçlarında, `GET /alarms` içindeki açık alarmlarda ve `GET /notifications` içindeki bekleyen gönderimlerde `pauseUntil` etkin bakımın bitiş zamanını gösterir. Kapsam dışındaysa değer `0` olur. Ajan satırı yalnızca tüm ajanı kapsayan bakımı gösterir. Mevcut hesap ve grup kısıtları geçerlidir.
+
+Merkez her gönderim denemesinde planı kontrol eder. Bekleme sırasında deneme hakkı kullanılmaz. Açılışı ve kapanışı aynı bakım aralığına düşen alarmın gönderimi iptal edilir. Elle istenen kanal denemeleri bakım kapsamı dışındadır.
+
 ## Yönetici tarafından SSH kurulumu
 
 `GET /overview` yanıtındaki `installURL` alanı, sunucuda `-public-url` veya `LOGSCOPE_PUBLIC_URL` ile ayarlanmış HTTPS merkez adresidir. `demo=true` iken bu adres yalnızca yönetici ekranına geçiş için kullanılır. Aşağıdaki üç uç yönetici oturumu, doğrudan TLS bağlantısı, normal çalışma modu ve yapılandırılmış merkez adresi gerektirir.

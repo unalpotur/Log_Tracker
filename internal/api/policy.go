@@ -49,6 +49,9 @@ func savePolicy(tx *sql.Tx, id int64, p policy) error {
 // resolution belongs only to a destination that received the opening event.
 func enqueue(tx *sql.Tx, alarmID int64, event string, count int, repeat int) error {
 	t := now()
+	if skip, err := pauseDelivery(tx, alarmID, event, t); err != nil || skip {
+		return err
+	}
 	_, err := tx.Exec(`INSERT INTO deliveries(channel,revision,alarm_id,event,occurrences,created,next_at)
  SELECT c.kind,c.revision,?,?,?,?,? FROM notification_channels c WHERE c.enabled=1
  AND (?='opened' OR EXISTS (SELECT 1 FROM deliveries d

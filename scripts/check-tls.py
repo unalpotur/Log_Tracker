@@ -128,22 +128,31 @@ def check(binary_dir, root):
             "password": member_password, "enabled": True, "groupIds": [group["id"]],
         })
         request("/api/v1/agents", {"name": "private"})
+        window = request("/api/v1/maintenance-windows", {
+            "agentId": agent["id"], "sourceId": 0, "starts": 0, "durationMinutes": 30,
+            "note": "pilot-private-note",
+        })
     with running():
         assert request("/api/v1/protection") == settings
         assert len(request("/api/v1/overview")["agents"]) == 2
+        schedule = request("/api/v1/maintenance-windows")
+        assert schedule["windows"][0]["id"] == window["id"]
+        assert schedule["windows"][0]["ends"] == window["ends"] > schedule["now"]
         audit = request("/api/v1/audit")
         changes = [event for event in audit["rows"] if event["action"].startswith("access.")]
         assert [event["action"] for event in changes] == ["access.user_create", "access.group_create"]
         assert changes[0]["target"] == "pilot.reader" and changes[0]["username"] == "admin"
         assert changes[0]["outcome"] == "success" and changes[0]["ip"] == "127.0.0.1"
-        for private in (member_password, password, agent["token"], preview["ticket"]):
+        for private in (member_password, password, agent["token"], preview["ticket"], "pilot-private-note"):
             assert private not in json.dumps(audit)
         request("/api/v1/login", {"username": "pilot.reader", "password": member_password})
         assert any(c.name == "logscope" and c.secure and c.has_nonstandard_attr("HttpOnly") for c in jar)
         summary = request("/api/v1/overview")
         assert summary["user"]["role"] == "viewer" and len(summary["agents"]) == 1
         assert summary["agents"][0]["id"] == agent["id"] and summary["agents"][0]["group"] == "Pilot"
-        for path in ("/api/v1/access", "/api/v1/audit"):
+        assert summary["agents"][0]["pauseUntil"] == window["ends"]
+        assert "pilot-private-note" not in json.dumps(summary)
+        for path in ("/api/v1/access", "/api/v1/audit", "/api/v1/maintenance-windows"):
             try:
                 request(path)
             except urllib.error.HTTPError as error:
@@ -161,8 +170,9 @@ def check(binary_dir, root):
                 assert copy.execute("SELECT count(*) FROM user_groups").fetchone()[0] == 1
                 assert copy.execute(
                     "SELECT count(*) FROM audit_events WHERE action='access.denied' AND role='viewer' AND status=403"
-                ).fetchone()[0] == 2
-    print("HTTPS, scoped accounts, audit history, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
+                ).fetchone()[0] == 3
+                assert copy.execute("SELECT ends FROM maintenance_windows").fetchone()[0] == window["ends"]
+    print("HTTPS, scoped accounts, maintenance windows, audit history, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
 
 
 if __name__ == "__main__":

@@ -388,6 +388,9 @@ func retireAgent(tx *sql.Tx, id int64) error {
  ON CONFLICT(agent_id) DO UPDATE SET removed=excluded.removed`, id, at); err != nil {
 		return err
 	}
+	if _, err := tx.Exec("UPDATE maintenance_windows SET stopped=?,stopped_by='Merkez' WHERE agent_id=? AND stopped=0 AND ends>?", at, id, at); err != nil {
+		return err
+	}
 	// A manually enrolled agent could already have the intended archive name.
 	if _, err := tx.Exec(`UPDATE agents AS a SET token_hash=?,issue='',
  name=name||' [#'||id||']'||CASE WHEN EXISTS(

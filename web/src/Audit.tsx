@@ -68,6 +68,8 @@ const actions: Record<string, string> = {
   'agent.docker_off': 'Docker erişimini kapatma',
   'monitoring.source': 'Kaynak ayarları',
   'monitoring.resolve': 'Alarm çözme',
+  'notification.window_create': 'Bakım planlama',
+  'notification.window_stop': 'Bakım planını sonlandırma',
   'notification.save': 'Kanal ayarları',
   'notification.delete': 'Kanal silme',
   'notification.test': 'Denemeyi sıraya alma',

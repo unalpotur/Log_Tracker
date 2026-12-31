@@ -176,3 +176,10 @@ Linux amd64 üzerinde RTX 3050 6 GB ve llama.cpp b11684 ile Chrome'dan gerçek g
 2. `./scripts/build.sh` ardından `python3 scripts/check-tls.py` çalıştırın. Geçici HTTPS merkezinde hesap ve grup kayıtları yeniden başladıktan sonra görünmeli. İzleyicinin erişim reddi SQLite yedeğine girmeli.
 3. `npm --prefix web test -- audit.spec.ts` ile yönetici aramasını, tarih filtresini, yüz kayıttan sonraki sayfayı, klavye odağını ve dar ekranları sınayın. İzleyici veya demo oturumunda `/#audit` geçmişi göstermemeli.
 4. Ayrılmış bir test makinesinde bakım başlatıldığında işlem önce **Sürüyor** görünmeli. Sonuç aynı satırda güncellenmeli. Otomatik testte bağlantı hatası yerel bir deneme soketiyle üretilir. Gerçek hedef makinedeki kurulum ve izin değişikliklerini ayrı doğrulayın.
+
+## Faz 17 — Planlı bakım
+
+1. `go test -race -count=1 -run '^TestWindow' ./internal/api` ile kapsam, çakışma, giriş yetkileri, Docker değişimi, kalıcı sessize alma, yeniden başlatma ve sıradaki bildirimleri sınayın. Veritabanını beklerken bakım başlarsa merkez gönderime geçmemeli.
+2. `LOGSCOPE_PILOT=1 go test -race -count=1 -run '^TestMaintenanceWindowPilot$' -v ./internal/api` bir dakikalık gerçek süreyi bekler. Geçici merkezde aynı hatayı iki kez üretir. Yerel test alıcısı bakım boyunca mesaj almamalı ve bitişten sonra tekrar sayısı iki olan tek açılış almalı. Dışarıya bildirim gönderilmez.
+3. `./scripts/build.sh` ardından `python3 scripts/check-tls.py` ile geçici HTTPS merkezini yeniden başlatın. Plan ve bitiş zamanı korunmalı, yetkili izleyici bitişi görebilmeli ve özel nota erişememeli. SQLite yedeği de planı içermeli.
+4. `npm --prefix web test -- windows.spec.ts` ile panelden kaynak seçme, ileri tarih, çakışma, iptal, erken bitirme ve geçmişi doğrulayın. Telefon genişliğinde bildirimlerin bitiş zamanı ve işlem düğmeleri erişilebilir olmalı.

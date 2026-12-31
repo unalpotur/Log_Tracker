@@ -1,8 +1,9 @@
 import { useContext, useState, type FormEvent } from 'react'
 import { Bell, Check, CircleAlert, Clock3, Mail, Radio, Send, Webhook, X } from 'lucide-react'
-import { api, message, when, Clock, useQuery, healthKinds, type Alarm } from './api'
+import { api, message, when, Clock, useQuery, healthKinds, type Agent, type Alarm } from './api'
 import { ErrorNote, Modal } from './ui'
 import './notifications.css'
+import { MaintenanceWindows } from './MaintenanceWindows'
 
 const kinds = {
   telegram: {
@@ -43,6 +44,7 @@ const states = {
   cancelled: { name: 'İptal edildi', icon: X },
 }
 type Delivery = {
+  pauseUntil?: number
   id: number
   kind: Kind
   alarmId: number
@@ -272,7 +274,7 @@ function EditChannel({
 }
 
 function DeliveryRow({ row }: { row: Delivery }) {
-  const status = states[row.state]
+  const status = row.pauseUntil ? { name: 'Bakımda', icon: Clock3 } : states[row.state]
   return (
     <li className="delivery-row">
       <div>
@@ -298,13 +300,16 @@ function DeliveryRow({ row }: { row: Delivery }) {
           {status.name}
         </span>
         {row.error && <small>{row.error}</small>}
-        {row.state === 'pending' && row.attempts > 0 && <small>Sonraki deneme {when(row.next)}</small>}
+        {!!row.pauseUntil && <small>Bakım bitişi {when(row.pauseUntil)}</small>}
+        {!row.pauseUntil && row.state === 'pending' && row.attempts > 0 && (
+          <small>Sonraki deneme {when(row.next)}</small>
+        )}
       </div>
     </li>
   )
 }
 
-export function Notifications({ demo, url }: { demo: boolean; url: string }) {
+export function Notifications({ demo, url, agents }: { demo: boolean; url: string; agents: Agent[] }) {
   const { reload } = useContext(Clock)
   const { data, error } = useQuery<Overview>(demo ? '' : 'notifications')
   const [editing, edit] = useState<Channel>()
@@ -419,6 +424,7 @@ export function Notifications({ demo, url }: { demo: boolean; url: string }) {
             : feedback}
         </p>
       )}
+      {!demo && <MaintenanceWindows agents={agents} />}
       <section className="panel delivery-log">
         <div className="channel-head spread wrap">
           <h2>Gönderim geçmişi</h2>

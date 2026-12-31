@@ -419,7 +419,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               />
             )}
             {admin && screen === 'notifications' && (
-              <Notifications demo={data.demo} url={data.installURL} />
+              <Notifications demo={data.demo} url={data.installURL} agents={data.agents} />
             )}
             {admin && screen === 'protection' && <Protection demo={data.demo} />}
             {admin && screen === 'analysis' && <AnalysisSettings />}
