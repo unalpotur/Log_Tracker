@@ -23,7 +23,7 @@ const actions = {
     label: 'Ajanı güncelle',
     name: 'Güncelleme',
     description:
-      'Merkezdeki paketi yükler ve servisi yeniden başlatır. Takip seçimleri ve ayarlar korunur.',
+      'Merkezdeki paketi yükler, yerel log kuyruğunu etkinleştirir ve ajanı yeniden başlatır. Takip seçimleri korunur.',
   },
   repair: {
     icon: Wrench,
@@ -72,7 +72,7 @@ const actions = {
     label: 'Ajanı kaldır',
     name: 'Kaldırma',
     description:
-      'Makinedeki ajanı siler, takibi durdurur ve anahtarı iptal eder. Geçmiş loglar korunur.',
+      'Ajanı kaldırır, takibi durdurur ve anahtarı iptal eder. Geçmiş loglar korunur. Bekleyen paketler makinede saklanır ve merkeze aktarılmaz.',
   },
   retire: {
     icon: Unplug,

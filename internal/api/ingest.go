@@ -108,9 +108,11 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	var cursor, since, replacement int64
 	err = tx.QueryRow(`SELECT rule,cursor,since,kind,key,
  coalesce((SELECT max(id) FROM docker_replacements WHERE source_id=sources.id),0)
- FROM sources WHERE id=? AND agent_id=? AND tracked=1 AND present=1`, b.SourceID, id).Scan(&rule, &cursor, &since, &kind, &key, &replacement)
+ FROM sources WHERE id=? AND agent_id=? AND tracked=1 AND (present=1 OR ?>0)`, b.SourceID, id, b.Since).Scan(&rule, &cursor, &since, &kind, &key, &replacement)
 	// Legacy agents omit dockerKey. Updated agents also bind retries to the physical ID.
-	if err == sql.ErrNoRows || err == nil && (cursor != b.From || b.DockerKey != "" && (kind != "docker" || b.DockerKey != key)) {
+	if err == sql.ErrNoRows || err == nil && (cursor != b.From ||
+		b.Since != 0 && (b.Since != since || kind == "docker" && b.DockerKey == "") ||
+		b.DockerKey != "" && (kind != "docker" || b.DockerKey != key)) {
 		fail(w, 409, "Takip ayarlarını veya okuma konumunu yenileyin.")
 		return
 	}

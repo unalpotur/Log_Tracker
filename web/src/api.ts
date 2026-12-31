@@ -53,6 +53,15 @@ export function gpuDiagnostic(m?: Metrics | null) {
 }
 
 export type Agent = {
+  queue?: {
+    batches: number
+    events: number
+    bytes: number
+    limit: number
+    oldest: number
+    full: boolean
+    reportedAt: number
+  } | null
   pauseUntil?: number
   group: string
   id: number

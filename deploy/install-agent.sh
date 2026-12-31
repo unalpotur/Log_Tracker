@@ -26,7 +26,7 @@ if (( EUID != 0 )); then echo "Yönetici yetkisi gerekli." >&2; exit 1; fi
 if [[ ! -x ./logscope-agent || ! -f ./logscope-agent.service ]]; then echo "Açılmış Linux paketinin içinden çalıştırın." >&2; exit 1; fi
 exec 9>/run/logscope-agent-install.lock
 flock -n 9 || { echo "Kurulum devam ediyor." >&2; exit 43; }
-if [[ -e /etc/logscope/agent.env || -e /etc/systemd/system/logscope-agent.service || -e /usr/local/bin/logscope-agent || -e /etc/systemd/system/logscope-agent.service.d || -e /etc/logscope/agent-ca.pem ]]; then
+if [[ -e /var/lib/logscope-agent || -L /var/lib/logscope-agent || -e /etc/logscope/agent.env || -e /etc/systemd/system/logscope-agent.service || -e /usr/local/bin/logscope-agent || -e /etc/systemd/system/logscope-agent.service.d || -e /etc/logscope/agent-ca.pem ]]; then
   echo "Mevcut kuruluma dokunulmadı. Güncelleme ve anahtar yenileme için README.md dosyasına bakın." >&2; exit 43
 fi
 if ! getent group systemd-journal >/dev/null; then echo "systemd-journal grubu gerekli." >&2; exit 1; fi
@@ -67,6 +67,12 @@ rollback_new_agent() {
     if [[ -f "$item" ]]; then unlink "$item"; fi
   done
   rmdir /etc/systemd/system/logscope-agent.service.d 2>/dev/null || true
+  # Never let a recycled UID inherit buffered logs from a failed install.
+  if [[ -d /var/lib/logscope-agent && ! -L /var/lib/logscope-agent ]]; then
+    local archive
+    archive=$(mktemp -d /var/lib/logscope-agent-removed.XXXXXXXX) || return 1
+    mv -T /var/lib/logscope-agent "$archive/state" || return 1
+  fi
   userdel logscope-agent 2>/dev/null || true
   systemctl daemon-reload
 }

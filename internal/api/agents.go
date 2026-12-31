@@ -57,6 +57,22 @@ func (s *Server) rotate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func recordQueue(tx *sql.Tx, id, at int64, q *model.QueueReport) error {
+	if q == nil {
+		_, err := tx.Exec("DELETE FROM agent_queues WHERE agent_id=?", id)
+		return err
+	}
+	q.ReportedAt = at
+	q.PendingDocker = nil
+	data, err := json.Marshal(q)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO agent_queues(agent_id,status) VALUES(?,?)
+        ON CONFLICT(agent_id) DO UPDATE SET status=excluded.status`, id, string(data))
+	return err
+}
+
 func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	id := s.agentID(w, r)
 	if id == 0 {
@@ -69,6 +85,23 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	if len(req.Sources) > 10000 || len(req.Host) > 255 || req.Host == "" || len(req.IP) > 64 || len(req.Issue) > 2048 {
 		fail(w, 400, "Geçersiz makine bilgisi.")
 		return
+	}
+	pending := map[int64]bool{}
+	if q := req.Queue; q != nil {
+		if q.Batches < 0 || q.Events < 0 || q.Bytes < 0 || q.Limit <= 0 || q.Oldest < 0 ||
+			q.Limit > 4096<<20 || q.Bytes > 4096<<20 || q.Batches > q.Bytes || q.Events > q.Bytes ||
+			(q.Batches == 0) != (q.Bytes == 0) || (q.Batches == 0) != (q.Oldest == 0) ||
+			len(q.PendingDocker) > 10000 || int64(len(q.PendingDocker)) > q.Batches {
+			fail(w, 400, "Geçersiz kuyruk bilgisi.")
+			return
+		}
+		for _, source := range q.PendingDocker {
+			if source <= 0 || pending[source] {
+				fail(w, 400, "Geçersiz kuyruk kaynağı.")
+				return
+			}
+			pending[source] = true
+		}
 	}
 	seen := map[string]bool{}
 	hasService := false
@@ -97,7 +130,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	at := now()
-	if failed(w, recordAccess(tx, id, r.Header.Get("X-Logscope-Access"))) {
+	if failed(w, recordQueue(tx, id, at, req.Queue)) || failed(w, recordAccess(tx, id, r.Header.Get("X-Logscope-Access"))) {
 		return
 	}
 	if failed(w, recordBuild(tx, id, r.Header.Get("X-Logscope-Build"), at)) {
@@ -132,13 +165,14 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Issue == "" && failed(w, reconcileDocker(tx, id, at)) {
+	deferred := map[int64]bool{}
+	if req.Issue == "" && failed(w, reconcileDocker(tx, id, at, pending, deferred)) {
 		return
 	}
-	if failed(w, recordContact(tx, id, at)) || failed(w, checkSources(tx, id, at, req.Issue)) {
+	if failed(w, recordContact(tx, id, at)) || failed(w, checkSources(tx, id, at, req.Issue, deferred)) {
 		return
 	}
-	rows, err := tx.Query("SELECT id,kind,key,cursor FROM sources WHERE agent_id=? AND tracked=1 AND present=1 ORDER BY id", id)
+	rows, err := tx.Query("SELECT id,kind,key,cursor,since FROM sources WHERE agent_id=? AND tracked=1 AND (present=1 OR ?) ORDER BY id", id, req.Queue != nil)
 	if failed(w, err) {
 		return
 	}
@@ -146,8 +180,11 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	watches := []model.Watch{}
 	for rows.Next() {
 		var item model.Watch
-		if failed(w, rows.Scan(&item.ID, &item.Kind, &item.Key, &item.From)) {
+		if failed(w, rows.Scan(&item.ID, &item.Kind, &item.Key, &item.From, &item.Since)) {
 			return
+		}
+		if req.Queue == nil {
+			item.Since = 0
 		}
 		watches = append(watches, item)
 	}
@@ -244,8 +281,8 @@ func (s *Server) changeWatch(w http.ResponseWriter, r *http.Request) {
 	} else if req.Tracked != nil {
 		t := time.Now().UnixMilli()
 		err = tx.QueryRow(`UPDATE sources SET tracked=?,
-        since=CASE WHEN tracked=0 AND ? THEN ? ELSE since END,
-        cursor=CASE WHEN tracked=0 AND ? THEN ? ELSE cursor END,
+        since=CASE WHEN tracked=0 AND ? THEN max(since+1,?) ELSE since END,
+        cursor=CASE WHEN tracked=0 AND ? THEN max(since+1,?) ELSE cursor END,
         issue=CASE WHEN ? THEN issue ELSE '' END
         WHERE id=? AND (present=1 OR NOT ?) RETURNING id`, *req.Tracked, *req.Tracked, t, *req.Tracked, t, *req.Tracked, id, *req.Tracked).Scan(&id)
 	}

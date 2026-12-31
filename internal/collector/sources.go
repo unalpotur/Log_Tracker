@@ -187,6 +187,19 @@ func dockerEvent(line []byte, ordinal int) (model.Event, error) {
 // Read only an exact identifier confirmed in the current local inventory.
 // Linux applications often emit ERROR on stdout at journal priority 6.
 func (l Local) Read(ctx context.Context, w model.Watch, to int64, emit func(model.Event) error) error {
+	err := l.read(ctx, w, to, emit)
+	if errors.Is(err, errCursorGone) && ctx.Err() == nil {
+		// A vacuumed cursor may seek to the nearest remaining record.
+		// Retry by time only before emitting the first new event.
+		w.JournalCursor = ""
+		return l.read(ctx, w, to, emit)
+	}
+	return err
+}
+
+var errCursorGone = errors.New("journald imleci artık bulunamıyor")
+
+func (l Local) read(ctx context.Context, w model.Watch, to int64, emit func(model.Event) error) error {
 	sub, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var cmd *exec.Cmd
@@ -197,7 +210,11 @@ func (l Local) Read(ctx context.Context, w model.Watch, to int64, emit func(mode
 			flag = "--user-unit="
 		}
 		stamp := func(ms int64) string { return fmt.Sprintf("@%d.%03d", ms/1000, ms%1000) }
-		cmd = exec.CommandContext(sub, "journalctl", flag+w.Key, "--since="+stamp(w.From), "--until="+stamp(to), "--output=json", "--all", "--quiet", "--no-pager")
+		from := "--since=" + stamp(w.From)
+		if w.JournalCursor != "" {
+			from = "--cursor=" + w.JournalCursor
+		}
+		cmd = exec.CommandContext(sub, "journalctl", flag+w.Key, from, "--until="+stamp(to), "--output=json", "--all", "--quiet", "--no-pager")
 	case w.Kind == "docker" && !l.NoDocker && dockerID.MatchString(w.Key):
 		stamp := func(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano) }
 		cmd = exec.CommandContext(sub, "docker", dockerSocket, "logs", "--timestamps", "--since="+stamp(w.From), "--until="+stamp(to), w.Key)
@@ -237,11 +254,19 @@ func scan(input io.Reader, w model.Watch, to int64, emit func(model.Event) error
 	reader.Buffer(make([]byte, 64<<10), 2<<20)
 	var prev int64
 	counts := map[[32]byte]int{}
+	verifyCursor := w.Kind == "service" && w.JournalCursor != ""
 	for reader.Scan() {
 		var e model.Event
 		var err error
 		if w.Kind == "service" {
 			e, err = journalEvent(reader.Bytes())
+			if verifyCursor {
+				if err != nil || e.UID != w.JournalCursor {
+					return errCursorGone
+				}
+				verifyCursor = false
+				continue
+			}
 		} else {
 			line := reader.Bytes()
 			e, err = dockerEvent(line, 0)
@@ -269,6 +294,9 @@ func scan(input io.Reader, w model.Watch, to int64, emit func(model.Event) error
 		if err = emit(e); err != nil {
 			return err
 		}
+	}
+	if verifyCursor && reader.Err() == nil {
+		return errCursorGone
 	}
 	return reader.Err()
 }

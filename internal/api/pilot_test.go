@@ -328,3 +328,80 @@ func TestMaintenanceWindowPilot(t *testing.T) {
 	}
 	t.Logf("One opening with both occurrences delivered %d ms after scheduled end", finished-plan.Ends)
 }
+
+// Exercise real journal and Docker readers with an interrupted HTTP path.
+// Only this test's short-lived unit and container are selected and removed.
+func TestQueuePilot(t *testing.T) {
+	if os.Getenv("LOGSCOPE_PILOT") != "1" {
+		t.Skip("set LOGSCOPE_PILOT=1 for the isolated queue pilot")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
+	defer cancel()
+	run := func(program string, args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, program, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %s (%v)", program, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	image := os.Getenv("LOGSCOPE_TEST_IMAGE")
+	if image == "" {
+		image = "postgres:16-alpine"
+	}
+	name := fmt.Sprintf("logscope-spool-%d", time.Now().UnixNano())
+	dir := t.TempDir()
+	f := start(t, filepath.Join(dir, "api.db"))
+	f.login()
+	key := f.register(name)
+	link := f.queueLink()
+	c := link.client(t, filepath.Join(dir, "queue"), key, collector.Local{User: true})
+	id := run("docker", "run", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "-d", "--name", name, "--entrypoint", "/bin/sh", image, "-c", "sleep 60")
+	defer exec.Command("docker", "rm", "-fv", id).Run()
+	run("systemd-run", "--user", "--collect", "--description=Logscope spool pilot", "--unit="+name, "/bin/sh", "-c",
+		`for i in 1 2; do while [ ! -e "$1/$i" ]; do sleep 0.05; done; echo "ERROR spool-journal-$i"; done; sleep 40`, "pilot", dir)
+	defer exec.Command("systemctl", "--user", "stop", name+".service").Run()
+	cycle(t, c, false)
+	var sources []struct {
+		ID   int
+		Name string
+	}
+	f.call("GET", "agents/1/sources", nil, "", 200, &sources)
+	for _, s := range sources {
+		if s.Name == name || s.Name == name+".service" {
+			f.call("PATCH", fmt.Sprintf("sources/%d", s.ID), object{"tracked": true}, "", 200, nil)
+		}
+	}
+	if f.n("SELECT count(*) FROM sources WHERE tracked=1") != 2 {
+		t.Fatal("isolated sources missing")
+	}
+	cycle(t, c, false)
+	link.status.Store(503)
+	for i := 1; i <= 2; i++ {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		run("docker", "exec", id, "/bin/sh", "-c", fmt.Sprintf("echo 'ERROR spool-docker-%d' > /proc/1/fd/1", i))
+		time.Sleep(3200 * time.Millisecond)
+		cycle(t, c, true)
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
+		c = link.client(t, filepath.Join(dir, "queue"), key, collector.Local{User: true})
+	}
+	if f.n("SELECT count(*) FROM logs") != 0 {
+		t.Fatal("unexpected early delivery")
+	}
+	run("docker", "rm", "-fv", id)
+	run("systemctl", "--user", "stop", name+".service")
+	link.status.Store(0)
+	cycle(t, c, false)
+	if f.n("SELECT count(*) FROM logs WHERE message LIKE 'ERROR spool-journal-%'") != 2 || f.n("SELECT count(*) FROM logs WHERE message LIKE 'ERROR spool-docker-%'") != 2 {
+		t.Fatal("lost or duplicate records after removal")
+	}
+	cycle(t, c, false)
+	if f.queueStatus().Batches != 0 {
+		t.Fatal("queue did not drain")
+	}
+	t.Log("systemd + Docker: 4 records delivered exactly once after two offline restarts and container removal")
+}

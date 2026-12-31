@@ -364,6 +364,33 @@
 .agent-info a {
   flex-shrink: 0;
 }
+.queue-summary,
+.queue-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.queue-summary {
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: 0.845rem;
+  overflow-wrap: anywhere;
+}
+.queue-state {
+  gap: 4px 8px;
+  color: var(--secondary);
+}
+.queue-summary strong {
+  font-weight: 580;
+}
+.queue-summary svg {
+  width: 16px;
+  height: 16px;
+}
+.queue-summary .notice {
+  flex-basis: 100%;
+}
 .sources .tabs {
   border: 0;
   height: 44px;

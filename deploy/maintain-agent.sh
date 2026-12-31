@@ -20,6 +20,9 @@ service=/etc/systemd/system/$unit
 config=/etc/logscope/agent.env
 ca=/etc/logscope/agent-ca.pem
 drop=$service.d
+state=/var/lib/logscope-agent
+archive=
+queue_conf=$'[Service]\nStateDirectory=logscope-agent\nStateDirectoryMode=0700\nEnvironment=LOGSCOPE_QUEUE_DIR=/var/lib/logscope-agent/queue'
 # Never source agent.env or execute the installed program as root.
 for path in /etc/logscope /usr/local/bin /etc/systemd/system "$drop"; do
   [[ ! -L $path ]] || exit 46
@@ -27,7 +30,7 @@ for path in /etc/logscope /usr/local/bin /etc/systemd/system "$drop"; do
     [[ -d $path && $(stat -c %u "$path") == 0 && -z $(find "$path" -maxdepth 0 -perm /022 -print) ]] || exit 46
   fi
 done
-paths=("$binary" "$service" "$ca" "$drop/ca.conf" "$drop/docker.conf" "$drop/nvidia.conf" "$config")
+paths=("$binary" "$service" "$ca" "$drop/ca.conf" "$drop/docker.conf" "$drop/nvidia.conf" "$drop/queue.conf" "$config")
 for path in "${paths[@]}"; do
   [[ ! -L $path ]] || exit 46
   if [[ -e $path ]]; then
@@ -42,6 +45,13 @@ hash=$(printf %s "$token" | sha256sum)
 [[ ${hash%% *} == "${expected[2]}" ]] || exit 45
 getent passwd logscope-agent | grep -Eq '^logscope-agent:[^:]*:[1-9][0-9]*:[1-9][0-9]*:[^:]*:/nonexistent:/usr/sbin/nologin$' || exit 46
 [[ $(id -gn logscope-agent) == logscope-agent ]] || exit 46
+if [[ -f $drop/queue.conf && $(cat "$drop/queue.conf") != "$queue_conf" ]]; then exit 46; fi
+if [[ $action == update || $action == repair || $action == remove ]]; then
+  [[ ! -L $state ]] || exit 46
+  if [[ -e $state ]]; then
+    [[ -d $state && $(stat -c %u "$state") == "$(id -u logscope-agent)" && $(stat -c %a "$state") == 700 ]] || exit 46
+  fi
+fi
 if [[ -f $service ]]; then
   grep -Fxq 'User=logscope-agent' "$service" && grep -Fxq "ExecStart=$binary" "$service" || [[ $action == repair ]] || exit 46
 fi
@@ -56,7 +66,7 @@ fi
 if [[ $action == remove ]]; then
   # Do not discard an administrator's additional overrides or other files.
   if [[ -d $drop ]]; then
-    [[ -z $(find "$drop" -mindepth 1 -maxdepth 1 ! -name ca.conf ! -name docker.conf ! -name nvidia.conf -print -quit) ]] || exit 46
+    [[ -z $(find "$drop" -mindepth 1 -maxdepth 1 ! -name ca.conf ! -name docker.conf ! -name nvidia.conf ! -name queue.conf -print -quit) ]] || exit 46
   fi
 elif [[ $action == update || $action == repair ]]; then
   if [[ $action == repair && -s ./agent-ca.pem ]]; then
@@ -114,6 +124,10 @@ finish() {
     trap 'exit 49' ERR
     systemctl stop "$unit" >/dev/null 2>&1 || true
     if (( ! enabled )); then systemctl disable "$unit" >/dev/null 2>&1 || true; fi
+    if [[ -n $archive ]]; then
+      if [[ -d $archive/state ]]; then mv -T "$archive/state" "$state"; fi
+      rmdir "$archive"
+    fi
     if (( had_drop )); then install -d -m 0755 "$drop"; fi
     for i in "${!paths[@]}"; do
       if [[ -f backup/$i ]]; then
@@ -153,11 +167,18 @@ if [[ $action == remove ]]; then
   done
   if (( had_drop )); then rmdir "$drop"; fi
   systemctl daemon-reload
+  # Preserve encrypted data under a private root directory, outside the
+  # next installation's StateDirectory, before releasing the service UID.
+  if [[ -d $state ]]; then
+    archive=$(mktemp -d /var/lib/logscope-agent-removed.XXXXXXXX)
+    mv -T "$state" "$archive/state"
+  fi
   # Keep the shared /etc/logscope directory and any unrelated users or data.
   userdel logscope-agent
 else
   if [[ $action == repair ]]; then
     replace_file ./logscope-agent.service "$service" 0644
+    if [[ -f $drop/queue.conf ]]; then unlink "$drop/queue.conf"; fi
     if [[ -s ./agent-ca.pem ]]; then replace_file ./agent-ca.pem "$ca" 0600; fi
     if [[ -s $ca ]]; then
       install -d -m 0755 "$drop"
@@ -176,6 +197,13 @@ else
   fi
   case "$action" in
     update|repair)
+      # Add write access to one private state directory on pre-19 units.
+      if [[ $action == update && ! -f $drop/queue.conf ]] && ! grep -Fxq 'Environment=LOGSCOPE_QUEUE_DIR=/var/lib/logscope-agent/queue' "$service"; then
+        install -d -m 0755 "$drop"
+        printf '%s\n' "$queue_conf" >queue.conf
+        replace_file queue.conf "$drop/queue.conf" 0644
+        systemctl daemon-reload
+      fi
       replace_file ./logscope-agent "$binary" 0755
       cmp -s ./logscope-agent "$binary" || exit 48
       ;;

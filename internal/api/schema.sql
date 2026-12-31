@@ -200,3 +200,8 @@ CREATE TABLE IF NOT EXISTS maintenance_windows (
 );
 CREATE INDEX IF NOT EXISTS windows_by_agent ON maintenance_windows(agent_id,ends,starts) WHERE stopped=0;
 CREATE INDEX IF NOT EXISTS windows_by_end ON maintenance_windows(ends) WHERE stopped=0;
+
+CREATE TABLE IF NOT EXISTS agent_queues (
+  agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+  status TEXT NOT NULL
+);

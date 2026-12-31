@@ -127,7 +127,7 @@ Ubuntu 22.04 amd64 sanal makinesinde Docker ve SSH işlemleri gerçek servislerl
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.
 
-Ajanın okuyabileceği veri, journald ve Docker saklama ayarlarıyla sınırlıdır. Hedef kesinti süresi bu saklama penceresini aşarsa yerel kuyruk olmadan eksiksiz teslimat taahhüt etmeyin. Disk kotası, loglardaki sırlar, erişim yetkileri, geri yükleme süresi ve saklama politikası kararlaştırılmadan üretime geçmeyin.
+Ajanın okuyabileceği veri, journald ve Docker saklama ayarlarıyla sınırlıdır. Yerel kuyruk yalnızca diske yazılmış paketleri korur. Okumadan önce silinen satırların eksiksiz teslim edileceğini varsaymayın. Disk kotası, loglardaki sırlar, erişim yetkileri, geri yükleme süresi ve saklama politikası kararlaştırılmadan üretime geçmeyin.
 
 ## Faz 12.2 — GPU sürücüsü ve bakım
 
@@ -191,3 +191,10 @@ Linux amd64 üzerinde RTX 3050 6 GB ve llama.cpp b11684 ile Chrome'dan gerçek g
 3. `./scripts/build.sh` ve `python3 scripts/check-tls.py` ile geçici HTTPS merkezinde bir gruba ait GPU kuralının yeniden başlatma ve SQLite yedeği sonrasında korunduğunu kontrol edin. İzleyici yönlendirme hedeflerini okuyamamalı.
 4. `npm --prefix web test -- routing.spec.ts` ile klavye odağı, dar ekran, iki yönetici oturumunun çakışması, kapsam genişletme onayı ve bakım sırasında mesaj göndermeden önizlemeyi doğrulayın.
 5. Sahada kanalın otomatik gönderimini açmadan önce doğru alıcıyı ve müşteri grubunu doğrulayın. **Yönlendirmeyi dene** ile hem eşleşen hem kapsam dışı kalan örnekleri kontrol edin. Dış bağlantı ve gerçek teslimi yalnızca onaylı bir test alıcısıyla ayrıca sınayın.
+
+## Faz 19 — Kalıcı ajan kuyruğu
+
+1. `go test -race -count=1 -run 'TestQueue|TestDiskQueue|TestJournalCursor' ./internal/collector ./internal/api` komutuyla kota, imleç kaybı, yetki iptali, değişen takip ve Docker kimliğini sınayın. Onayı kaybolan kısmi ve son paketlerde 502 kaydı hem arşivde hem alarm sayacında doğrulayın. Üç günlük kesinti testi, 72 saatlik aralığı beklemeden işler.
+2. `LOGSCOPE_PILOT=1 go test -count=1 -v -run '^TestQueuePilot$' ./internal/api` için yerel Docker görüntüsü ve systemd kullanıcı oturumu gerekir. Test geçici bir servis ve konteyner başlatır. Eşitleme uç noktası `503` dönerken iki kez log üretir ve ajanı yeniden açar. Kaynakları durdurur, konteyneri kaldırır ve bağlantıyı açar. Dört kayıt birer kez arşivlenmeli ve kuyruk boşalmalıdır.
+3. `cd web && npm test -- queue.spec.ts` ile bekleyen, dolu, boş, çevrimdışı ve kuyruk desteği olmayan ajanları kontrol edin. Derlenmiş güncel merkez gerekir.
+4. Saha denemesinde yalnızca ayrılmış test makinesinde hedef kesinti süresini ve en yoğun log akışını birlikte deneyin. Kaynakta üretilen, diske alınan ve merkeze ulaşan kimlikleri karşılaştırın. Kuyruk kotasına ek SQLite alanını, kaynakların rotasyon süresini ve yeniden bağlantıda kuyruğun boşalma hızını ölçün.

@@ -31,6 +31,7 @@
 | 16. Denetim günlüğü | Uygulandı, yetkiler ve işlem geçmişi API ve tarayıcıda doğrulandı | Kurumun denetim kayıtları için saklama ve yedekleme süresini belirleme |
 | 17. Planlı bakım | Uygulandı, yeniden başlatma ve bir dakikalık otomatik bitiş yerel test alıcısıyla doğrulandı | Onaylı bir alıcıyla gerçek bakım takvimini deneme |
 | 18. Bildirim yönlendirme | Uygulandı, systemd ve Docker pilotunda yerel alıcıyla ve tarayıcıda doğrulandı | Gerçek kanal alıcıları ile müşteri gruplarının eşleşmesini yöneticiyle doğrulama |
+| 19. Kalıcı ajan kuyruğu | Uygulandı, iki yeniden başlatma ve konteyner kaldırma yerel pilotta doğrulandı | Gerçek ağda uzun kesinti, disk doluluğu ve hızlı rotasyon ölçümleri |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -86,7 +87,7 @@
 
 Öncelik pilot ölçümleriyle belirlenecek.
 
-- Yerel kalıcı kuyruk, journald okuma imleçleri, hızlı log rotasyonuna dayanıklılık ve uzun kesinti testleri.
+- Yerel kalıcı kuyruk ve journald imleçleri Faz 19 kapsamında uygulandı. Saha pilotunda rotasyon ve uzun kesinti sınırları ölçülecek.
 - Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
 - Bildirim kanalları ve kaynak sessize alma Faz 7, planlı bakım Faz 17, kanal bazında yönlendirme Faz 18 kapsamında uygulandı.
 - İmzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15, denetim izi Faz 16 kapsamında uygulandı.
@@ -223,5 +224,13 @@
 - Geçerli ayarı sürüm numarasıyla koru. Kural ve grup değişikliklerinde kapsam dışı kalan bekleyen gönderimleri aynı işlemde iptal et. Yönetici değişikliğini denetim günlüğüne ekle.
 
 **Kabul ölçütü** — Güncelleme öncesindeki kanalların davranışı korunur. Birden çok kurala uyan alarm için kanal başına tek açılış oluşturulur. Sonradan eklenen bir alıcı geçmiş açılış, hatırlatma veya kapanış almaz. Gruptan çıkarılan ajanın eski gruba özel bekleyen bildirimleri gönderilmez. Docker kimliği değiştiğinde aynı takip kaydının kuralı korunur. Önizleme log, alarm veya gönderim oluşturmaz.
+
+## Faz 19 — Kalıcı ajan kuyruğu
+
+- Geçici merkez kesintilerinde son onaylı takiplerle log okumayı sürdür. Şifrelenmiş paketleri disk kotası içinde koru. Kaynak başına yerel okuma konumunu ve merkezin onayladığı konumu ayrı sakla.
+- Yeniden başlatmada kuyruğu aç, bağlantı dönünce eski paketleri sırayla gönder. Kaybolan onaylar aynı logu veya alarmı iki kez saydırmasın. Kapatılan takibin verisini yeni takibe aktarma.
+- journald imleci geçersizse zaman aralığına dön. Docker kimliğini değiştirmeden önce bekleyen paketleri aktar. Ajan ayrıntısında son kuyruk durumunu ve kota uyarısını göster.
+
+**Kabul ölçütü** — Merkez kapalıyken kaydedilen paketler, ajan yeniden başlasa ve eski konteyner silinse bile bir kez işlenir. Kota dolunca mevcut kayıtlar korunur. Yetkilendirmesi reddedilen ajan eski listeyle okumaya devam etmez. Eski ajanlar merkez güncellemesinden sonra çalışır.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

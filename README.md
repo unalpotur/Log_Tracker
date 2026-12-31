@@ -4,11 +4,11 @@ Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker kontey
 
 **Ajanlar → Sistem ölçümleri** ekranında CPU, RAM, disk ve NVIDIA GPU kullanımını makineler arasında karşılaştırabilirsiniz. Bir makineyi açarak son 24 saatin grafiğini ve ölçüm tablosunu inceleyebilirsiniz.
 
-Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve önerilen adımları](#hata-analizi) görebilirsiniz. İsteğe bağlı yapay zekâ modeli merkezde çalışır.
+Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve önerilen adımları](#hata-analizi) görebilirsiniz. Alarm kuralları modeli çalıştırmaz. İsteğe bağlı model, merkezde ilk analiz veya deneme isteğinde yüklenir ve 90 saniye kullanılmazsa bellekten çıkar.
 
 [Erişim yönetimi](#kullanıcılar-ve-müşteri-grupları) ile her kullanıcıya kendi hesabını verin. Operatörler ve izleyiciler yalnızca sorumlu oldukları müşteri gruplarındaki ajanları görür. Yöneticiler panelde yapılan değişiklikleri [denetim günlüğünde](#denetim-günlüğü) inceleyebilir.
 
-**İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
+**İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz. Merkeze ulaşamadığında seçili kaynakları [yerel log kuyruğuna](#yerel-log-kuyruğu) yazabilir.
 
 [Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)
 
@@ -154,7 +154,7 @@ HTTPS panelinde **Ajanlar → makine → Ajanı yönet** yolunu açın. Son enva
 
 | İşlem | Etkisi |
 |---|---|
-| **Ajanı güncelle** | Çalışan ajanın ikili dosyasını merkezdeki Linux paketinden değiştirip servisi yeniden başlatır. Paket mevcut sürümle aynıysa da işlem yapılabilir. |
+| **Ajanı güncelle** | Çalışan ajanın ikili dosyasını merkezdeki Linux paketinden değiştirip servisi yeniden başlatır. Eski birimlerde yerel log kuyruğu için `queue.conf` ekler. Paket mevcut sürümle aynıysa da işlem yapılabilir. |
 | **Ajanı onar** | Eksik veya durmuş servis için ajan dosyasını, standart systemd birimini ve merkezde tanımlıysa CA sertifikasını geri yükler. Servisi etkinleştirip başlatır. Özel birim değişikliklerini önceden yedekleyin. |
 | **NVIDIA GPU → Aç / Kapat** | Ajanın NVIDIA aygıtlarına erişimini değiştirir. Sürücüleri ve GPU kullanan diğer uygulamaları değiştirmez. |
 | **Docker → Aç / Kapat** | Ajanın Docker grubuna erişimini ve konteyner keşfini birlikte değiştirir. Açma işlemi root düzeyinde yetki verdiğinden ajan adıyla onay ister. |
@@ -208,6 +208,31 @@ sudo journalctl -u logscope-agent -n 30 --no-pager
 ```
 
 Ajanın durumunu panelde doğrulayın. Sistem servisinin çalışıyor görünmesi tek başına API bağlantısını kanıtlamaz. Ajan yaklaşık beş saniye arayla eşitleme yapar. 60 saniye haber alınmazsa panel son envanteri **Çevrimdışı** olarak gösterir.
+
+### Yerel log kuyruğu
+
+**Önce merkezi güncelleyin.** Yeni systemd kurulumlarında kuyruk varsayılan olarak açıktır. Mevcut makinelerde **Ajanlar → makine → Ajanı yönet → Ajanı güncelle** seçin. Merkezi güncellemek uzak ajanların dosyalarını değiştirmez. Eski sürümler takip etmeyi sürdürür, panel bunlar için kuyruk bilgisi gelmediğini belirtir.
+
+Ajan son başarılı eşitlemede seçilen ve hâlâ yerel envanterde bulunan kaynakları okur. Ağ kesilse veya merkez geçici hata verse bile her paketi yerel diske kaydeder. Yeniden başlayınca aynı dizinden devam eder. Ajan kimliği reddedilirse yeni yetkili eşitlemeye kadar okuma durur. **Log alarmları ve bildirimler merkezde, kayıtlar ulaştığında değerlendirilir.** Sistem ölçümleri bu kuyruğa girmez.
+
+![Ajan ayrıntısında bekleyen kayıtlar, kullanılan alan ve son bildirim](docs/agent-queue.png)
+
+- Ajan ayrıntısında **Yerel log kuyruğu** satırı bekleyen kayıt ve paket sayısını, kullanılan alanı, en eski paketin zamanını ve son bildirim zamanını gösterir. Sayılar eşitleme başında ölçülür. Bağlantı yokken merkezde son bilinen değer kalır. Boş okuma aralıkları da birer paket olabilir.
+- Varsayılan sınır ajan başına **128 MiB** şifreli paket verisidir. SQLite dosyaları ve işlem günlükleri için ayrıca boş yer gerekir. Paket sığmazsa onaysız veriler silinmez. Yer açılınca okuma son tamamlanan aralıktan devam eder. Ajanın henüz okuyamadığı satırlar bu sırada kaynaktan silinirse kurtarılamaz.
+- Aktarım kaynak başına sıralıdır. Sunucu onayı kaybolursa tekrar gönderilen kayıtların kimliği kontrol edilir. Servis loglarında son journald imleci bulunamazsa ajan zaman aralığına döner. Aynı isimli veya aynı Compose servisine ait yeni konteynere geçmeden önce önceki konteynerin bekleyen paketleri aktarılır.
+- **Takibi bırak** seçeneği sunucudaki takibi derhal kapatır. Ajan yeni listeyi aldığında o takibin gönderilmemiş paketlerini temizler. Tekrar başlatılan takibe eski paketler eklenmez. Veriyi korumak için kapatmadan önce aktarımın bitmesini bekleyin.
+- Paketler merkezde maskelenmeden önce `/var/lib/logscope-agent/queue` altında AES-256-GCM ile şifrelenir. `queue.db` ve `queue.key` aynı makinede, `0700` dizinde `0600` izinle tutulur. İkisini de okuyabilen bir kullanıcı özgün kayıtlara erişebilir. Dizini başka ajana taşımayın veya çalışırken anahtarı silmeyin. Panelden ajan kaldırıldığında yerel dizin `/var/lib/logscope-agent-removed.XXXXXXXX/state` altına alınır. Yalnızca root erişebilir. Bekleyen verinin saklama süresini ayrıca yönetin.
+
+**Elle yükseltme** için paketle gelen yeni `logscope-agent` ikili dosyasını ve `logscope-agent.service` birimini birlikte kurun. Özel birimlerinizi önce yedekleyin. Mevcut CA, Docker ve NVIDIA ek ayarlarını koruyun.
+
+```bash
+sudo install -m 0755 ./logscope-agent /usr/local/bin/logscope-agent
+sudo install -m 0644 ./logscope-agent.service /etc/systemd/system/logscope-agent.service
+sudo systemctl daemon-reload
+sudo systemctl restart logscope-agent
+```
+
+systemd dışında başlatırken ajana özel mutlak yolu `-queue-dir` veya `LOGSCOPE_QUEUE_DIR` ile verin. Dizin belirtilmezse doğrudan aktarım çalışır. Boyut için `-queue-mib` seçeneği 8–4096 arasında tam sayı kabul eder. Örneğin `./logscope-agent -queue-dir "$HOME/.local/state/logscope" -queue-mib 256` komutu mevcut `LOGSCOPE_SERVER` ve `LOGSCOPE_TOKEN` ile çalışır.
 
 ### Eski kurulumlarda sertifika hatası
 
@@ -543,7 +568,7 @@ Maskeleme, `alan=değer`, `alan: değer` ve JSON içindeki metin alanları gibi 
 ### Diğer sınırlar
 
 - Merkezdeki `/var/lib/logscope/logscope.db` dosyası envanteri, izleme tercihlerini, arşivi ve alarmları saklar. Veritabanını, yedekleri, paneli ve yönetici hesabını koruyun. Demo verileri bu dosyaya yazılmaz.
-- Okuma konumu sunucunun başarılı yazımıyla ilerler. Bağlantı geri döndüğünde ajan, kaynakta kalan kayıtları tekrar okur. Merkez ve ajan saatlerini eşitleyin. Kaynakta silinmiş veya rotasyona uğramış veriler kurtarılamaz. Ajanın ayrı bir kalıcı kuyruğu yoktur. Takip hemen kapatılırsa henüz aktarılmamış son kayıtlar alınmayabilir.
+- Merkez ve ajan saatlerini eşitleyin. [Yerel log kuyruğu](#yerel-log-kuyruğu) yalnızca ajanın okuyup kaydettiği paketleri korur. Kaynakların kendi saklama süresini beklenen kesintilere ve yoğunluğa göre ayarlayın.
 - Ajan bir kaynağı tur başına en çok bir saatlik aralıklarla ve iki saniyelik gecikme payıyla okur. Okunamayan veya 2 MiB tarayıcı sınırını aşan satır ilgili kaynağın ilerlemesini durdurabilir. Hata sonraki eşitlemede panelde gösterilir.
 - Yalnızca dosyaya yazan uygulamalar ve `docker logs` üzerinden okunamayan [log sürücüleri](https://docs.docker.com/engine/logging/) ek yapılandırma gerektirir.
 - Merkez, birden çok kullanıcı ve tek SQLite veritabanıyla çalışır. Büyük hacimdeki arama süresi ve yazma kapasitesi hedef ortamda ölçülmelidir.

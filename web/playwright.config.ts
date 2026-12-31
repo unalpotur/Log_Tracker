@@ -10,7 +10,7 @@ export default defineConfig({
   webServer: [
     { command: '../bin/logscope-server -demo -addr 127.0.0.1:17861', url: baseURL + '/healthz' },
     // Keep stateful scenarios in independent in-memory centers.
-    ...[17862, 17863, 17864, 17865, 17866, 17867, 17868].map((port) => ({
+    ...[17862, 17863, 17864, 17865, 17866, 17867, 17868, 17869].map((port) => ({
       command: '../bin/logscope-server -db :memory: -addr 127.0.0.1:' + port,
       env: { LOGSCOPE_PASSWORD: process.env.TEST_LOGSCOPE_PASSWORD! },
       url: 'http://127.0.0.1:' + port + '/healthz',

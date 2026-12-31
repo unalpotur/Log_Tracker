@@ -137,7 +137,7 @@ func (o observation) status(issue string) (healthy bool, problem string) {
 	return false, ""
 }
 
-func checkSources(tx *sql.Tx, agent, at int64, issue string) error {
+func checkSources(tx *sql.Tx, agent, at int64, issue string, deferred map[int64]bool) error {
 	rows, err := tx.Query(`SELECT s.id,s.kind,s.state,s.present,coalesce(h.down_since,0),coalesce(x.id,0),coalesce(p.muted,0)
  FROM sources s LEFT JOIN source_health h ON h.source_id=s.id
  LEFT JOIN source_policies p ON p.source_id=s.id
@@ -160,6 +160,9 @@ func checkSources(tx *sql.Tx, agent, at int64, issue string) error {
 		return err
 	}
 	for _, o := range tracked {
+		if deferred[o.id] {
+			continue
+		}
 		if err = o.apply(tx, at, issue); err != nil {
 			return err
 		}

@@ -13,6 +13,9 @@ ExecStart=/usr/local/bin/logscope-agent
 Restart=on-failure
 RestartSec=5s
 UMask=0077
+StateDirectory=logscope-agent
+StateDirectoryMode=0700
+Environment=LOGSCOPE_QUEUE_DIR=/var/lib/logscope-agent/queue
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

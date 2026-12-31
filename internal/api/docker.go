@@ -67,7 +67,7 @@ func (inv dockerInventory) match(old *container) (*container, string, string) {
 
 // Reconcile one authenticated agent's complete snapshot, before evaluating
 // health or building watches. Resolve all claims before changing any key.
-func reconcileDocker(tx *sql.Tx, agent, at int64) error {
+func reconcileDocker(tx *sql.Tx, agent, at int64, pending, deferred map[int64]bool) error {
 	rows, err := tx.Query(`SELECT s.id,s.key,s.name,s.detail,s.state,s.present,coalesce(d.automatic,1),
  coalesce(d.project,''),coalesce(d.service,''),coalesce(d.one_off,0),coalesce(d.shared,0)
  FROM sources s LEFT JOIN docker_tracking d ON d.source_id=s.id
@@ -122,6 +122,10 @@ func reconcileDocker(tx *sql.Tx, agent, at int64) error {
 		if m.next != nil {
 			if owners[m.next.id] > 1 {
 				m.issue = "Birden fazla takip aynı konteynerle eşleşti. Otomatik geçiş bekletiliyor."
+			} else if pending[m.old.id] {
+				// Rebind only after the old physical ID has been drained.
+				deferred[m.old.id] = true
+				m.issue = "Önceki konteynerin yerel log kuyruğu aktarılıyor."
 			} else {
 				ok, err := replaceDocker(tx, m.old, m.next, m.method, at)
 				if err != nil {

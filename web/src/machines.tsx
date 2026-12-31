@@ -11,6 +11,7 @@ import {
   CircleAlert,
   Radio,
   HeartPulse,
+  HardDrive,
 } from 'lucide-react'
 import {
   api,
@@ -19,6 +20,7 @@ import {
   clock,
   relative,
   num,
+  size,
   useQuery,
   when,
   message,
@@ -387,6 +389,43 @@ const states: Record<string, string> = {
   stopped: 'Durduruldu',
   active: 'Etkin',
 }
+function LogQueue({ agent }: { agent: Agent }) {
+  const q = agent.queue
+  if (!q)
+    return agent.lastSeen ? (
+      <p className="queue-summary">
+        <HardDrive aria-hidden="true" /> Ajan yerel kuyruk bilgisi göndermedi.
+      </p>
+    ) : null
+  const state = q.full ? 'Kuyruk dolu' : q.batches ? 'Aktarım bekliyor' : 'Boş'
+  return (
+    <section className="queue-summary" aria-label="Yerel log kuyruğu">
+      <span className="queue-state">
+        <HardDrive aria-hidden="true" /> Yerel log kuyruğu
+        <strong role="status" className={q.full ? 'warning-text' : undefined}>
+          {agent.online ? state : 'Son durum · ' + state}
+        </strong>
+      </span>
+      {q.batches > 0 && (
+        <span>
+          {num(q.events)} kayıt · {num(q.batches)} paket
+        </span>
+      )}
+      <span>
+        {size(q.bytes)} / {size(q.limit)}
+      </span>
+      {q.oldest > 0 && <span>En eski paket {when(q.oldest)}</span>}
+      <span>Son bildirim {when(q.reportedAt)}</span>
+      {q.full && (
+        <p className="notice">
+          Yer açılana kadar yeni paketler bekler. Merkez bağlantısını ve makinenin disk alanını kontrol
+          edin.
+        </p>
+      )}
+    </section>
+  )
+}
+
 export function Sources({ agent, end }: { agent: Agent; end: number }) {
   const { reload } = useContext(Clock)
   const role = useContext(RoleContext)
@@ -446,6 +485,7 @@ export function Sources({ agent, end }: { agent: Agent; end: number }) {
           Logları gör <ArrowRight />
         </a>
       </div>
+      <LogQueue agent={agent} />
       {!!agent.pauseUntil && (
         <p className="notice">
           Planlı bakım nedeniyle bu ajanın bildirimleri {when(agent.pauseUntil)} tarihine kadar

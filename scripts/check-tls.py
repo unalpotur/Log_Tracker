@@ -90,11 +90,16 @@ def check(binary_dir, root):
         subprocess.run(
             [binary_dir / "logscope-agent", "-once", "-user", "-no-docker",
              "-server", base], check=True, timeout=35,
-            env=dict(os.environ, LOGSCOPE_TOKEN=agent["token"], SSL_CERT_FILE=str(cert)),
+            env=dict(os.environ, LOGSCOPE_TOKEN=agent["token"], SSL_CERT_FILE=str(cert),
+                     LOGSCOPE_QUEUE_DIR=str(root / "queue")),
         )
         actual = request("/api/v1/overview")["agents"][0]
         assert actual["online"] and actual["services"] > 0 and actual["dockers"] == 0
         assert actual["tracked"] == 0 and not actual["issue"]
+        assert actual["queue"]["limit"] == 128 << 20 and actual["queue"]["bytes"] == 0
+        assert actual["queue"]["reportedAt"] > 0 and not actual["queue"]["full"]
+        for name in ("queue.db", "queue.key"):
+            assert (root / "queue" / name).stat().st_mode & 0o777 == 0o600
         maintenance = request(f"/api/v1/agents/{agent['id']}/maintenance")
         assert maintenance["synced"] and not maintenance["removedAt"] and not maintenance["jobs"]
         assert maintenance["docker"] is False
@@ -183,7 +188,7 @@ def check(binary_dir, root):
                 ).fetchone()[0] == 4
                 assert copy.execute("SELECT ends FROM maintenance_windows").fetchone()[0] == window["ends"]
                 assert copy.execute("SELECT group_id FROM notification_routes WHERE kind='webhook'").fetchone()[0] == group["id"]
-    print("HTTPS, scoped accounts, notification routing, maintenance windows, audit history, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
+    print("HTTPS, scoped accounts, notification routing, maintenance windows, audit history, data protection, agent registration, local queue, metrics, session expiry, restart and SQLite backup OK")
 
 
 if __name__ == "__main__":

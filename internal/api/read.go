@@ -40,6 +40,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
       coalesce(active.total,0),coalesce(active.health,0),
       coalesce((SELECT ends FROM maintenance_windows w
        WHERE w.agent_id=a.id AND w.source_id IS NULL AND w.stopped=0 AND ? BETWEEN w.starts AND w.ends-1),0),
+      coalesce((SELECT status FROM agent_queues WHERE agent_id=a.id),'null'),
       coalesce((SELECT payload FROM agent_metrics WHERE agent_id=a.id AND bucket>=? ORDER BY bucket DESC LIMIT 1),'null')
       FROM agents a LEFT JOIN sources s ON a.id=s.agent_id LEFT JOIN active ON active.machine=a.id
       LEFT JOIN agent_access p ON p.agent_id=a.id
@@ -53,13 +54,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	var open, healthOpen int64
 	for rows.Next() {
 		var id, last, removed, services, dockers, tracked, issues, alarms, health, pauseUntil int64
-		var name, host, ip, issue, sample, group string
+		var name, host, ip, issue, sample, group, queue string
 		var dockerEnabled *bool
-		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &group, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &pauseUntil, &sample)) {
+		if failed(w, rows.Scan(&id, &name, &host, &ip, &last, &issue, &group, &removed, &dockerEnabled, &services, &dockers, &tracked, &issues, &alarms, &health, &pauseUntil, &queue, &sample)) {
 			return
 		}
 		agents = append(agents, object{"id": id, "pauseUntil": pauseUntil, "name": name, "host": host, "ip": ip, "group": group, "lastSeen": last, "issue": issue, "services": services, "dockerEnabled": dockerEnabled,
-			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
+			"dockers": dockers, "tracked": tracked, "issues": issues, "alarms": alarms, "healthOpen": health, "queue": json.RawMessage(queue), "metrics": json.RawMessage(sample), "removedAt": removed, "online": removed == 0 && last > 0 && at-last < offlineAfter})
 		open += alarms
 		healthOpen += health
 	}

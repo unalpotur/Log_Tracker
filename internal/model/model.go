@@ -26,7 +26,21 @@ type Source struct {
 	State   string   `json:"state"`
 	Compose *Compose `json:"compose,omitempty"`
 }
+
+// QueueReport contains counters only. PendingDocker holds logical source IDs
+// whose previous physical container must remain addressable during replay.
+type QueueReport struct {
+	Batches       int64   `json:"batches"`
+	Events        int64   `json:"events"`
+	Bytes         int64   `json:"bytes"`
+	Limit         int64   `json:"limit"`
+	Oldest        int64   `json:"oldest"`
+	Full          bool    `json:"full"`
+	PendingDocker []int64 `json:"pendingDocker,omitempty"`
+	ReportedAt    int64   `json:"reportedAt,omitempty"`
+}
 type Inventory struct {
+	Queue   *QueueReport      `json:"queue,omitempty"`
 	Host    string            `json:"host"`
 	IP      string            `json:"ip"`
 	Sources []Source          `json:"sources"`
@@ -34,10 +48,12 @@ type Inventory struct {
 	Errors  map[string]string `json:"errors,omitempty"`
 }
 type Watch struct {
-	ID   int64  `json:"id"`
-	Kind string `json:"kind"`
-	Key  string `json:"key"`
-	From int64  `json:"from"`
+	Since         int64  `json:"since,omitempty"`
+	JournalCursor string `json:"-"`
+	ID            int64  `json:"id"`
+	Kind          string `json:"kind"`
+	Key           string `json:"key"`
+	From          int64  `json:"from"`
 }
 type Event struct {
 	UID     string `json:"uid"`
@@ -46,6 +62,7 @@ type Event struct {
 	Message string `json:"message"`
 }
 type Batch struct {
+	Since     int64   `json:"since,omitempty"`
 	Partial   bool    `json:"partial,omitempty"`
 	DockerKey string  `json:"dockerKey,omitempty"`
 	SourceID  int64   `json:"sourceId"`

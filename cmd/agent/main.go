@@ -23,6 +23,8 @@ func main() {
 	addr := flag.String("server", os.Getenv("LOGSCOPE_SERVER"), "merkez URL'si")
 	user := flag.Bool("user", false, "yalnızca oturum kullanıcısına ait systemd servisleri")
 	noDocker := flag.Bool("no-docker", os.Getenv("LOGSCOPE_DOCKER") == "0", "Docker envanterini devre dışı bırak")
+	queueDir := flag.String("queue-dir", os.Getenv("LOGSCOPE_QUEUE_DIR"), "kalıcı kuyruk dizini (mutlak yol)")
+	queueMiB := flag.Int64("queue-mib", 128, "şifreli paketler için sınır (8–4096 MiB)")
 	once := flag.Bool("once", false, "bir eşitleme turundan sonra çık")
 	check := flag.Bool("check", false, "kurulum öncesinde merkez bağlantısını doğrula")
 	nvml := flag.Bool("nvml-probe", false, "NVML ölçümünü bir kez al ve çık")
@@ -46,6 +48,15 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	}
+	if *queueDir != "" {
+		if *queueMiB < 8 || *queueMiB > 4096 {
+			log.Fatal("kuyruk sınırı 8–4096 MiB olmalı")
+		}
+		if err = c.EnableQueue(*queueDir, *queueMiB<<20); err != nil {
+			log.Fatal(err)
+		}
+		defer c.Close()
 	}
 	_, gpuErr := os.Stat("/dev/nvidiactl")
 	c.Access = fmt.Sprintf("%t,%t", !*noDocker, gpuErr == nil)

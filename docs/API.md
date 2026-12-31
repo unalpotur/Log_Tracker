@@ -550,21 +550,30 @@ Docker kaynağında isteğe bağlı `compose` nesnesi `com.docker.compose.projec
 }
 ```
 
-Yanıt izlenmesi gereken ve son envanterde bulunan kaynaklardan oluşur. Henüz bir kaynak seçilmediyse `[]` döner. Örnek bir seçim şu biçimdedir.
+Kuyruksuz ajan yalnızca o an envanterde bulunan takipleri alır. Seçili kaynak yoksa yanıt `[]` olur. Faz 19 ajanı kuyruk açıkken istek gövdesine aşağıdaki gibi bir `queue` alanı ekler.
 
 ```json
-[{"id":7,"kind":"service","key":"nginx.service","from":1798700000000}]
+{"queue":{"batches":3,"events":502,"bytes":47812,"limit":134217728,"oldest":1798700001000,"full":false,"pendingDocker":[8]}}
+```
+
+`bytes` şifreli paketlerin toplam boyutudur. `limit` bayt cinsinden kotadır. Sıradaki paket sığmadığında `full` değeri `true` olabilir. `oldest` ilk paketin yerel diske yazıldığı zamanı, paket yoksa `0` değerini taşır. `pendingDocker` kuyrukta paketi olan Docker takiplerinin kaynak numaralarını içerir. Önceki kimliğin paketleri bitene kadar otomatik eşleşme bekler. `GET /overview` içindeki `agents[].queue` bu listeyi içermez. Merkez son rapor zamanını `reportedAt` olarak ekler. Eski veya kuyruksuz ajanlarda `queue` değeri `null` olur.
+
+Kuyruk kullanan ajana envanterden düşmüş kaynaklar dahil tüm etkin takipler döner. Ajan eksik kaynaklar için yalnızca önceden kaydettiği paketleri gönderebilir. `from` merkezin onayladığı konumdur. `since` takibin başladığı anı belirtir ve takip yeniden açıldığında değişir.
+
+```json
+[{"id":7,"kind":"service","key":"nginx.service","from":1798700000000,"since":1798699999000}]
 ```
 
 ### POST /agent/batch
 
-Her istek yalnızca tek kaynağa aittir. `from` eşitleme yanıtındaki değeri taşımalıdır. Örnekteki zamanları mevcut okuma konumuna göre değiştirin.
+Her istek yalnızca tek kaynağa aittir. `from` merkezin güncel konumuyla eşleşmelidir. Kuyruklu ajan her pakette `since` gönderir. Takip durdurulduysa, `since` değiştiyse veya kuyruklu Docker paketi doğru `dockerKey` değerini taşımıyorsa yanıt `409` olur. `since` göndermeyen eski ajanlar yalnızca envanterdeki kaynaklara yazabilir. Örnekteki zamanları mevcut okuma konumuna göre değiştirin.
 
 Yeni ajan Docker paketlerinde `dockerKey` alanına eşitlemede alınan tam `key` değerini yazar. Yanlış veya eski kimlikte merkez paketi yazmadan `409` döndürür. Bu alanı göndermeyen eski ajanlar desteklenir. Konteyner değişince aynı `uid` yeni konteynerde yeniden kullanılabilir. Aynı konteynerin tekrarlanan paketleri tek kez işlenir.
 
 ```json
 {
   "sourceId": 7,
+  "since": 1798699999000,
   "from": 1798700000000,
   "to": 1798700005000,
   "partial": false,

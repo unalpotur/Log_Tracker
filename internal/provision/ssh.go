@@ -168,7 +168,7 @@ getent group systemd-journal >/dev/null || exit 23
 uname -m
 `
 const checkNew = `
-test ! -e /usr/local/bin/logscope-agent && test ! -e /etc/systemd/system/logscope-agent.service || exit 24
+test ! -e /var/lib/logscope-agent && test ! -L /var/lib/logscope-agent && test ! -e /usr/local/bin/logscope-agent && test ! -e /etc/systemd/system/logscope-agent.service || exit 24
 `
 const checkDocker = `
 command -v docker >/dev/null && getent group docker >/dev/null && test -S /var/run/docker.sock || exit 25
@@ -238,7 +238,7 @@ set -eu
 umask 077
 work=$(mktemp -d /var/tmp/logscope.XXXXXXXX)
 cleanup() {
-  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input maintain-agent.sh expected ca.conf docker.conf nvidia.conf next.env; do
+  for file in logscope-agent logscope-agent.service install-agent.sh agent-ca.pem docker nvidia input maintain-agent.sh expected ca.conf docker.conf nvidia.conf queue.conf next.env; do
     if test -f "$work/$file"; then unlink "$work/$file"; fi
   done
   rmdir "$work" || true
