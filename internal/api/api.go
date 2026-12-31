@@ -32,6 +32,7 @@ type Server struct {
 	password            [32]byte
 	demo                bool
 	mu                  sync.Mutex
+	logUpdates          chan struct{}
 	sessions            map[string]time.Time
 	loginAttempts       map[string][]time.Time
 	publicURL           string
@@ -60,6 +61,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]time.Time{}, loginAttempts: map[string][]time.Time{}}
+	s.logUpdates = make(chan struct{})
 	if !demo {
 		if err = s.initNotifications(path); err != nil {
 			// A missing key must not prevent agents from uploading their logs.
@@ -151,6 +153,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"PATCH /api/v1/sources/{id}":             s.changeWatch,
 		"POST /api/v1/rules/preview":             s.previewRule,
 		"GET /api/v1/logs":                       s.logs,
+		"GET /api/v1/logs/stream":                s.streamLogs,
 		"GET /api/v1/alarms":                     s.alarms,
 		"POST /api/v1/alarms/{id}/resolve":       s.resolve,
 	} {
@@ -243,6 +246,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		delete(s.sessions, c.Value)
 		s.mu.Unlock()
+		s.wakeStreams()
 	}
 	http.SetCookie(w, &http.Cookie{Name: "logscope", Path: "/", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	respond(w, object{"ok": true})

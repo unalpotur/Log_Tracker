@@ -18,7 +18,7 @@
 | 7. Akıllı alarm ve bildirim | Uygulandı | Kurumun seçtiği gerçek alıcılarla teslim kontrolü |
 | 8. Ajan ve servis sağlığı | Uygulandı | Gerçek ağda kesinti ve iyileşme bildirimleri |
 | 9. Gelişmiş kurallar | Uygulandı | Gerçek log örnekleriyle istisnaları ve yanlış alarm oranını değerlendirme |
-| 10. Canlı log ekranı | Başlatılmadı | Anlık akış ve duraklatma |
+| 10. Canlı log ekranı | Uygulandı | Yoğun kaynaklarda ve ters vekil arkasında akış gecikmesini ölçme |
 | 11. Sistem ölçümleri | Başlatılmadı | CPU, RAM, disk ve GPU |
 | 12. Veri koruma | Başlatılmadı | Saklama, temizleme ve maskeleme |
 | 13. Ajan yönetimi | Başlatılmadı | Güncelleme, onarım ve kaldırma |
@@ -112,5 +112,13 @@
 - Kaydetmeden önce örnek bir logla kuralı sınama. Hatalı koşulu gösterme ve kayıt sırasında alarm dışında kalan logların nedenini arşivde saklama.
 
 **Kabul ölçütü** — Aynı kayıt birkaç gruba uysa da bir kez sayılır. İstisnalar arşivde kalır, eşiği ve gönderim kuyruğunu etkilemez. Kural denemesi veri yazmaz. Geçersiz regex mevcut ayarları değiştirmez. Önceki sürümün takipleri, metin kuralları ve açık alarmları korunur. Geçici systemd servisi ve Docker konteynerinde eşleşme ve istisna ayrı ayrı doğrulanır.
+
+## Faz 10 — Canlı log ekranı
+
+- Merkezde kaydedilen logları Server-Sent Events (SSE) ile açık ekrana gönderme. Ajan, kaynak, seviye ve mesaj filtrelerini arşivle paylaşma.
+- En yeni 100 eşleşmeyi ekranda tutma. Yukarı kaydırınca veya operatör duraklatınca görüntüyü sabitleme, gelen kayıtları sayma ve devam edildiğinde en sona dönme.
+- Bağlantı geri geldiğinde son kayıt kimliğinden devam etme. Arka plandaki sekmenin bağlantısını bırakma ve oturumu biten kullanıcıya veri göndermeyi durdurma.
+
+**Kabul ölçütü** — Gerçek systemd ve Docker kayıtlarının kimlikleri arşivle eşleşir. Başarısız veya tekrarlanan paketten fazladan satır gelmez. Kesinti sırasında 100'den fazla kayıt biriktiğinde tüm ara sayfalar sırayla okunur. Duraklatma alarm üretimini etkilemez. Uzun mesajın tamamı ayrıntı penceresinden kopyalanabilir.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

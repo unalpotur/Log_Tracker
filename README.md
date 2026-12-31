@@ -159,14 +159,29 @@ Environment=SSL_CERT_FILE=/run/credentials/%n/agent-ca.pem
 | İzlemeye başlama | **Ajanlar → makine → Servisler / Docker → Takip et** |
 | İzlemeyi bitirme | Kaynak satırından **Takibi bırak**. Servis ve konteyner çalışmaya devam eder, merkezdeki geçmiş korunur. |
 | Arşivde arama | **Log arşivi** içinde ajan, kaynak, seviye, zaman aralığı ve mesaj filtresi seçin. Satıra dokunarak tam mesajı açın. |
+| Canlı izleme | **Canlı loglar** ekranını açın veya takip edilen servis ya da konteynerin satırından **Canlı izle** simgesini seçin. |
 | Kural ekleme | Kaynağın **Alarm kuralı** simgesinden **Genel** bölümünü açın. Örneğin `connection refused` yazın. Birden fazla koşul ve istisna için **Koşullar** bölümünü kullanın. |
 | Log alarmını kapatma | **Alarmlar → alarm → İlgili loglar** ile son olayın önceki ve sonraki beş dakikasını inceleyin. Sorun giderildiğinde **Çözüldü olarak işaretle** seçin. |
 | Kesintileri izleme | **Alarmlar → Alarm türü → Sistem sağlığı** ile kesintileri listeleyin. Ayrıntıda başlangıç, süre ve kapanış görünür. |
 | Güncellemeyi duraklatma | Üst çubuktaki duraklatma düğmesi ekranı dondurur. Sunucu ve ajan veri toplamaya devam eder. |
 
-İlk takip anından sonraki **tüm seviyeler** merkezi arşive kaydedilir. Önceden birikmiş günlükler taranmaz. İzlemeyi durdurup yeniden başlatınca yeni bir başlangıç zamanı kaydedilir. Panel açıkken beş saniyede bir yenilenir. Panel kapalıyken de loglar işlenir.
+İlk takip anından sonraki **tüm seviyeler** merkezi arşive kaydedilir. Önceden birikmiş günlükler taranmaz. İzlemeyi durdurup yeniden başlatınca yeni bir başlangıç zamanı kaydedilir. Envanter ve genel bakış beş saniyede bir yenilenir. Panel kapalıyken de loglar işlenir.
 
 Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) ile birime ait kayıtları ve [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) ile konteynerin standart çıktı ve hata akışını okur. Önce journald önceliklerini, ardından JSON `level` veya `severity` bilgisini ve düz metin eşleşmelerini kullanır. Örnek tetikleyiciler `ERROR`, `FATAL`, `panic` ve `OutOfMemory`. Aynı kaynak, önem derecesi ve mesaj için tekrarlar tek açık alarmda sayılır. Çözülen hata yinelenirse yeni alarm açılır. Yeni sürümde aşağıdaki ayarlarla bu davranışı kaynak başına değiştirebilirsiniz.
+
+### Canlı loglar
+
+**Canlı loglar** ekranı filtrelere uyan son 100 kaydı gösterir. Merkez yeni logları veritabanına yazınca ekrana gönderir. Ajanın kaynağı okuma ve merkeze aktarma süresi bu gecikmeye dahildir. En son eklenen satır alttadır. Gecikmeli gelen bir kaydın olay saati önceki satırdan daha eski olabilir.
+
+![Canlı log ekranında sistem servisleri ve Docker kayıtları](docs/live.png)
+
+- Ajanı seçtikten sonra kaynağı, log seviyesini veya mesajı süzün. **Arşivde aç** ve **Canlı izle** arasında geçerken bu dört filtre korunur. Tarih aralığı arşive özgüdür.
+- **Duraklat** ile veya yukarı kaydırarak görüntüyü sabitleyin. Yeni eşleşmeler sayılır, arşiv ve alarmlar çalışmaya devam eder. **Devam et** sizi en sona götürür. Arada 100'den fazla kayıt geldiyse daha eskilerine arşivden ulaşabilirsiniz.
+- **Satırları sar** uzun metinleri alt satıra geçirir. Bir kayda tıklayarak tam metni açabilir ve kopyalayabilirsiniz. Klavyede ok tuşları kayıtlar arasında, **Home** ve **End** listenin başı ve sonu arasında geçiş yapar. **Enter** ayrıntıyı açar, **Escape** kapatır.
+- **Bağlı** ifadesi tarayıcının merkezle bağlantısını gösterir. Ajan çevrimdışıysa veya seçilen kaynak artık envanterde yoksa ekran ayrıca uyarır. Aynı isimde yeni bir konteyner oluşturulduğunda yeni kimlik ayrı takip edilir.
+- Sekme arka plana geçtiğinde bağlantı kapanır. Tekrar görünür olduğunda veya ağ geri geldiğinde akış son alınan konumdan devam eder. Sunucu yeniden başlarsa yönetici oturumu yenilenmelidir.
+
+Mevcut Linux ajanlarının güncellenmesi gerekmez. Ters vekil kullanıyorsanız `/api/v1/logs/stream` için yanıt tamponlamasını kapatın ve okuma zaman aşımını 10 saniyelik bağlantı kontrolünden uzun tutun.
 
 ### Akıllı alarm kuralı
 

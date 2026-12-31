@@ -135,6 +135,9 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !failed(w, recordContact(tx, id, now())) && !failed(w, tx.Commit()) {
+		if len(b.Events) > 0 {
+			s.wakeStreams()
+		}
 		respond(w, object{"ok": true})
 	}
 }

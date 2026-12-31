@@ -65,6 +65,13 @@ Yalnızca ayrılmış test makineleri kullanın. Kritik servislerin durumunu de�
 3. `TestLocalPilot` sırasında her iki kaynak için `INFO checkout status=502` birer özel alarm açmalı. `ERROR checkout status=502 healthcheck` arşive girmeli ve hiçbir alarm açmamalı. Kaynaklar durunca ayrı sağlık alarmları oluşmalı.
 4. Test kaynağında **Yalnızca eşleşenler** modunu seçin. **Kuralı dene** ile grup dışı bir hatayı ve istisna metni içeren bir `FATAL` satırını kontrol edin. İlki yalnızca arşivlenmeli, ikincisi kritik alarm olarak değerlendirilmelidir.
 
+## Faz 10 kabul kontrolleri
+
+1. `go test -race -count=1 -run '^TestStream' ./internal/api` ile iki eşzamanlı ekranı, filtreleri, geri alınan ve yinelenen paketleri, 253 kaydın sırayla alınmasını, UTF-8 önizlemeyi, oturum sonunu ve sunucu kapanışını doğrulayın.
+2. `npm --prefix web test -- live.spec.ts` ile duraklatma sırasında alarm üretimini, bekleyen sayısını, sekmeye dönüşü, filtrelerin arşive taşınmasını, aynı adlı yeni bir konteyneri, klavyeyi ve telefon görünümünü sınayın.
+3. Yukarıdaki `TestLocalPilot` sırasında canlı bağlantı ilk aktarımdan önce açılır. Geçici systemd ve Docker kaynaklarındaki altı `logscope-probe` kaydının kimlikleri canlı akışta ve arşivde ters sırayla aynı olmalıdır.
+4. Gerçek ağda yoğun bir kaynağı izleyin. Tarayıcı bağlantısını kesip tekrar açın. Ajanın aktardığı yeni kayıtların ekrana geldiğini ve önceki satırların çoğalmadığını denetleyin. Ters vekil varsa boş akışın bir dakikadan uzun süre açık kaldığını ve kontrol iletilerinin toplu gelmediğini doğrulayın.
+
 ## Hacim ve yayın kararı
 
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.

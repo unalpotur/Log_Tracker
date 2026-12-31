@@ -71,7 +71,7 @@ export type Alarm = Row & {
   category: 'log' | keyof typeof healthKinds
   resolution: '' | 'recovered' | 'resolved' | 'monitoring_stopped'
 }
-export type Log = Row & { time: number; exclusion: '' | 'excluded' | 'filtered' }
+export type Log = Row & { time: number; exclusion: '' | 'excluded' | 'filtered'; truncated?: boolean }
 export type Page<T> = { rows: T[]; more: boolean }
 export type Overview = {
   agents: Agent[]

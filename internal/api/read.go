@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const hour = int64(3600000)
@@ -99,35 +102,84 @@ func filter(r *http.Request) (string, []any) {
 	}
 	return clause, args
 }
-func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
+
+type logRow struct {
+	ID        int64  `json:"id"`
+	Time      int64  `json:"time"`
+	Level     string `json:"level"`
+	Message   string `json:"message"`
+	SourceID  int64  `json:"sourceId"`
+	Source    string `json:"source"`
+	Kind      string `json:"kind"`
+	AgentID   int64  `json:"agentId"`
+	Agent     string `json:"agent"`
+	Exclusion string `json:"exclusion"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+func logFilter(r *http.Request) (string, []any) {
 	where, args := filter(r)
 	if level := r.URL.Query().Get("level"); level != "" {
 		where += " AND x.level=?"
 		args = append(args, level)
 	}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT x.id,x.time,x.level,x.message,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,'')
-    FROM logs x JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id
-    LEFT JOIN log_exclusions e ON e.log_id=x.id WHERE 1=1 `+where+" ORDER BY x.id DESC LIMIT 101", args...)
-	if failed(w, err) {
-		return
-	}
-	defer rows.Close()
-	results := []object{}
-	for rows.Next() {
-		var id, t, src, aid int64
-		var level, msg, sourceName, kind, agent, exclusion string
-		if failed(w, rows.Scan(&id, &t, &level, &msg, &src, &sourceName, &kind, &aid, &agent, &exclusion)) {
+	return where, args
+}
+
+func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
+	where, args := logFilter(r)
+	if raw := r.URL.Query().Get("id"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id < 1 {
+			fail(w, 400, "Geçersiz log kimliği.")
 			return
 		}
-		results = append(results, object{"id": id, "time": t, "level": level, "message": msg, "sourceId": src, "source": sourceName, "kind": kind, "agentId": aid, "agent": agent, "exclusion": exclusion})
+		where += " AND x.id=?"
+		args = append(args, id)
 	}
-	if !failed(w, rows.Err()) {
+	results, err := s.readLogs(r.Context(), where+" ORDER BY x.id DESC", args, false)
+	if !failed(w, err) {
 		page(w, results)
 	}
 }
 
-func page(w http.ResponseWriter, rows []object) {
-	respond(w, object{"rows": rows[:min(len(rows), 100)], "more": len(rows) > 100})
+const pageSize = 100
+const previewBytes = 4096
+
+// Filter on the full message, but bound the cost of each live frame.
+// The detail view can retrieve the complete record by its immutable ID.
+func (s *Server) readLogs(ctx context.Context, clause string, args []any, preview bool) ([]logRow, error) {
+	message := "x.message"
+	if preview {
+		message = "coalesce(substr(cast(x.message AS blob),1," + strconv.Itoa(previewBytes+1) + "),'')"
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT x.id,x.time,x.level,`+message+`,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,'')
+ FROM logs x JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id
+ LEFT JOIN log_exclusions e ON e.log_id=x.id WHERE 1=1 `+clause+" LIMIT "+strconv.Itoa(pageSize+1), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	results := []logRow{}
+	for rows.Next() {
+		var row logRow
+		if err := rows.Scan(&row.ID, &row.Time, &row.Level, &row.Message, &row.SourceID, &row.Source, &row.Kind, &row.AgentID, &row.Agent, &row.Exclusion); err != nil {
+			return nil, err
+		}
+		if preview && len(row.Message) > previewBytes {
+			end := previewBytes
+			for end > 0 && !utf8.RuneStart(row.Message[end]) {
+				end--
+			}
+			row.Message, row.Truncated = row.Message[:end], true
+		}
+		results = append(results, row)
+	}
+	return results, rows.Err()
+}
+
+func page[T any](w http.ResponseWriter, rows []T) {
+	respond(w, object{"rows": rows[:min(len(rows), pageSize)], "more": len(rows) > pageSize})
 }
 func readAlarms(tx *sql.Tx, clause string, args ...any) ([]object, error) {
 	rows, err := tx.Query(`SELECT x.id,x.first_seen,x.last_seen,x.severity,x.occurrences,x.message,x.resolved,

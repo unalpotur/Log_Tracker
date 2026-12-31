@@ -65,6 +65,7 @@ func main() {
 		log.Fatal(err)
 	}
 	server := &http.Server{Addr: *addr, Handler: s.Handler(ui), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
+	server.RegisterOnShutdown(s.StopStreams)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	var workers sync.WaitGroup

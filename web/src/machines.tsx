@@ -6,6 +6,7 @@ import {
   Container,
   Settings2,
   ScrollText,
+  SquareTerminal,
   Check,
   Plus,
   CircleAlert,
@@ -458,6 +459,16 @@ export function Sources({ agent }: { agent: Agent }) {
                   {!s.tracked ? '—' : s.cursor > s.since ? when(s.cursor) : 'Bekliyor'}
                 </span>
                 <div className="actions">
+                  {s.tracked && (
+                    <a
+                      className="icon"
+                      href={'#live?agent=' + agent.id + '&source=' + s.id}
+                      aria-label={s.name + ' canlı logları'}
+                      title="Canlı izle"
+                    >
+                      <SquareTerminal />
+                    </a>
+                  )}
                   <a
                     className="icon"
                     href={'#logs?agent=' + agent.id + '&source=' + s.id}

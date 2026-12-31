@@ -4,6 +4,7 @@ import {
   PanelsTopLeft,
   Server,
   ScrollText,
+  SquareTerminal,
   Bell,
   LogOut,
   Pause,
@@ -30,6 +31,7 @@ const links = [
   { url: 'overview', title: 'Genel bakış', short: 'Özet', icon: PanelsTopLeft },
   { url: 'agents', title: 'Ajanlar', short: 'Ajanlar', icon: Server },
   { url: 'logs', title: 'Log arşivi', short: 'Loglar', icon: ScrollText },
+  { url: 'live', title: 'Canlı loglar', short: 'Canlı', icon: SquareTerminal },
   { url: 'alarms', title: 'Alarmlar', short: 'Alarmlar', icon: Bell },
   { url: 'notifications', title: 'Bildirimler', short: 'Bildirim', icon: Send },
 ]
@@ -89,6 +91,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   const [path, query] = route.split('?')
   const [screen, id] = path.split('/')
   const agent = screen === 'agents' && id ? data?.agents.find((a) => a.id === Number(id)) : undefined
+  const logView = screen === 'live' || screen === 'logs'
   const current = links.find((l) => l.url === screen) || links[0]
   useEffect(() => {
     const change = () => {
@@ -143,17 +146,19 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             {paused
               ? 'Güncelleme duraklatıldı'
               : data
-                ? 'Son güncelleme ' + clock(data.end, true)
+                ? (screen === 'live' ? 'Envanter ' : 'Son güncelleme ') + clock(data.end, true)
                 : 'Bağlanıyor'}
           </span>
-          <button
-            className="icon"
-            aria-label={paused ? 'Otomatik güncellemeyi başlat' : 'Otomatik güncellemeyi duraklat'}
-            title={paused ? 'Güncellemeyi başlat' : 'Güncellemeyi duraklat'}
-            onClick={toggle}
-          >
-            {paused ? <Play /> : <Pause />}
-          </button>
+          {screen !== 'live' && (
+            <button
+              className="icon"
+              aria-label={paused ? 'Otomatik güncellemeyi başlat' : 'Otomatik güncellemeyi duraklat'}
+              title={paused ? 'Güncellemeyi başlat' : 'Güncellemeyi duraklat'}
+              onClick={toggle}
+            >
+              {paused ? <Play /> : <Pause />}
+            </button>
+          )}
           <button className="icon" aria-label="Yenile" title="Yenile" onClick={reload}>
             <RefreshCw />
           </button>
@@ -185,47 +190,49 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           <CircleHelp />
         </button>
       </nav>
-      <main tabIndex={-1} id="main">
+      <main tabIndex={-1} id="main" className={screen === 'live' ? 'live-screen' : undefined}>
         <ErrorNote text={error || logoutError} retry={reload} />
         {data ? (
           <>
             <span className="sr-only" aria-live="polite" aria-atomic="true">
               {data.open} açık alarm, {data.healthOpen} sağlık alarmı
             </span>
-            <div className="spread title-row">
-              <div className="inline title">
-                {id && screen === 'agents' && (
-                  <a href="#agents" className="icon" aria-label="Ajanlara dön">
-                    <ArrowLeft />
-                  </a>
-                )}
-                <h1>{agent?.name || current.title}</h1>
-                {agent && <Status agent={agent} />}
-              </div>
-              {agent ? (
-                <button className="secondary" onClick={() => open('key')} aria-label="Anahtarı yenile">
-                  <KeyRound />
-                  <span className="wide-label">Anahtarı yenile</span>
-                </button>
-              ) : ['overview', 'agents'].includes(current.url) ? (
-                <button className="primary" onClick={() => open('add')}>
-                  <Plus />
-                  Ajan kur
-                </button>
-              ) : screen === 'alarms' || screen === 'notifications' ? (
-                <div className="inline">
-                  {screen === 'alarms' && (
-                    <a className="secondary" href="#notifications">
-                      <Send /> Bildirimler
+            {!logView && (
+              <div className="spread title-row">
+                <div className="inline title">
+                  {id && screen === 'agents' && (
+                    <a href="#agents" className="icon" aria-label="Ajanlara dön">
+                      <ArrowLeft />
                     </a>
                   )}
-                  <a className="secondary" href="#agents" aria-label="Kaynaklar">
-                    <ListFilter />
-                    <span className="wide-label">Kaynaklar</span>
-                  </a>
+                  <h1>{agent?.name || current.title}</h1>
+                  {agent && <Status agent={agent} />}
                 </div>
-              ) : null}
-            </div>
+                {agent ? (
+                  <button className="secondary" onClick={() => open('key')} aria-label="Anahtarı yenile">
+                    <KeyRound />
+                    <span className="wide-label">Anahtarı yenile</span>
+                  </button>
+                ) : ['overview', 'agents'].includes(current.url) ? (
+                  <button className="primary" onClick={() => open('add')}>
+                    <Plus />
+                    Ajan kur
+                  </button>
+                ) : screen === 'alarms' || screen === 'notifications' ? (
+                  <div className="inline">
+                    {screen === 'alarms' && (
+                      <a className="secondary" href="#notifications">
+                        <Send /> Bildirimler
+                      </a>
+                    )}
+                    <a className="secondary" href="#agents" aria-label="Kaynaklar">
+                      <ListFilter />
+                      <span className="wide-label">Kaynaklar</span>
+                    </a>
+                  </div>
+                ) : null}
+              </div>
+            )}
             {current.url === 'overview' && (
               <Dashboard data={data} hours={hours} setHours={setHours} add={() => open('add')} />
             )}
@@ -237,8 +244,15 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               ) : (
                 <p>Ajan bulunamadı.</p>
               ))}
-            {(screen === 'logs' || screen === 'alarms') && (
-              <History key={route} data={data} query={query} alarms={screen === 'alarms'} />
+            {(logView || screen === 'alarms') && (
+              <History
+                key={route}
+                data={data}
+                query={query}
+                title={current.title}
+                alarms={screen === 'alarms'}
+                live={screen === 'live' ? { paused, toggle } : undefined}
+              />
             )}
             {screen === 'notifications' && <Notifications demo={data.demo} url={data.installURL} />}
             {dialog === 'add' && (
@@ -271,6 +285,12 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           <p>
             Ajan adına tıklayın. Servisin veya konteynerin yanındaki Takip et düğmesiyle log aktarımını
             ve sağlık takibini başlatın. Takibi bırak düğmesi kaynağı çalışır durumda bırakır.
+          </p>
+          <h3>Canlı logları izleyin</h3>
+          <p>
+            Canlı loglar ekranında en yeni kayıtlar altta görünür. Yukarı kaydırın veya Duraklat ile
+            görüntüyü sabitleyin. Devam et ile son kayıtlara dönün. Eski kayıtlar için Arşivde aç
+            seçeneğini kullanın.
           </p>
           <h3>Alarmı inceleyin</h3>
           <p>

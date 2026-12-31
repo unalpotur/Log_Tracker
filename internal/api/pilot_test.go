@@ -80,9 +80,18 @@ sleep 45`
 		t.Fatalf("expected two discovered test sources, got %d", enabled)
 	}
 	time.Sleep(10 * time.Second)
+	live := f.openStream("?q=logscope-probe", "")
+	nextFrame(t, live, 0, 0, true, false)
 	for range 2 {
 		if err = c.Once(ctx); err != nil {
 			t.Fatal(err)
+		}
+	}
+	var liveIDs []int64
+	for len(liveIDs) < 6 {
+		_, frame := readFrame(t, live)
+		for _, row := range frame.Rows {
+			liveIDs = append(liveIDs, row.ID)
 		}
 	}
 	f.call("GET", "agents/1/sources", nil, "", 200, &sources)
@@ -92,7 +101,7 @@ sleep 45`
 		}
 	}
 	var logs struct {
-		Rows []struct{ Kind, Level, Message string }
+		Rows []logRow
 	}
 	f.call("GET", "logs?q=logscope-probe", nil, "", 200, &logs)
 	var alarms struct {
@@ -106,6 +115,15 @@ sleep 45`
 		t.Fatalf("unexpected sample: %#v %#v", logs, alarms)
 	}
 	t.Log("journal + Docker: 6 new entries, 2 open alarms, 2 occurrences each")
+	if len(liveIDs) != len(logs.Rows) {
+		t.Fatalf("unexpected number of streamed samples: %d", len(liveIDs))
+	}
+	for i, id := range liveIDs {
+		if logs.Rows[len(logs.Rows)-1-i].ID != id {
+			t.Fatal("live stream differs from archive")
+		}
+	}
+	t.Log("live stream: all six sample IDs match the archive in insertion order")
 	if f.n(`SELECT count(DISTINCT source_id) FROM alarms WHERE severity='custom' AND message='INFO checkout status=502' AND occurrences=1`) != 2 ||
 		f.n(`SELECT count(DISTINCT source_id) FROM logs JOIN log_exclusions e ON e.log_id=logs.id
  WHERE level='error' AND message='ERROR checkout status=502 healthcheck' AND e.reason='excluded'`) != 2 ||

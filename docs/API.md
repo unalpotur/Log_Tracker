@@ -1,6 +1,6 @@
 # Logscope API v1
 
-Temel yol `/api/v1`. Yanıtlar JSON biçimindedir. İstek gövdelerinde `Content-Type: application/json` kullanın. Zamanlar UTC tabanlı Unix milisaniyesidir. Web paneli bunları tarayıcının yerel saatine çevirir.
+Temel yol `/api/v1`. Canlı log akışı SSE, diğer yanıtlar JSON biçimindedir. İstek gövdelerinde `Content-Type: application/json` kullanın. Zamanlar UTC tabanlı Unix milisaniyesidir. Web paneli bunları tarayıcının yerel saatine çevirir.
 
 ## Yönetici oturumu
 
@@ -34,13 +34,37 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `GET /agents/{id}/sources` | Envanter, takip durumu, sağlık denetimi (`healthEnabled`), hata, okuma konumu, `rule`, `rules` ve `policy`. Gelişmiş kural yoksa `rules` alanı `null` döner. `present=false` son envanterde bulunmayan kaynaktır. |
 | `PATCH /sources/{id}` | `{"tracked":true}` başlatır, `{"tracked":false}` bırakır. Takip isteği tek başına gönderilir. `rule`, `rules`, `policy` ve `healthEnabled` ayrı veya birlikte kaydedilebilir. |
 | `POST /rules/preview` | Bir kural taslağıyla tek örneği değerlendirir. Yönetici oturumu gerekir. Kaynak ayarı, log, alarm veya bildirim oluşturmaz. |
-| `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before` filtreleri. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
+| `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before`, `id` filtreleri. Pozitif `id` tek bir tam kaydı seçer. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
+| `GET /logs/stream` | Canlı loglar için `text/event-stream`. Ajan, kaynak, seviye, mesaj ve yeniden bağlantı konumu desteklenir. |
 | `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
 | `POST /alarms/{id}/resolve` | Açık log alarmını çözüldü olarak işaretler. Açık sağlık alarmının elle kapatılması `409` döndürür. |
 
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
 
 Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır döndürür. `{"rows":[...],"more":true}` alırsanız son satırın `id` değerini `before` parametresine geçin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
+
+## Canlı akış
+
+`GET /api/v1/logs/stream` yönetici oturumunu kullanır. Yukarıdaki Bash örneğinde çıkış satırından önce aşağıdaki komutla akışı izleyebilirsiniz. `--max-time` örneği 30 saniye sonra sonlandırır.
+
+```bash
+curl -fsSN --max-time 30 -b "$jar" "$base/logs/stream?agent=1&level=error" || test "$?" -eq 28
+```
+
+- İsteğe bağlı `agent` ve `source` pozitif kimliklerdir. `level` arşivdeki dört seviyeden birini alır. `q` en fazla 1024 bayttır. `before`, `from`, `to` ve `id` yalnızca arşiv sorgularında kullanılabilir. Geçersiz filtre ve konum HTTP 400 döndürür.
+- İlk bağlantı son 100 eşleşmeyi artan kayıt kimliğiyle getirir. `reset: true` istemcinin listeyi değiştirmesi gerektiğini belirtir. Sonraki olaylar yeni kayıtları içerir. Akışa yalnızca veritabanı işlemi tamamlanan kayıtlar girer.
+- Her SSE olayındaki `id` taranan son veritabanı konumudur. Filtrelerden dolayı ekranda görülen en büyük kimlikten ileride olabilir. Yeniden bağlanırken aynı filtreleri ve en son işlenen konumu `Last-Event-ID` başlığıyla veya `?after=123` ile gönderin. Başlık önceliklidir. `after=0` ilk kayıttan başlar. Konum veritabanının sonunu aşıyorsa yeni bir başlangıç listesi gelir.
+- `data` içindeki `rows` en çok 100 satır taşır. Birikmiş eşleşmeler varsa `more: true` döner ve sonraki bölüm aynı bağlantıdan gelir. Boş akışta yaklaşık 10 saniyede bir konum bildirilir. Örnek bir kontrol iletisi aşağıdaki biçimdedir.
+
+```text
+id: 123
+data: {"rows":[],"reset":false,"more":false}
+
+```
+
+Mesajlar akışta en çok 4096 baytlık UTF-8 önizlemelerle sınırlıdır. Arama tam mesajda yapılır. `truncated: true` ise tam mesajı almak için satırın kendi `id` değerini `GET /logs?id=...` adresinde kullanın. Her satırın ajan, kaynak, olay zamanı, seviye ve istisna bilgisi arşivle aynıdır.
+
+Geçersiz oturum başlangıçta HTTP 401 döndürür. Açık akışta oturum sonlandığında merkez `signedout` olayı gönderip bağlantıyı kapatır. Tarayıcı istemcisi bu durumda akışı kapatmalı ve tekrar giriş istemelidir. Ağ hatalarında son işlenen konumdan yeniden bağlantı kurulabilir.
 
 ## Alarm ayarları
 

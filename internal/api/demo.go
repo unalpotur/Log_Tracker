@@ -150,5 +150,8 @@ func (s *Server) DemoTick(t time.Time) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err == nil && len(active) > 0 {
+		s.wakeStreams()
+	}
+	return err
 }

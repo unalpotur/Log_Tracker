@@ -1,5 +1,13 @@
 import { useContext, useState } from 'react'
-import { ArrowRight, Check, ChevronLeft, ChevronRight, HeartPulse } from 'lucide-react'
+import {
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  HeartPulse,
+  ScrollText,
+  SquareTerminal,
+} from 'lucide-react'
 import {
   Clock,
   api,
@@ -17,6 +25,7 @@ import {
   type Page,
 } from './api'
 import { Modal, Level, Filter, SearchBox, ErrorNote, CopyButton } from './ui'
+import { LiveFeed } from './LiveFeed'
 
 type AlarmProps = { alarm: Alarm; close: () => void; asOf: number }
 
@@ -174,6 +183,8 @@ function LogAlarmDetail({ alarm, close }: AlarmProps) {
 }
 
 function LogDetail({ log, close }: { log: Log; close: () => void }) {
+  const detail = useQuery<Page<Log>>(log.truncated ? 'logs?id=' + log.id : '', false)
+  const full = log.truncated ? detail.data?.rows[0] : log
   return (
     <Modal title="Log ayrıntısı" close={close}>
       <div className="inline">
@@ -183,7 +194,13 @@ function LogDetail({ log, close }: { log: Log; close: () => void }) {
       <a className="link" href={'#agents/' + log.agentId}>
         {log.agent} · {log.source} <ArrowRight />
       </a>
-      <pre>{log.message}</pre>
+      {full ? (
+        <pre>{full.message}</pre>
+      ) : detail.error || detail.data ? (
+        <ErrorNote text={detail.error || 'Kayıt arşivde bulunamadı.'} />
+      ) : (
+        <p role="status">Tam mesaj yükleniyor…</p>
+      )}
       {log.exclusion && (
         <p className="notice">
           {log.exclusion === 'excluded'
@@ -191,7 +208,7 @@ function LogDetail({ log, close }: { log: Log; close: () => void }) {
             : 'Bu kayıt, alındığı sırada alarm koşullarını karşılamadı.'}
         </p>
       )}
-      <CopyButton text={log.message} />
+      {full && <CopyButton text={full.message} />}
     </Modal>
   )
 }
@@ -204,24 +221,33 @@ function nextDay(date: string) {
   return d.setDate(d.getDate() + 1)
 }
 
-export function History({ data, query, alarms }: { data: Overview; query: string; alarms: boolean }) {
+type HistoryProps = {
+  title: string
+  data: Overview
+  query: string
+  alarms: boolean
+  live?: { paused: boolean; toggle: () => void }
+}
+
+export function History({ title, data, query, alarms, live }: HistoryProps) {
   const { reload } = useContext(Clock)
   const params = new URLSearchParams(query)
   const [agent, selectAgent] = useState(params.get('agent') || '')
   const [source, selectSource] = useState(params.get('source') || '')
-  const [level, choose] = useState(alarms ? params.get('state') || 'open' : '')
+  const [level, choose] = useState(alarms ? params.get('state') || 'open' : params.get('level') || '')
   const [category, chooseCategory] = useState(params.get('category') || '')
   const at = Number(params.get('at'))
   const [range, period] = useState(at ? 'around' : params.get('hours') || '')
   const [from, start] = useState('')
   const [to, end] = useState('')
-  const [q, set] = useState('')
+  const [q, set] = useState(params.get('q') || '')
+  const [paused, pause] = useState(false)
   const term = useDebounce(q)
   const [stack, save] = useState<number[]>([])
   const [selected, show] = useState<Log | Alarm>()
   const [anchor, freeze] = useState(data.end)
   const { data: sources, error: sourceErr } = useQuery<Source[]>(
-    agent ? 'agents/' + agent + '/sources' : '',
+    /^[1-9]\d*$/.test(agent) ? 'agents/' + agent + '/sources' : '',
   )
   const filter = new URLSearchParams({
     agent,
@@ -229,10 +255,16 @@ export function History({ data, query, alarms }: { data: Overview; query: string
     q: term,
     [alarms ? 'state' : 'level']: level,
   })
+  const shared = new URLSearchParams(filter)
+  for (const key of ['agent', 'source', 'q', 'level']) if (!shared.get(key)) shared.delete(key)
+  const destination = new URLSearchParams(shared)
+  if (q) destination.set('q', q)
+  else destination.delete('q')
+  const switchView = (live ? '#logs' : '#live') + (destination.size ? '?' + destination : '')
   if (alarms && category) filter.set('category', category)
-  const isCustom = range === 'date'
+  const isCustom = !live && range === 'date'
   const invalid = isCustom && !!from && !!to && from > to
-  if (!alarms) {
+  if (!alarms && !live) {
     const left =
       range === 'around'
         ? at - 300000
@@ -247,14 +279,23 @@ export function History({ data, query, alarms }: { data: Overview; query: string
   }
   if (stack.length) filter.set('before', String(stack[stack.length - 1]))
   const results = useQuery<Page<Log | Alarm>>(
-    invalid ? '' : (alarms ? 'alarms?' : 'logs?') + filter,
+    live || invalid ? '' : (alarms ? 'alarms?' : 'logs?') + filter,
     !stack.length,
   )
   const rows = results.data?.rows
   const reset = () => save([])
   return (
     <>
-      <section className="panel history">
+      {!alarms && (
+        <div className="spread title-row">
+          <h1>{title}</h1>
+          <a className="link log-view-switch" href={switchView}>
+            {live ? <ScrollText /> : <SquareTerminal />}
+            {live ? 'Arşivde aç' : 'Canlı izle'}
+          </a>
+        </div>
+      )}
+      <section className={'panel history' + (live ? ' live-panel' : '')}>
         <div className="tools">
           <SearchBox
             hint={alarms ? 'Alarm metninde ara' : 'Log mesajında ara'}
@@ -293,6 +334,7 @@ export function History({ data, query, alarms }: { data: Overview; query: string
               {sources?.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
+                  {!s.present && ' (envanterde yok)'}
                 </option>
               ))}
             </Filter>
@@ -346,22 +388,24 @@ export function History({ data, query, alarms }: { data: Overview; query: string
                 <option value="warning">Uyarı</option>
                 <option value="info">Bilgi</option>
               </Filter>
-              <Filter
-                name="Dönem"
-                value={range}
-                onChange={(s) => {
-                  period(s)
-                  reset()
-                }}
-              >
-                <option value="">Tüm zamanlar</option>
-                {!!at && <option value="around">Alarmın 5 dk öncesi ve sonrası</option>}
-                <option value="1">Son 1 saat</option>
-                <option value="6">Son 6 saat</option>
-                <option value="24">Son 24 saat</option>
-                <option value="168">Son 7 gün</option>
-                <option value="date">Tarih seç</option>
-              </Filter>
+              {!live && (
+                <Filter
+                  name="Dönem"
+                  value={range}
+                  onChange={(s) => {
+                    period(s)
+                    reset()
+                  }}
+                >
+                  <option value="">Tüm zamanlar</option>
+                  {!!at && <option value="around">Alarmın 5 dk öncesi ve sonrası</option>}
+                  <option value="1">Son 1 saat</option>
+                  <option value="6">Son 6 saat</option>
+                  <option value="24">Son 24 saat</option>
+                  <option value="168">Son 7 gün</option>
+                  <option value="date">Tarih seç</option>
+                </Filter>
+              )}
               {isCustom && (
                 <div className="dates">
                   <label>
@@ -395,7 +439,21 @@ export function History({ data, query, alarms }: { data: Overview; query: string
           text={invalid ? 'Başlangıç tarihi bitişten sonra olamaz.' : results.error || sourceErr}
           retry={invalid ? undefined : reload}
         />
-        {rows?.length ? (
+        {live ? (
+          <LiveFeed
+            key={shared.toString()}
+            query={shared.toString()}
+            paused={paused || live.paused || !!selected}
+            pause={() => pause(true)}
+            resume={() => {
+              pause(false)
+              if (live.paused) live.toggle()
+            }}
+            select={show}
+            agent={data.agents.find((a) => a.id === Number(agent))}
+            source={sources?.find((s) => s.id === Number(source))}
+          />
+        ) : rows?.length ? (
           <>
             <div className={'history-row labels ' + (alarms ? 'alarm-grid' : '')} aria-hidden="true">
               <span>{alarms ? 'Son tespit' : 'Kayıt zamanı'}</span>
