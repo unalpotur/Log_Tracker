@@ -155,6 +155,26 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE INDEX IF NOT EXISTS pending_delivery ON deliveries(next_at,id) WHERE state='pending';
 CREATE INDEX IF NOT EXISTS alarm_deliveries ON deliveries(alarm_id,channel,revision,created);
 
+-- Keep the filter when credentials are removed. Losing a rule must never
+-- promote a restricted channel to one that receives every customer's alerts.
+CREATE TABLE IF NOT EXISTS notification_routing (
+ kind TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1,
+ mode TEXT NOT NULL DEFAULT 'all' CHECK(mode IN ('all','filtered'))
+) WITHOUT ROWID;
+INSERT OR IGNORE INTO notification_routing(kind) VALUES('telegram'),('email'),('webhook');
+CREATE TABLE IF NOT EXISTS notification_routes (
+ kind TEXT NOT NULL REFERENCES notification_routing(kind), position INTEGER NOT NULL,
+ scope TEXT NOT NULL, group_id INTEGER REFERENCES customer_groups(id),
+ agent_id INTEGER REFERENCES agents(id) ON DELETE CASCADE,
+ source_id INTEGER REFERENCES sources(id) ON DELETE CASCADE,
+ types TEXT NOT NULL CHECK(json_valid(types)),
+ PRIMARY KEY(kind,position),
+ CHECK(scope IN ('all','group','agent','source')
+   AND (scope='group')=(group_id IS NOT NULL)
+   AND (scope IN ('agent','source'))=(agent_id IS NOT NULL)
+   AND (scope='source')=(source_id IS NOT NULL))
+) WITHOUT ROWID;
+
 -- Snapshot the actor and target. Account deletion and log retention must not
 -- erase the history of administrative changes.
 CREATE TABLE IF NOT EXISTS audit_events (

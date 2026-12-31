@@ -53,14 +53,17 @@ func enqueue(tx *sql.Tx, alarmID int64, event string, count int, repeat int) err
 		return err
 	}
 	_, err := tx.Exec(`INSERT INTO deliveries(channel,revision,alarm_id,event,occurrences,created,next_at)
- SELECT c.kind,c.revision,?,?,?,?,? FROM notification_channels c WHERE c.enabled=1
+ SELECT c.kind,c.revision,x.id,?,?,?,? FROM notification_channels c
+ JOIN notification_routing p ON p.kind=c.kind
+ JOIN alarms x ON x.id=? LEFT JOIN sources s ON s.id=x.source_id
+ WHERE c.enabled=1 AND `+routeMatches+`
  AND (?='opened' OR EXISTS (SELECT 1 FROM deliveries d
       WHERE d.alarm_id=? AND d.channel=c.kind AND d.revision=c.revision
       AND d.event='opened' AND d.state IN ('pending','sent')))
  AND (?<>'reminder' OR NOT EXISTS (SELECT 1 FROM deliveries d
       WHERE d.alarm_id=? AND d.channel=c.kind AND d.revision=c.revision
       AND (d.created>? OR d.state='pending')))`,
-		alarmID, event, count, t, t, event, alarmID, event, alarmID, t-int64(repeat)*minute)
+		event, count, t, t, alarmID, event, alarmID, event, alarmID, t-int64(repeat)*minute)
 	return err
 }
 

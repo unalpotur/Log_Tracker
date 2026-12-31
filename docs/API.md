@@ -36,7 +36,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `operator` | Aynı okuma izinleri, `PATCH /sources/{id}`, `POST /rules/preview`, log ve alarm analizi, log alarmı çözümü. |
 | `admin` | Grup kısıtı olmadan tüm işlemler. Hesaplar, gruplar, kurulum ve bakım, anahtarlar, bildirimler, analiz ayarları, veri koruma ve denetim günlüğü bu role özeldir. |
 
-Gruplar sunucuda, sayım ve sayfalama öncesi uygulanır. Kapsam dışı bir kimlik için arşiv ve alarm listeleri boş döner. Tekil kaynak, ölçüm, analiz ve çözüm uçları `404`, rolün izin vermediği işlem `403`, geçersiz oturum `401` döndürür. Grup ataması ajanın arşivini de kapsar. Merkezi bildirim kanalları gruba göre süzülmez.
+Gruplar sunucuda, sayım ve sayfalama öncesi uygulanır. Kapsam dışı bir kimlik için arşiv ve alarm listeleri boş döner. Tekil kaynak, ölçüm, analiz ve çözüm uçları `404`, rolün izin vermediği işlem `403`, geçersiz oturum `401` döndürür. Grup ataması ajanın arşivini de kapsar. Merkezi kanallar varsayılan olarak tüm grupları kapsar. Yöneticiler [bildirim yönlendirme](#bildirim-yönlendirme) kurallarıyla kapsamı daraltabilir.
 
 **Kişisel parola** — Kurulum yöneticisi dışındaki kullanıcılar `PUT /session/password` ile `{"current":"…","password":"…"}` gönderir. Yeni parola en az 4 karakter, en fazla 1024 bayt olmalıdır. İşlem başarılı olunca kullanıcının tüm oturumları kapanır. Kurulum yöneticisinin parolası `LOGSCOPE_PASSWORD` ile yapılandırılır.
 
@@ -59,7 +59,7 @@ Değişikliklerde en son okunan `version` değerini gönderin. Başarı yanıtı
 |---|---|
 | `POST /access/groups`, `PUT /access/groups/{id}` | `{"version":3,"name":"İzmir","agentIds":[7]}`. Ajanların tam listesini verin. Başka grupta olan ajanı önce oradan çıkarın. |
 | `POST /access/users`, `PUT /access/users/{id}` | `{"version":4,"username":"berk","role":"operator","enabled":true,"groupIds":[1,2],"password":"…"}`. Düzenlemede kullanıcı adı sabittir. Parola atlanır veya boşsa önceki değer korunur. |
-| `DELETE /access/users/{id}`, `DELETE /access/groups/{id}` | `{"version":5}`. Kullanıcı önceden devre dışı bırakılmış, grup üyesiz ve ajansız olmalıdır. |
+| `DELETE /access/users/{id}`, `DELETE /access/groups/{id}` | `{"version":5}`. Kullanıcı önceden devre dışı bırakılmış, grup üyesiz ve ajansız olmalıdır. Yönlendirme kuralında kullanılan grubu silme isteği `409` döndürür. |
 
 Kullanıcı adı 3–48 karakterden oluşur, İngilizce harf veya rakamla başlar. Devamında nokta, alt çizgi ve tire de kullanılabilir. Adlar küçük harfle kaydedilir. `admin` adı ayrılmıştır. Yönetici rolü için `groupIds` boş dizi olmalıdır. Diğer rollere boş dizi gönderilirse hiçbir ajan görünmez. Bir kullanıcı kendi rolünü ve hesap durumunu değiştiremez. Paylaşılan demoda `/access` ve `/session` uçları bulunmaz.
 
@@ -363,7 +363,7 @@ Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı
 | `container_down` | İzlenen konteyner iki ardışık ölçümde bulunamazsa ya da `exited`, `dead`, `stopped`, `restarting`, `paused`, `created` veya `removing` durumundaysa açılır. Mevcut veya eşleşen yeni konteynerin `running` durumu kapatır. |
 | `log` | Log eşleşmesi, özel metin veya zaman penceresi kuralı. Önceki sürümdeki tüm alarmlar bu gruptadır. |
 
-Bir ajanda `agent_offline` ve `gpu_driver` aynı anda açık olabilir. `GET /alarms?agent=1&category=gpu_driver&state=all` sürücü geçmişini döndürür. Tekrarlanan uyuşmazlık bildirimleri aynı açık olayda kalır. Etkin kanallara `opened` ve iyileşmede `recovered` gider. NVIDIA erişimi kapalıysa sürücü alarmı açılmaz. Erişimi kapatmak veya ajanı kaldırmak açık alarmı `monitoring_stopped` olarak sonlandırır ve bekleyen gönderimleri iptal eder.
+Bir ajanda `agent_offline` ve `gpu_driver` aynı anda açık olabilir. `GET /alarms?agent=1&category=gpu_driver&state=all` sürücü geçmişini döndürür. Tekrarlanan uyuşmazlık bildirimleri aynı açık olayda kalır. Eşleşen etkin kanallara `opened` ve iyileşmede `recovered` gider. NVIDIA erişimi kapalıysa sürücü alarmı açılmaz. Erişimi kapatmak veya ajanı kaldırmak açık alarmı `monitoring_stopped` olarak sonlandırır ve bekleyen gönderimleri iptal eder.
 
 Kaynağın iki geçerli envanterde bulunmaması da kesinti sayılır. İki ölçüm arasında 60 saniye veya daha uzun süre varsa doğrulama yeniden başlar. Bilinmeyen durum iyileşme sayılmaz. `first` ilk tespiti, `last` alarmı doğrulayan ölçümü gösterir. Aynı kesintide `count` 1 kalır. `resolved` kapanış zamanıdır. `resolution` açık ve eski sürümden gelen kayıtlarda boştur. Yeni kayıtlarda `recovered` otomatik kapanış, `resolved` elle çözüm ve `monitoring_stopped` izlemenin durdurulması anlamına gelir.
 
@@ -375,10 +375,10 @@ Yönetici oturumu gerekir. Parolasız demo `403` döndürür. `{kind}` yerine `t
 
 | Uç | İşlem |
 |---|---|
-| `GET /notifications` | `channels` içinde kanal durumu ve gizli alanları çıkarılmış ayarlar, `history` içinde son 50 gönderim bulunur. |
+| `GET /notifications` | `channels` içinde kanal durumu, `routing` ve gizli alanları çıkarılmış ayarlar, `history` içinde son 50 gönderim bulunur. |
 | `PUT /notifications/{kind}` | Kanalın ayarlarını kaydeder. `enabled` otomatik gönderimi yönetir. Değiştirilen kanalın sıradaki eski bildirimleri iptal edilir. |
 | `POST /notifications/{kind}/test` | Kayıtlı hedefe deneme gönderimini sıraya alır. `202` ve iş kimliği döner. Kanal başına 30 saniyede bir kullanılabilir. |
-| `DELETE /notifications/{kind}` | Bağlantı ayarını siler ve bekleyen işleri iptal eder. Geçmiş saklanır. |
+| `DELETE /notifications/{kind}` | Bağlantı ayarını siler ve bekleyen işleri iptal eder. Geçmiş ve yönlendirme kuralları saklanır. |
 
 Telegram için `chat` ve `token`, webhook için `url`, e-posta için `host`, `port`, `mode` (`starttls` veya `tls`), `from`, `to` ve gerekirse `username` ile `password` gönderin. Anahtar, parola ve tam webhook adresi geri dönmez. Bu alanları boş göndermek kayıtlı değeri korur. SMTP hedefi, bağlantı türü veya kullanıcı değişirse parola yeniden girilir. Gönderim durumları `pending`, `sent`, `failed` ve `cancelled` değerleridir.
 
@@ -394,6 +394,38 @@ Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örne
 ```
 
 `event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti veya çalışma durumu doğrulandı) veya `test` değerini alır. Sağlık bildirimlerinde ayrıca `category` bulunur. Ajan bağlantı bildiriminde `source` gönderilmez. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
+
+## Bildirim yönlendirme
+
+Yönetici oturumu gerekir. Oturumsuz istek `401`, izleyici veya operatör `403` alır. Demo yönlendirme uçlarını sunmaz (`404`). Kanal adı `telegram`, `email` veya `webhook` olmalıdır.
+
+| Uç | İşlem |
+|---|---|
+| `GET /notifications` | Her kanal için `routing` nesnesi döner. Bağlantı tanımlanmadan da okunur. İlk değer `{"version":1,"mode":"all","rules":[]}` olur. |
+| `GET /notification-routing/targets` | `groups` içinde `id` ve `name`, `sources` içinde `id`, `agentId`, `kind` ve `name` döner. Yalnızca takip edilen kaynaklar listelenir. Ajanları `GET /overview` ile alın. |
+| `PUT /notifications/{kind}/routing` | Kanalın tüm yönlendirme kurallarını değiştirir. Yanıtta yeni `version` ve iptal edilen gönderim sayısı `cancelled` bulunur. Bağlantı bilgilerini veya kanalın açık olma durumunu değiştirmez. |
+| `POST /notification-routing/preview` | Örnek bir yeni alarmın kayıtlı yönlendirmeye göre hangi kanallarla eşleştiğini hesaplar. Gerçek gönderim, log veya alarm oluşturmaz. |
+
+Örneğin `PUT /notifications/webhook/routing` ile 1 numaralı ajanın 12 numaralı konteynerindeki hataları ve 3 numaralı müşteri grubundaki GPU sürücüsü alarmlarını seçebilirsiniz. `version` için önce kanaldaki güncel `routing.version` değerini okuyun.
+
+```json
+{
+  "version": 2,
+  "mode": "filtered",
+  "rules": [
+    {"scope": "source", "agentId": 1, "sourceId": 12, "types": ["error", "critical", "container_down"]},
+    {"scope": "group", "groupId": 3, "types": ["gpu_driver"]}
+  ]
+}
+```
+
+- `mode: "all"` her alarma izin verir ve `rules` boş olmalıdır. `mode: "filtered"` için 1–32 kural gerekir. En az bir eşleşme yeterlidir. Aynı kanal birden fazla kurala uysa da tek gönderim oluşturulur.
+- `scope` değerleri `all` (kimlik yok), `group` (`groupId`), `agent` (`agentId`) ve `source` (`agentId` ve `sourceId`) olabilir. Aynı hedefi iki kez eklemek yerine türleri birleştirin. Grup kuralı güncel üyeliğe, doğrudan ajan ve kaynak kuralları kayıt kimliğine bağlıdır.
+- `types` boş olamaz ve tekrar içeremez. Log alarmları `error`, `critical` veya `custom` ile seçilir. Sağlık alarmları ise kendi türüyle seçilir. `agent_offline` ve `gpu_driver` makineye, `service_down` systemd servisine, `container_down` Docker konteynerine aittir. Tek kaynak kuralı yalnızca o kaynağın log ve sağlık türlerini kabul eder.
+- Geçersiz kural `400`, bilinmeyen kanal, grup veya hedef, kaldırılmış ajan, başka ajanın kaynağı veya takip edilmeyen kaynak `404` döndürür. Kanal ayarı ya da yönlendirme değiştiğinde sürüm artar. Eski sürümle kayıt `409` döndürür. Kural değişikliği `notification.routing` işlemiyle denetim günlüğüne girer.
+- Kural veya grup üyeliği değişirse kapsam dışına çıkan bekleyen bildirimler, yeniden denemeler ve bakımda bekletilen iletiler iptal edilir. Başlamış bir gönderim geri alınamaz. Yeni kurallar geçmiş alarmlar için açılış üretmez. Hatırlatma ve kapanışlar yalnızca açılışın sıraya alındığı veya gönderildiği aynı hedefe gidebilir. Yönetici tarafından istenen `test` gönderimi bu filtreleri kullanmaz.
+
+Önizleme için `{"agentId":1,"sourceId":12,"type":"critical"}` gönderin. Ajan bağlantısı veya GPU için `sourceId` değerini `0` verin veya alanı atlayın. `channels` satırlarında kanalın adı `kind`, kural eşleşmesi `matched`, bağlantı durumu `configured` ve otomatik gönderim tercihi `enabled` bulunur. Yanıttaki `locked` merkezde gönderimin kilitli olduğunu, `muted` kaynak sessizliğini, `pauseUntil` etkin bakımın bitiş zamanını belirtir. Önizleme alarmın oluştuğunu varsayar. Eşik veya log kuralını sınamak için `POST /rules/preview` kullanın.
 
 ## Planlı bakım
 

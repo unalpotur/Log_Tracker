@@ -71,17 +71,25 @@ sleep 45`
 		Exclude: []ruleCondition{{Type: "contains", Value: "healthcheck"}},
 	}
 	enabled := 0
+	var routes []routingRule
 	for _, s := range sources {
 		if s.Name == name || s.Name == name+".service" {
 			path := fmt.Sprintf("sources/%d", s.ID)
 			f.call("PATCH", path, object{"rules": rules}, "", 200, nil)
 			f.call("PATCH", path, object{"tracked": true}, "", 200, nil)
+			types := []string{"custom"}
+			if s.Kind == "docker" {
+				types = []string{"error", "container_down"}
+			}
+			routes = append(routes, routingRule{Scope: "source", AgentID: 1, SourceID: int64(s.ID), Types: types})
 			enabled++
 		}
 	}
 	if enabled != 2 {
 		t.Fatalf("expected two discovered test sources, got %d", enabled)
 	}
+	f.route("webhook", routes...)
+	f.call("PUT", "notifications/webhook", notify.Config{Enabled: true, URL: "https://example.org/test"}, "", 200, nil)
 	time.Sleep(10 * time.Second)
 	live := f.openStream("?q=logscope-probe", "")
 	nextFrame(t, live, 0, 0, true, false)
@@ -139,6 +147,12 @@ sleep 45`
 		t.Fatal("expected both probe tokens to be masked before archiving")
 	}
 	t.Log("journal + Docker: both sample tokens masked")
+	for _, event := range f.deliver(2) {
+		if !(event.Source == name && event.Level == "error" || event.Source == name+".service" && event.Level == "custom") {
+			t.Fatal("unexpected notification", event)
+		}
+	}
+	t.Log("Routed only the Docker error and systemd custom alert to the local test receiver")
 
 	// Only our disposable resources are stopped. Reuse the same Docker ID
 	// and systemd unit name so that the original watches can recover.
@@ -168,6 +182,9 @@ sleep 45`
 		t.Fatalf("outages must recover separately from log alarms, recoveries=%d, probes=%d, %s", recovered, probes, states)
 	}
 	t.Log("systemd + Docker: two outages, two recoveries, existing log alarms preserved")
+	if events := f.deliver(2); events[0].Category != "container_down" || events[1].Category != "container_down" || events[1].Event != "recovered" {
+		t.Fatal("only container health should be routed", events)
+	}
 }
 
 // Verify actual Compose labels, a changed physical ID and startup log capture.
@@ -239,6 +256,8 @@ func TestDockerReplacementPilot(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.call("PATCH", fmt.Sprintf("sources/%d", id), object{"tracked": true}, "", 200, nil)
+	f.route("webhook", routingRule{Scope: "source", AgentID: 1, SourceID: id, Types: []string{"error"}})
+	f.call("PUT", "notifications/webhook", notify.Config{Enabled: true, URL: "https://example.org/test"}, "", 200, nil)
 	time.Sleep(6 * time.Second)
 	sync()
 	if f.n("SELECT count(*) FROM logs WHERE message='ERROR before-recreate'") != 1 {
@@ -259,7 +278,8 @@ func TestDockerReplacementPilot(t *testing.T) {
 		f.n("SELECT count(*) FROM alarms WHERE category='container_down'") != 0 {
 		t.Fatal("unexpected Compose history or alarms")
 	}
-	t.Log("Compose force-recreate: changed ID, one watch, both logs and alarms, no false outage")
+	f.deliver(2)
+	t.Log("Compose force-recreate: changed ID, one watch, both logs and alerts routed, no false outage")
 }
 
 // Run the real dispatcher across both wall-clock boundaries. Only the

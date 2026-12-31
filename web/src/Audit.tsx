@@ -71,6 +71,7 @@ const actions: Record<string, string> = {
   'notification.window_create': 'Bakım planlama',
   'notification.window_stop': 'Bakım planını sonlandırma',
   'notification.save': 'Kanal ayarları',
+  'notification.routing': 'Bildirim yönlendirme',
   'notification.delete': 'Kanal silme',
   'notification.test': 'Denemeyi sıraya alma',
   'protection.cleanup': 'Arşiv temizliği',

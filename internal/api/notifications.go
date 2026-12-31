@@ -18,6 +18,7 @@ type sender interface {
 }
 
 var channels = []string{"telegram", "email", "webhook"}
+var channelNames = map[string]string{"email": "E-posta", "telegram": "Telegram", "webhook": "Webhook"}
 
 func (s *Server) initNotifications(path string) error {
 	var configured bool
@@ -67,12 +68,12 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := r.PathValue("kind")
-	if kind != "telegram" && kind != "email" && kind != "webhook" {
+	target, ok := channelNames[kind]
+	if !ok {
 		fail(w, 404, "Bilinmeyen kanal.")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16384)
-	target := map[string]string{"email": "E-posta", "telegram": "Telegram", "webhook": "Webhook"}[kind]
 	var change notify.Config
 	if r.Method == "PUT" && !parse(w, r, &change) {
 		return
@@ -148,6 +149,10 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request) {
 	if failed(w, err) {
 		return
 	}
+	// A stale routing editor must not broaden access for a new destination.
+	if _, err = tx.Exec("UPDATE notification_routing SET version=version+1 WHERE kind=?", kind); failed(w, err) {
+		return
+	}
 	_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE channel=? AND state='pending'", t, kind)
 	if failed(w, err) || failed(w, s.commitChange(tx, r, 0, target, detail)) {
 		return
@@ -163,10 +168,14 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	result := []object{}
 	for _, kind := range channels {
+		policy, err := loadRouting(tx, kind)
+		if failed(w, err) {
+			return
+		}
 		var raw []byte
 		err = tx.QueryRow("SELECT config FROM notification_channels WHERE kind=?", kind).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
-			result = append(result, object{"kind": kind, "configured": false, "config": notify.Config{}})
+			result = append(result, object{"kind": kind, "configured": false, "config": notify.Config{}, "routing": policy})
 			continue
 		}
 		if failed(w, err) {
@@ -176,7 +185,7 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 		if failed(w, err) {
 			return
 		}
-		result = append(result, object{"kind": kind, "configured": true, "config": c.Public(), "destination": c.Destination(kind)})
+		result = append(result, object{"kind": kind, "configured": true, "config": c.Public(), "destination": c.Destination(kind), "routing": policy})
 	}
 	rows, err := tx.Query(`SELECT d.id,d.channel,d.event,d.state,d.attempts,d.created,d.next_at,d.error,
  COALESCE(d.alarm_id,0),coalesce(s.name,''),coalesce(a.name,''),coalesce(x.category,''),
@@ -261,8 +270,10 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
  ) THEN x.occurrences ELSE d.occurrences END,d.attempts,c.config,coalesce(x.id,0),
  coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0),coalesce(nullif(x.category,'log'),'')
  FROM deliveries d JOIN notification_channels c ON c.kind=d.channel AND c.revision=d.revision
+ JOIN notification_routing p ON p.kind=c.kind
  LEFT JOIN alarms x ON x.id=d.alarm_id LEFT JOIN sources s ON x.source_id=s.id LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id)
  WHERE d.channel=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
+ AND (d.event='test' OR `+routeMatches+`)
  AND NOT EXISTS (SELECT 1`+alarmWindow+`)
  AND NOT EXISTS (SELECT 1 FROM deliveries prior WHERE prior.channel=d.channel AND prior.alarm_id=d.alarm_id
  AND prior.state='pending' AND prior.id<d.id)

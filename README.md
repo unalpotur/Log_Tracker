@@ -1,6 +1,6 @@
 # Logscope
 
-Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimleri isteğe bağlıdır. [Planlı bakım](#planlı-bakım) sırasında seçtiğiniz makinenin veya kaynağın bildirimlerini geçici olarak bekletebilirsiniz.
+Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker konteynerlerinin** yeni loglarını tek sunucuda toplar. Operatör web panelinden bir ajana girer, kaynak satırında **Takip et** seçer ve logları merkezi arşivde arar. Panel hata ve kritik kayıtların yanı sıra ajan bağlantısı kesildiğinde veya takip edilen kaynak durduğunda alarm açar. Kaynak başına hata eşiği tanımlanabilir. Telegram, e-posta ve webhook bildirimlerini [müşteri grubuna, ajana veya kaynağa göre yönlendirebilirsiniz](#bildirim-yönlendirme). [Planlı bakım](#planlı-bakım) sırasında seçtiğiniz makinenin veya kaynağın bildirimlerini geçici olarak bekletebilirsiniz.
 
 **Ajanlar → Sistem ölçümleri** ekranında CPU, RAM, disk ve NVIDIA GPU kullanımını makineler arasında karşılaştırabilirsiniz. Bir makineyi açarak son 24 saatin grafiğini ve ölçüm tablosunu inceleyebilirsiniz.
 
@@ -101,7 +101,7 @@ Kurulum yöneticisinin kullanıcı adı `admin`. Mevcut merkez parolanız geçer
 | Operatör | İzleyici erişimine ek olarak kendi gruplarında takip ve alarm kurallarını değiştirir, kayıtları analiz eder ve log alarmlarını çözer. |
 | Yönetici | Tüm ajanlara ve müşteri gruplarına erişir. Hesapları, kurulumları, anahtarları, bakım işlemlerini, bildirimleri, model ayarlarını ve veri korumayı yönetir. |
 
-**Grup değişikliği geçmişi de etkiler.** Bir ajan aynı anda yalnızca bir gruptadır. Başka bir müşteriye taşımak için önce eski gruptan çıkarıp kaydedin. Yeni gruptakiler bu ajanın saklanan eski kayıtlarını da görebilir. Önceki müşterinin kayıtları paylaşılmamalıysa yeni bir ajan kimliği kullanın. Grup ataması merkezi bildirim alıcılarını değiştirmez. Etkin kanallar tüm gruplardan bildirim alabilir.
+**Grup değişikliği geçmişi de etkiler.** Bir ajan aynı anda yalnızca bir gruptadır. Başka bir müşteriye taşımak için önce eski gruptan çıkarıp kaydedin. Yeni gruptakiler bu ajanın saklanan eski kayıtlarını da görebilir. Önceki müşterinin kayıtları paylaşılmamalıysa yeni bir ajan kimliği kullanın. Gruba bağlı [bildirim kuralları](#bildirim-yönlendirme) güncel üyeliği kullanır. Doğrudan ajan veya kaynak seçen kurallar aynı kaydı takip eder. Bir ajanı taşımadan önce kanal kapsamlarını kontrol edin.
 
 Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etkin** işaretini kaldırmak girişi kapatır. Kullanıcı düzenlendiğinde o kullanıcının, ajan atamaları değiştiğinde ilgili grup üyelerinin oturumları ve canlı akışları kapanır. Yalnızca devre dışı kullanıcılar ve üyesi ya da ajanı olmayan gruplar silinebilir. Kendi yetkinizi panelden değiştiremezsiniz.
 
@@ -114,7 +114,7 @@ Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etki
 Yönetici hesabıyla **Erişim yönetimi → Denetim günlüğü** yolunu izleyin veya panelde `/#audit` adresini açın. Telefonda erişim sayfasındaki saat simgesine dokunun. Kullanıcı, hedef adı veya bağlantı IP’siyle arayın. İşlem türü, sonuç ve tarih aralığını birlikte seçebilirsiniz. Bir satırı açtığınızda kullanıcının işlem anındaki rolünü, ilgili kayıt numaralarını ve varsa değişiklik özetini görürsünüz.
 
 - **Oturum ve yetki** kayıtları başarılı girişleri, hatalı parola veya hesapla yapılan denemeleri, açık oturumdan çıkışları, parola değişikliklerini ve yetki retlerini gösterir. Başarısız girişte kullanıcı adı kaydedilmez. IP, merkeze doğrudan bağlanan istemcinin veya ters vekilin adresidir.
-- **Yönetim** kayıtları hesap ve müşteri grubu değişikliklerini, ajan kaydını, anahtar yenilemeyi, takip ve alarm ayarlarını, elle alarm çözümünü, bildirim kanallarını, yerel model seçimini ve veri koruma işlemlerini kapsar. Bildirim denemesinde başarı, isteğin sıraya alındığını gösterir. Teslim durumunu **Bildirimler** ekranında kontrol edin.
+- **Yönetim** kayıtları hesap ve müşteri grubu değişikliklerini, ajan kaydını, anahtar yenilemeyi, takip ve alarm ayarlarını, elle alarm çözümünü, bildirim kanallarını ve yönlendirmeyi, yerel model seçimini ve veri koruma işlemlerini kapsar. Bildirim denemesinde başarı, isteğin sıraya alındığını gösterir. Teslim durumunu **Bildirimler** ekranında kontrol edin.
 - **Kurulum ve bakım** sırasında sonuç önce **Sürüyor** görünür. **Doğrulanamadı** veya **Yarıda kaldı** sonucunda işlemi tekrarlamadan önce hedefteki servisi kontrol edin.
 
 Günlük, merkez güncellendiği andan itibaren oluşur. Eski işlemler sonradan eklenmez. Parolalar, oturum çerezleri, ajan anahtarları, kanal adresleri, kural metinleri ve log içerikleri günlüğe kopyalanmaz. Kullanıcı, grup, ajan ve kaynak adları göründüğü için bu alanlarda gizli bilgi kullanmayın.
@@ -396,7 +396,7 @@ Merkez ilk açılışta ajanlara 60 saniye tanır ve ardından bağlantıları b
 
 Kaynak sağlığı takiple birlikte varsayılan olarak açılır. Zamanlanmış işler gibi sürekli çalışması gerekmeyen kaynaklar için **Alarm kuralı** içindeki **Servis durduğunda alarm aç** veya **Konteyner durduğunda alarm aç** seçeneğini kapatın. Bu ayar log aktarımını etkilemez. Takibi veya sağlık denetimini kapatmak mevcut kesintiyi **İzleme durduruldu** olarak arşivler ve bekleyen kesinti bildirimlerini iptal eder.
 
-Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Log eşiği, hatırlatma veya sessizlik süresi bu alarmlara uygulanmaz. Etkin kanallar açılışı ve ardından doğrulanmış iyileşmeyi alır. Kaynağı sessize almak o kaynağın dış bildirimlerini de durdurur. Ajan bağlantısı ve GPU sürücüsü alarmları makineye aittir ve birbirinden bağımsız kapanır. NVIDIA erişimi kapatılırsa açık GPU alarmı **İzleme durduruldu** olarak arşivlenir ve bekleyen bildirimleri iptal edilir.
+Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Log eşiği, hatırlatma veya sessizlik süresi bu alarmlara uygulanmaz. Eşleşen etkin kanallar açılışı ve ardından doğrulanmış iyileşmeyi alır. Kaynağı sessize almak o kaynağın dış bildirimlerini de durdurur. Ajan bağlantısı ve GPU sürücüsü alarmları makineye aittir ve birbirinden bağımsız kapanır. NVIDIA erişimi kapatılırsa açık GPU alarmı **İzleme durduruldu** olarak arşivlenir ve bekleyen bildirimleri iptal edilir.
 
 **Sürüm yükseltme** öncesinde [veritabanını ve bildirim anahtarını yedekleyin](#yedek-ve-anahtar-yenileme). Merkez ilk açılışta alarm tablosunu tek işlemde günceller. Eski ajanlar aynı protokolle devam eder.
 
@@ -467,7 +467,7 @@ Mevcut ayarları koruyup ayrı satıra `LOGSCOPE_AI_SOCKET=/run/logscope-ai/logs
 
 ![Bildirim kanalları ve gönderim geçmişi](docs/notifications.png)
 
-HTTPS yönetici panelinde **Bildirimler** bölümünü açın. İlk kurulumda tüm kanallar kapalıdır. Bağlantı bilgilerini girip **Kaydet** seçin. **Test gönder** kayıtlı hedefe tek bir deneme gönderir. Durumu gönderim geçmişinde kontrol edin. Ardından **Düzenle → Otomatik bildirimleri aç → Kaydet** ile yeni alarmları etkinleştirin. Demo üzerinden dışarıya mesaj gönderilemez.
+HTTPS yönetici panelinde **Bildirimler** bölümünü açın. İlk kurulumda tüm kanallar kapalıdır. Bağlantı bilgilerini girip **Kaydet** seçin. **Test gönder** kayıtlı hedefe tek bir deneme gönderir. Durumu gönderim geçmişinde kontrol edin. Kanal kapsamını **Yönlendirme** ile belirleyin. Ardından **Düzenle → Otomatik bildirimleri aç → Kaydet** ile yeni alarmları etkinleştirin. Demo üzerinden dışarıya mesaj gönderilemez.
 
 - **Telegram** için bot anahtarını ve sohbet kimliğini girin. Gruba botu ekleyin ya da birebir sohbeti başlatın. Gönderim [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage) üzerinden yapılır.
 - **E-posta** için SMTP adresini, portu, tek gönderen ve tek alıcı adresini girin. [STARTTLS](https://pkg.go.dev/net/smtp#Client.StartTLS) veya doğrudan TLS gerekir. Kimlik doğrulamalı sunucularda kullanıcı adı ve PLAIN uyumlu parola veya uygulama parolası kullanın.
@@ -476,6 +476,24 @@ HTTPS yönetici panelinde **Bildirimler** bölümünü açın. İlk kurulumda t�
 Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderilir. Mesajda ajan ve kaynak adı, seviye, tekrar sayısı ve tanımlıysa merkez bağlantısı yer alır. Ham log metni gönderilmez. Son 50 gönderim panelde görünür. Hatalı alarm gönderimleri 15 saniye, 1 dakika ve 5 dakika sonra yeniden denenir. Test gönderimleri tekrarlanmaz. Merkez yeniden başlarsa sıradaki işler devam eder. Alıcı yanıt vermeden bağlantı koparsa tekrar teslim mümkündür. Kanal değişikliği veya kaldırma, eski hedef için sırada bekleyen gönderimleri iptal eder.
 
 Özel ağdaki SMTP veya webhook sunucusu için merkezde `LOGSCOPE_NOTIFY_PRIVATE_HOSTS` değişkenine izin verdiğiniz tam hedef adlarını veya özel IP adreslerini virgülle ayırarak yazın. Örneğin `LOGSCOPE_NOTIFY_PRIVATE_HOSTS=posta.example.internal,hooks.example.internal`. Servis kurulumunda `/etc/logscope/server.env` dosyasını kullanıp merkezi yeniden başlatın. Özel hedefler için de geçerli TLS sertifikası gerekir. Loopback ve bağlantı yereli adresleri kabul edilmez.
+
+### Bildirim yönlendirme
+
+Yönetici olarak **Bildirimler** ekranında ilgili kanalın **Yönlendirme** düğmesini açın. Filtre varsa aynı düğme kural sayısını gösterir. Varsayılan **Tüm alarmlar** seçeneği, gruba atanmamış ajanlar dahil her makineyi kapsar. Merkez güncellendiğinde mevcut kanallar bu davranışı korur. Ajan güncellemesi gerekmez.
+
+Örneğin `face-engine` hatalarını webhook üzerinden, GPU sorunlarını e-posta ile almak için şu adımları izleyin.
+
+1. Webhook için **Yalnızca kurala uyanlar → Tek kaynak** seçin. Ajanı ve takip ettiğiniz `face-engine` konteynerini seçin. **Log hatası**, **Kritik log** ve **Docker durumu** kutularını işaretleyip kaydedin.
+2. E-posta için **Yalnızca kurala uyanlar → Müşteri grubu** seçin. Grubu seçip **GPU sürücüsü** kutusunu işaretleyin. Diğer makineleri de kapsamak için **Tüm ajanlar** seçeneğini kullanabilirsiniz.
+3. **Yönlendirmeyi dene** üzerinden bir ajan, kaynak ve alarm türü seçip **Sonucu göster** düğmesine basın. Panel her kanalın eşleşmesini, kanalın açık olup olmadığını ve varsa sessize alma veya bakım durumunu gösterir. Bu işlem alıcıya mesaj göndermez. Gerçek bağlantı denemesi için **Test gönder** kullanılır.
+
+![Bir Docker kaynağı için bildirim yönlendirme kuralları](docs/notification-routing.png)
+
+**Her kanal bağımsızdır.** Webhook için kural tanımlamak Telegram veya e-posta kapsamını değiştirmez. Bir kanala 32 kurala kadar ekleyebilirsiniz. Herhangi bir kural eşleşirse o kanala tek bildirim hazırlanır. Bir kaynağa ait kural ajanın bağlantı veya GPU alarmlarını kapsamaz. Filtreleri kaldırmak için **Tüm alarmlar** seçeneğine dönün ve kapsam genişlemesini onaylayın.
+
+- Filtreleri kanal bağlantısını kurmadan önce kaydedebilirsiniz. Kanalı silip tekrar bağladığınızda filtreler korunur. Her kanal türü tek hedefe gider.
+- Müşteriye özel bir alıcı için **Müşteri grubu** seçin. Aynı kanaldaki diğer kurallar da bağımsız olarak gönderime izin verir. Gruptan ajan çıkarıldığında veya filtre değiştiğinde kapsam dışı kalan bekleyen gönderimler iptal edilir. Gönderimine başlanmış bir mesaj alıcıya ulaşabilir.
+- Yeni bir kural geçmiş alarmları yeniden göndermez. Kaynak sessize alma ve [planlı bakım](#planlı-bakım) geçerliliğini korur. Kurallar log toplamayı veya alarm oluşumunu değiştirmez.
 
 ### Planlı bakım
 
@@ -487,7 +505,7 @@ Yönetici olarak **Bildirimler → Planlı bakım → Bakım planla** yolunu izl
 
 ![Örnek ajanlar için etkin ve ileri tarihli bakım planları](docs/maintenance-windows.png)
 
-Bakım sırasında açılıp kapanan alarm için sonradan mesaj gönderilmez. Yeni alarm açık kalırsa bakım bitince her etkin kanala güncel tekrar sayısıyla tek açılış bildirimi gönderilir. Önceden bildirilmiş bir alarmın kapanışı ve bekleyen yeniden denemeler bakım sonrasında devam eder. Bakım sırasında hatırlatmalar birikmez. Kaynağın kalıcı sessize alma ayarı korunur.
+Bakım sırasında açılıp kapanan alarm için sonradan mesaj gönderilmez. Yeni alarm açık kalırsa bakım bitince eşleşen her etkin kanala güncel tekrar sayısıyla tek açılış bildirimi gönderilir. Önceden bildirilmiş bir alarmın kapanışı ve bekleyen yeniden denemeler bakım sonrasında devam eder. Bakım sırasında hatırlatmalar birikmez. Kaynağın kalıcı sessize alma ayarı korunur.
 
 Planlar merkez yeniden başlasa da geçerlidir. **Test gönder** işlemi bakım sırasında da çalışır. Bakım başlamadan gönderimine başlanmış bir mesaj alıcıya ulaşabilir.
 

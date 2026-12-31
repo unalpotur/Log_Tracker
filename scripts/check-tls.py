@@ -40,9 +40,9 @@ def check(binary_dir, root):
         addr = "127.0.0.1:" + str(listener.getsockname()[1])
     base = "https://" + addr
 
-    def request(path, data=None):
+    def request(path, data=None, method=None):
         payload = json.dumps(data).encode() if data is not None else None
-        req = urllib.request.Request(base + path, data=payload,
+        req = urllib.request.Request(base + path, data=payload, method=method,
                                      headers={"Content-Type": "application/json"})
         with client.open(req, timeout=5) as result:
             return json.load(result)
@@ -128,6 +128,10 @@ def check(binary_dir, root):
             "password": member_password, "enabled": True, "groupIds": [group["id"]],
         })
         request("/api/v1/agents", {"name": "private"})
+        routes = [{"scope": "group", "groupId": group["id"], "types": ["gpu_driver"]}]
+        saved = request("/api/v1/notifications/webhook/routing", {
+            "version": 1, "mode": "filtered", "rules": routes,
+        }, "PUT")
         window = request("/api/v1/maintenance-windows", {
             "agentId": agent["id"], "sourceId": 0, "starts": 0, "durationMinutes": 30,
             "note": "pilot-private-note",
@@ -138,6 +142,11 @@ def check(binary_dir, root):
         schedule = request("/api/v1/maintenance-windows")
         assert schedule["windows"][0]["id"] == window["id"]
         assert schedule["windows"][0]["ends"] == window["ends"] > schedule["now"]
+        channel = next(item for item in request("/api/v1/notifications")["channels"] if item["kind"] == "webhook")
+        assert channel["routing"] == {"version": saved["version"], "mode": "filtered", "rules": routes}
+        result = request("/api/v1/notification-routing/preview", {"agentId": agent["id"], "type": "gpu_driver"})
+        assert result["pauseUntil"] == window["ends"]
+        assert any(row["kind"] == "webhook" and row["matched"] and not row["configured"] for row in result["channels"])
         audit = request("/api/v1/audit")
         changes = [event for event in audit["rows"] if event["action"].startswith("access.")]
         assert [event["action"] for event in changes] == ["access.user_create", "access.group_create"]
@@ -152,7 +161,8 @@ def check(binary_dir, root):
         assert summary["agents"][0]["id"] == agent["id"] and summary["agents"][0]["group"] == "Pilot"
         assert summary["agents"][0]["pauseUntil"] == window["ends"]
         assert "pilot-private-note" not in json.dumps(summary)
-        for path in ("/api/v1/access", "/api/v1/audit", "/api/v1/maintenance-windows"):
+        for path in ("/api/v1/access", "/api/v1/audit", "/api/v1/maintenance-windows",
+                     "/api/v1/notification-routing/targets"):
             try:
                 request(path)
             except urllib.error.HTTPError as error:
@@ -170,9 +180,10 @@ def check(binary_dir, root):
                 assert copy.execute("SELECT count(*) FROM user_groups").fetchone()[0] == 1
                 assert copy.execute(
                     "SELECT count(*) FROM audit_events WHERE action='access.denied' AND role='viewer' AND status=403"
-                ).fetchone()[0] == 3
+                ).fetchone()[0] == 4
                 assert copy.execute("SELECT ends FROM maintenance_windows").fetchone()[0] == window["ends"]
-    print("HTTPS, scoped accounts, maintenance windows, audit history, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
+                assert copy.execute("SELECT group_id FROM notification_routes WHERE kind='webhook'").fetchone()[0] == group["id"]
+    print("HTTPS, scoped accounts, notification routing, maintenance windows, audit history, data protection, agent registration, metrics, session expiry, restart and SQLite backup OK")
 
 
 if __name__ == "__main__":

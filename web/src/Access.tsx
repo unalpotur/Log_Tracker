@@ -268,7 +268,8 @@ function Editor({
         </label>
         <p>
           Grup üyeleri seçilen ajanların <strong>tüm geçmişini ve yeni kayıtlarını</strong> görebilir.
-          Başka bir gruptaki ajanı önce o gruptan çıkarın.
+          Başka bir gruptaki ajanı önce o gruptan çıkarın. Gruba bağlı bildirim kuralları da bu seçimi
+          kullanır.
         </p>
         <Selection
           legend="Ajanlar"

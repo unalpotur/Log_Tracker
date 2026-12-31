@@ -320,6 +320,11 @@ func (s *Server) saveGroup(w http.ResponseWriter, r *http.Request) {
 				return 0, err
 			}
 		}
+		// Evaluate the completed membership change, not the temporary empty
+		// group between the DELETE and INSERTs above.
+		if _, err = cancelUnrouted(tx); err != nil {
+			return 0, err
+		}
 		rows, err := tx.Query("UPDATE panel_users SET revision=revision+1 WHERE id IN (SELECT user_id FROM user_groups WHERE group_id=?) RETURNING id", id)
 		if err != nil {
 			return 0, err
@@ -364,6 +369,12 @@ func (s *Server) removeAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		if used {
 			return 0, accessConflict("Önce gruptaki ajanları ve kullanıcı üyeliklerini kaldırın.")
+		}
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM notification_routes WHERE group_id=?)", id).Scan(&used); err != nil {
+			return 0, err
+		}
+		if used {
+			return 0, accessConflict("Önce Bildirimler ekranında bu gruba bağlı yönlendirme kurallarını kaldırın.")
 		}
 		err := tx.QueryRow("DELETE FROM customer_groups WHERE id=? RETURNING id", id).Scan(&id)
 		return id, err

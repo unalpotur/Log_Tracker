@@ -183,3 +183,11 @@ Linux amd64 üzerinde RTX 3050 6 GB ve llama.cpp b11684 ile Chrome'dan gerçek g
 2. `LOGSCOPE_PILOT=1 go test -race -count=1 -run '^TestMaintenanceWindowPilot$' -v ./internal/api` bir dakikalık gerçek süreyi bekler. Geçici merkezde aynı hatayı iki kez üretir. Yerel test alıcısı bakım boyunca mesaj almamalı ve bitişten sonra tekrar sayısı iki olan tek açılış almalı. Dışarıya bildirim gönderilmez.
 3. `./scripts/build.sh` ardından `python3 scripts/check-tls.py` ile geçici HTTPS merkezini yeniden başlatın. Plan ve bitiş zamanı korunmalı, yetkili izleyici bitişi görebilmeli ve özel nota erişememeli. SQLite yedeği de planı içermeli.
 4. `npm --prefix web test -- windows.spec.ts` ile panelden kaynak seçme, ileri tarih, çakışma, iptal, erken bitirme ve geçmişi doğrulayın. Telefon genişliğinde bildirimlerin bitiş zamanı ve işlem düğmeleri erişilebilir olmalı.
+
+## Faz 18 — Bildirim yönlendirme
+
+1. `go test -race -count=1 -run '^TestRouting' ./internal/api` ile üç kanalın önizlemesini ve sıraya giren bildirimleri karşılaştırın. Geçersiz hedefler, tekrar eşleşmeleri, eski sürümler, hesap yetkileri, denetim yazım hatası, grup değişikliği, bakım ve yeniden deneme senaryolarını doğrulayın.
+2. `LOGSCOPE_PILOT=1 go test -count=1 -run '^(TestLocalPilot|TestDockerReplacementPilot)$' -v ./internal/api` için yukarıdaki Docker ve systemd pilot koşullarını hazırlayın. Yerel test alıcısı yalnızca seçilen Docker hatasını, systemd özel alarmını ve konteynerin kesinti ile iyileşmesini almalı. Compose yeniden oluşturmasından önceki ve sonraki kayıtlar aynı kaynak kuralına uymalı.
+3. `./scripts/build.sh` ve `python3 scripts/check-tls.py` ile geçici HTTPS merkezinde bir gruba ait GPU kuralının yeniden başlatma ve SQLite yedeği sonrasında korunduğunu kontrol edin. İzleyici yönlendirme hedeflerini okuyamamalı.
+4. `npm --prefix web test -- routing.spec.ts` ile klavye odağı, dar ekran, iki yönetici oturumunun çakışması, kapsam genişletme onayı ve bakım sırasında mesaj göndermeden önizlemeyi doğrulayın.
+5. Sahada kanalın otomatik gönderimini açmadan önce doğru alıcıyı ve müşteri grubunu doğrulayın. **Yönlendirmeyi dene** ile hem eşleşen hem kapsam dışı kalan örnekleri kontrol edin. Dış bağlantı ve gerçek teslimi yalnızca onaylı bir test alıcısıyla ayrıca sınayın.

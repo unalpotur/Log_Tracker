@@ -30,6 +30,7 @@
 | 15. Erişim yönetimi | Uygulandı, API ve tarayıcıda müşteri ayrımı doğrulandı | Kurumun kullanıcılarını, grup atamalarını ve bildirim alıcılarını doğrulama |
 | 16. Denetim günlüğü | Uygulandı, yetkiler ve işlem geçmişi API ve tarayıcıda doğrulandı | Kurumun denetim kayıtları için saklama ve yedekleme süresini belirleme |
 | 17. Planlı bakım | Uygulandı, yeniden başlatma ve bir dakikalık otomatik bitiş yerel test alıcısıyla doğrulandı | Onaylı bir alıcıyla gerçek bakım takvimini deneme |
+| 18. Bildirim yönlendirme | Uygulandı, systemd ve Docker pilotunda yerel alıcıyla ve tarayıcıda doğrulandı | Gerçek kanal alıcıları ile müşteri gruplarının eşleşmesini yöneticiyle doğrulama |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -87,7 +88,7 @@
 
 - Yerel kalıcı kuyruk, journald okuma imleçleri, hızlı log rotasyonuna dayanıklılık ve uzun kesinti testleri.
 - Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
-- Bildirim yönlendirme politikaları. Eşikler, kaynak sessize alma ve bildirim kanalları Faz 7, planlı bakım Faz 17 kapsamındadır.
+- Bildirim kanalları ve kaynak sessize alma Faz 7, planlı bakım Faz 17, kanal bazında yönlendirme Faz 18 kapsamında uygulandı.
 - İmzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15, denetim izi Faz 16 kapsamında uygulandı.
 - Hacim gerektirirse PostgreSQL veya Loki için karşılaştırmalı yük testi, veri aktarımı ve geri dönüş provası.
 
@@ -171,7 +172,7 @@
 
 - NVIDIA GPU kullanımını, sıcaklığını ve belleğini doğrudan NVML ile oku. Kütüphane kullanılamıyorsa `nvidia-smi` ile dene. GPU sorgusu log takibini bekletmesin.
 - Çalışan sürücüyü, varsa diskteki çekirdek modülünü ve sistem NVML sürümünü karşılaştır. Panelde okunan sürümleri, ölçüm yöntemini ve bakım önerisini göster.
-- Sürüm uyuşmazlığı için ajan başına tek açık alarm ve etkin kanallara bildirim gönder. Geçerli ölçümde sürüm farkı kalmadığında otomatik kapat. Makineyi yeniden başlatma.
+- Sürüm uyuşmazlığı için ajan başına tek açık alarm ve eşleşen etkin kanallara bildirim gönder. Geçerli ölçümde sürüm farkı kalmadığında otomatik kapat. Makineyi yeniden başlatma.
 
 **Kabul ölçütü** — Ölçüm sürerken de bakım uyarısı görünür. Aynı uyumsuzluk merkez yeniden açılınca yeni alarm üretmez. Envanter, zaman aşımı veya başka ajanın ölçümü GPU alarmını kapatmaz. GPU ölçümü çevrimdışı ajan alarmını kapatmaz. NVIDIA erişimi kapatılırsa yanlış iyileşme iletilmez. Mevcut kayıtların kimlikleri ve bildirim sırası korunur.
 
@@ -214,5 +215,13 @@
 - Planı ve işlem kaydını birlikte sakla. Bakım notunu yalnızca yöneticilere göster ve denetim günlüğüne ekleme.
 
 **Kabul ölçütü** — Çakışan planlar reddedilir. Aynı ajanın diğer kaynaklarına ait bildirimler devam eder. Bakım sırasında açılıp kapanan olay mesaj üretmez. Açık kalan yeni olay için kanal başına güncel tekrar sayısıyla tek açılış sıraya girer. Önceden bildirilmiş olayın kapanışı kaybolmaz. Merkez yeniden başlasa da plan korunur. Bakımın bitmesi kalıcı sessize alma ayarını değiştirmez.
+
+## Faz 18 — Bildirim yönlendirme
+
+- **Bildirimler** ekranında Telegram, e-posta ve webhook için ayrı kurallar tanımla. Tüm makineleri, bir müşteri grubunu, bir ajanı veya takip edilen tek bir kaynağı alarm türleriyle eşleştir.
+- **Yönlendirmeyi dene** ile kayıtlı kuralları mesaj göndermeden değerlendir. Bağlantı ayarını, sessize alma durumunu ve planlı bakımı göster.
+- Geçerli ayarı sürüm numarasıyla koru. Kural ve grup değişikliklerinde kapsam dışı kalan bekleyen gönderimleri aynı işlemde iptal et. Yönetici değişikliğini denetim günlüğüne ekle.
+
+**Kabul ölçütü** — Güncelleme öncesindeki kanalların davranışı korunur. Birden çok kurala uyan alarm için kanal başına tek açılış oluşturulur. Sonradan eklenen bir alıcı geçmiş açılış, hatırlatma veya kapanış almaz. Gruptan çıkarılan ajanın eski gruba özel bekleyen bildirimleri gönderilmez. Docker kimliği değiştiğinde aynı takip kaydının kuralı korunur. Önizleme log, alarm veya gönderim oluşturmaz.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

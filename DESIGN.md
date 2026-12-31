@@ -25,6 +25,8 @@ Operatörün ilk sorusu hangi Linux makinesinin müdahale gerektirdiğidir. Ajan
 
 - **Bildirimler → Planlı bakım** listesi kanallarla gönderim geçmişi arasındadır. Etkin ve gelecek planlar hedef, saat, metinli durum ve işlem sırasıyla gösterilir. Geçmiş ayrı açılır. Formda ajan ve kapsam açıkça seçilir. Tarayıcının saat dilimi ile hesaplanan bitiş gösterilir. Dar ekranlarda alanlar alt alta gelir. İptal ve erken bitirme önce hedefi gösterip onay ister. Hatalarda odak uyarıya taşınır. Otomatik yenilenen satırlar hareket etmez.
 
+- **Bildirimler → Yönlendirme** her kanalın yanında görünür. Kural sayısı ve simge filtreyi belirtir. Kapsam değişince uygun hedefler ve alarm türleri güncellenir. Ekleme veya silme sonrası odak ilgili kuralın kapsam seçimine taşınır. Dar ekranda alarm türleri tek sütuna geçer. **Yönlendirmeyi dene** sonuçları hareket etmeden yenilenir. Her kanalın kararı simge ve metinle okunur.
+
 ## Kontrol notları
 
 1440, 768 ve 390 piksel ekran görüntüleri incelendi. İlk turda küçük metinler büyütüldü ve telefonda satırlarla tekrarlanan sütun adları kaldırıldı. Ajan satırı dar ekranlarda bağlantı ve adres bilgilerini bir alt satıra taşır. Klavyeyle kapanan iletişim kutuları odağı açan düğmeye geri verir. Ayrı tarayıcı testleri 320–1440 piksel, yatay görünüm, büyütülmüş yazı ve azaltılmış hareket tercihlerini kapsar.

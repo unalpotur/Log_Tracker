@@ -1,35 +1,12 @@
 import { useContext, useState, type FormEvent } from 'react'
-import { Bell, Check, CircleAlert, Clock3, Mail, Radio, Send, Webhook, X } from 'lucide-react'
+import { Bell, Check, CircleAlert, Clock3, ListFilter, Radio, Send, Waypoints, X } from 'lucide-react'
 import { api, message, when, Clock, useQuery, healthKinds, type Agent, type Alarm } from './api'
 import { ErrorNote, Modal } from './ui'
 import './notifications.css'
 import { MaintenanceWindows } from './MaintenanceWindows'
+import { kinds, type Channel, type Kind } from './channels'
+import { RoutingDialog } from './Routing'
 
-const kinds = {
-  telegram: {
-    name: 'Telegram',
-    icon: Send,
-    detail: 'Bot üzerinden bir sohbete veya gruba gönderin.',
-  },
-  email: { name: 'E-posta', icon: Mail, detail: 'SMTP ile ekip adresine gönderin.' },
-  webhook: { name: 'Webhook', icon: Webhook, detail: 'Bir HTTPS adresine JSON gönderin.' },
-}
-type Kind = keyof typeof kinds
-type Channel = {
-  kind: Kind
-  configured: boolean
-  destination?: string
-  config: {
-    enabled: boolean
-    chat?: string
-    host?: string
-    port?: number
-    mode?: 'starttls' | 'tls'
-    username?: string
-    from?: string
-    to?: string
-  }
-}
 const events = {
   opened: 'Alarm açıldı',
   reminder: 'Hatırlatma',
@@ -121,7 +98,7 @@ function EditChannel({
         {remove ? (
           <p>
             Bu kanalın kayıtlı bağlantı bilgileri silinecek ve sıradaki bildirimleri iptal edilecek.
-            Gönderim geçmişi saklanır.
+            Gönderim geçmişi ve yönlendirme kuralları saklanır.
           </p>
         ) : (
           <>
@@ -236,6 +213,9 @@ function EditChannel({
               Otomatik bildirimleri aç
             </label>
             <p className="notify-hint">
+              {channel.routing.mode === 'filtered'
+                ? 'Yalnızca yönlendirme kurallarına uyan alarmlar gönderilir. '
+                : 'Otomatik gönderim tüm ajanları ve müşteri gruplarını kapsar. '}
               Kapalıyken de test gönderebilirsiniz.{' '}
               {configured ? 'Ayar değişikliği bekleyen gönderimleri iptal eder.' : ''}
             </p>
@@ -313,6 +293,7 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
   const { reload } = useContext(Clock)
   const { data, error } = useQuery<Overview>(demo ? '' : 'notifications')
   const [editing, edit] = useState<Channel>()
+  const [routing, route] = useState<Channel | 'preview'>()
   const [busy, wait] = useState<Kind>()
   const [feedback, info] = useState('')
   const [testId, setTestId] = useState<number>()
@@ -378,6 +359,24 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
                 {item?.config.enabled ? 'Açık' : item?.configured ? 'Kapalı' : 'Kurulmadı'}
               </span>
               <div className="channel-actions">
+                {item && (
+                  <button
+                    className={'link route-link' + (item.routing.mode === 'filtered' ? ' accent' : '')}
+                    disabled={!!busy || !!error}
+                    onClick={() => {
+                      info('')
+                      setTestId(undefined)
+                      report('')
+                      route(item)
+                    }}
+                    aria-label={name + ' yönlendirme'}
+                  >
+                    <ListFilter />
+                    {item.routing.mode === 'filtered'
+                      ? item.routing.rules.length + ' kural'
+                      : 'Yönlendirme'}
+                  </button>
+                )}
                 {item?.configured && (
                   <button
                     className="link"
@@ -411,9 +410,17 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
             <Radio />
             Kaynak kurallarını düzenle
           </a>
-          <span>
-            Bir ajan seçin. Eşik ve hatırlatma sürelerini kaynak satırındaki alarm kuralından ayarlayın.
-          </span>
+          <span>Eşik ve hatırlatma sürelerini ajan ekranından ayarlayın.</span>
+          {!demo && (
+            <button
+              className="link route-preview-open"
+              disabled={!data || !!error || !!busy}
+              onClick={() => route('preview')}
+            >
+              <Waypoints />
+              Yönlendirmeyi dene
+            </button>
+          )}
         </div>
       </section>
       <ErrorNote text={failure} />
@@ -444,6 +451,18 @@ export function Notifications({ demo, url, agents }: { demo: boolean; url: strin
           </div>
         )}
       </section>
+      {routing && (
+        <RoutingDialog
+          channel={routing}
+          agents={agents}
+          close={() => route(undefined)}
+          saved={(msg) => {
+            route(undefined)
+            info(msg)
+            reload()
+          }}
+        />
+      )}
       {editing && (
         <EditChannel
           channel={editing}
