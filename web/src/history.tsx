@@ -28,6 +28,7 @@ import {
 } from './api'
 import { Modal, Level, Filter, SearchBox, ErrorNote, CopyButton } from './ui'
 import { LiveFeed } from './LiveFeed'
+import { Analysis } from './Analysis'
 
 type AlarmProps = { alarm: Alarm; close: () => void; asOf: number }
 
@@ -107,6 +108,7 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
         </p>
       )}
       <ErrorNote text={error} />
+      <Analysis key={current.id + '-' + current.resolution} path={'alarms/' + current.id} />
       <div className="spread wrap">
         <a className="link" href={'#agents/' + current.agentId}>
           Ajanı gör <ArrowRight />
@@ -175,6 +177,7 @@ function LogAlarmDetail({ alarm, close }: AlarmProps) {
         </div>
       </dl>
       <ErrorNote text={error} />
+      <Analysis key={alarm.id} path={'alarms/' + alarm.id} />
       <div className="spread wrap">
         <a
           className="link"
@@ -219,6 +222,7 @@ function LogDetail({ log, close }: { log: Log; close: () => void }) {
             : 'Bu kayıt, alındığı sırada alarm koşullarını karşılamadı.'}
         </p>
       )}
+      {full && <Analysis key={full.id} path={'logs/' + full.id} />}
       {full && <CopyButton text={full.message} />}
     </Modal>
   )

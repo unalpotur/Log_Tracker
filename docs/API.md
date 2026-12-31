@@ -46,12 +46,50 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 | `POST /protection/cleanup` | Onaylanan tek grubu siler. Otomatik temizlik ayarını değiştirmez. |
 | `GET /logs` | `agent`, `source`, `level`, `q`, `from`, `to`, `before`, `id` filtreleri. Pozitif `id` tek bir tam kaydı seçer. Seviyeler `info`, `warning`, `error`, `critical`. Her satırın `exclusion` alanı kayıt anındaki dışlama nedenini belirtir. |
 | `GET /logs/stream` | Canlı loglar için `text/event-stream`. Ajan, kaynak, seviye, mesaj ve yeniden bağlantı konumu desteklenir. |
+| `POST /logs/{id}/analyze` | `{}` ile tek bir arşiv kaydının olası nedenini ve kontrol listesini getirir. |
 | `GET /alarms` | `agent`, `source`, `state`, `category`, `id`, `q`, `before` filtreleri. `state` değerleri `open` (varsayılan), `closed` ve `all`. Kural alarmlarının seviyesi `custom`. |
+| `POST /alarms/{id}/analyze` | `{}` ile açık veya kapanmış log ya da sağlık alarmını inceler. |
 | `POST /alarms/{id}/resolve` | Açık log alarmını çözüldü olarak işaretler. Açık sağlık alarmının elle kapatılması `409` döndürür. |
 
 `agent` ve `source` sayısal kimliklerdir. `from` dahil, `to` hariçtir. `q` mesajda geçen metni arar. SQLite'ın yerleşik `lower` işlevi ASCII harflerde büyük ve küçük harf ayrımını kaldırır. Türkçe karakterlerde yazım biçimini koruyun.
 
 Log ve alarm listeleri son eklenen kayıttan başlayarak en çok 100 satır döndürür. `{"rows":[...],"more":true}` alırsanız son satırın `id` değerini `before` parametresine geçin. Zaman grafiği ve son alarmlar kayıt zamanına göre hesaplanır. Gecikmiş aktarımlarda arşive ekleme sırası farklı olabilir.
+
+## Hata analizi
+
+Her iki uç da yönetici oturumu ve `Content-Type: application/json` ile boş nesne (`{}`) bekler. Ajan anahtarı yeterli değildir. İstemci metin, komut, model adı veya sunucu adresi veremez. Eksik oturumda `401`, geçersiz gövdede `400`, bulunamayan kayıtta `404` döner. Kaynak log arşivden silinmiş olsa da mevcut alarm incelenebilir. Demo yalnızca kendi örnek kayıtlarıyla ve kurallarla çalışır.
+
+`POST /api/v1/alarms/42/analyze` için örnek yanıt
+
+```json
+{
+  "engine": "ai",
+  "topic": "db_pool",
+  "title": "Bağlantı havuzu dolu",
+  "cause": "Veritabanı bağlantı havuzu dolmuş olabilir.",
+  "steps": [
+    "Aktif ve bekleyen bağlantı sayılarını havuz ve veritabanı sınırlarıyla karşılaştırın.",
+    "Uzun süren sorguları ve bağlantıların işlem sonunda havuza dönüp dönmediğini inceleyin."
+  ],
+  "nearby": [
+    {"time": 1798700000000, "level": "warning", "message": "Pool busy token=***"}
+  ]
+}
+```
+
+| Alan | Anlamı |
+|---|---|
+| `engine` | `ai` yerel modelden doğrulanmış biçimde alınan yorum, `rules` sunucudaki kurallarla yapılan değerlendirme. Her ikisi de HTTP 200 döner. |
+| `reason` | Yalnızca `rules` için verilir. `disabled` yapılandırılmamış model, `demo` örnek ortam, `info` belirgin hata içermeyen bilgi satırı, `busy` başka bir analiz, `timeout` süre aşımı, `unavailable` bağlantı veya sunucu hatası, `invalid` reddedilen model çıktısı. |
+| `topic`, `title` | Seçilen kontrol listesinin kodu ve başlığı. Özel bir liste bulunmazsa `unknown`. |
+| `cause`, `steps` | Olası neden ve uygulamanın sunduğu sıralı adımlar. Yorum düz metindir, işlemler otomatik uygulanmaz. |
+| `nearby` | Aynı kaynaktan, eskiden yeniye sıralı, maskelenmiş ek satırlar. Bağlam yoksa `[]`. |
+
+Merkez log zamanını veya alarmın son görülme zamanını esas alır. Önceki 120 saniyeden iki, sonraki 60 saniyeden iki satıra kadar seçer. Her yönde en yakın 12 kaydı tarar. Tekrarları, filtrelenmiş ve istisna olarak işaretlenmiş satırları ek bağlamdan çıkarır. Ajan düzeyindeki alarmlarda kaynak aranmaz.
+
+Seçilen mesaj 640, ek satırlar 180 karaktere kadar kullanılır. Merkez arşivdeki özel maskeleme alanlarını uygular. Analizde kimlik bilgileri ve e-posta maskelemesi daima açıktır. Model girdisinde ajan adı, IP adresi, kaynak adı veya anahtar için ayrı alan yoktur. Serbest metnin içindeki tüm hassas verilerin tanınacağı garanti edilmez.
+
+Model için [yerel Unix soketi](../README.md#yerel-modeli-etkinleştirme) gerekir. Aynı anda tek istek modele iletilir. Merkez model çağrısından önce arşiv bağlantısını serbest bırakır ve en çok 25 saniye bekler. Sonuç arşivlenmez. İstek alarm, bildirim ve takip durumlarını değiştirmez.
 
 ## Veri koruma
 

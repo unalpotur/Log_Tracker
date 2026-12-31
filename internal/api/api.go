@@ -15,11 +15,13 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"logscope/internal/analysis"
 	"logscope/internal/notify"
 	_ "modernc.org/sqlite"
 )
@@ -29,6 +31,7 @@ var schema string
 
 type Server struct {
 	db                  *sql.DB
+	analyzer            *analysis.Analyzer
 	password            [32]byte
 	demo                bool
 	mu                  sync.Mutex
@@ -66,6 +69,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{db: db, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]time.Time{}, loginAttempts: map[string][]time.Time{}}
+	s.analyzer = analysis.New(os.Getenv("LOGSCOPE_AI_SOCKET"), demo)
 	s.logUpdates = make(chan struct{})
 	s.previews = make(map[string]cleanupPreview)
 	if !demo {
@@ -172,6 +176,8 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"GET /api/v1/logs":                       s.logs,
 		"GET /api/v1/logs/stream":                s.streamLogs,
 		"GET /api/v1/alarms":                     s.alarms,
+		"POST /api/v1/logs/{id}/analyze":         s.analyzeLog,
+		"POST /api/v1/alarms/{id}/analyze":       s.analyzeAlarm,
 		"POST /api/v1/alarms/{id}/resolve":       s.resolve,
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {

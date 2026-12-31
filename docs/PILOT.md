@@ -137,3 +137,18 @@ Ajanın okuyabileceği veri, journald ve Docker saklama ayarlarıyla sınırlıd
 4. Planlı bir sürücü güncellemesinde çalışan modülü ve kurulu NVML sürümünü karşılaştırın. Fark devam ederken bir açık alarm olmalı. Bakım sonrasında gerçek GPU ölçümü ve sürümler eşleştiğinde kapanış bildirimini denetleyin. Sırf test için çalışan işlere müdahale etmeyin.
 
 Linux amd64 üzerinde RTX 3050 ile NVML sorgusu ve systemd aygıt kısıtlamaları denendi. Otomatik testler sürüm uyuşmazlığını ve iyileşmeyi örnek ölçümlerle üretir. Fiziksel arm64 ve planlı sürücü değişimi ayrı saha kontrolleridir.
+
+## Faz 14 — Yerel hata analizi
+
+1. `go test -race -count=1 ./internal/analysis ./internal/api` ile oturum kontrolünü, maskelemeyi, kaynak ve zaman sınırlarını, yönlendirme reddini ve bozuk yanıtları sınayın. Model beklerken merkezin yeni log yazabildiğini kontrol edin.
+2. `npm --prefix web test -- analysis.spec.ts` ile demo alarmı ve log ayrıntısında iptal, tekrar deneme, klavye, dar ekran ve erişilebilirlik akışlarını çalıştırın. Tarayıcıdaki yerel model etiketi bu testte örnek bir API yanıtıyla sınanır.
+3. [Yerel modeli başlatın](../README.md#yerel-modeli-etkinleştirme). Gerçek model denemesi için aşağıdaki komutu depo kökünden çalıştırın. Test geçici bir arşiv ve örnek bir veritabanı hatası kullanır. Hem log hem alarm yanıtında `engine=ai`, `topic=db_pool` ve maskelenen ek satır beklenir.
+
+```bash
+LOGSCOPE_TEST_AI_SOCKET="$PWD/.runtime/analysis/logscope.sock" \
+  go test -count=1 -run '^TestAnalysisLocalModelPilot$' -v ./internal/api
+```
+
+4. Pilot panelinde bir alarmı açın. İstek öncesi ve sonrasında alarm durumunu ve bildirim geçmişini karşılaştırın. Yalnızca test ortamında modeli durdurup aynı olayı tekrar inceleyin. Kural tabanlı açıklamayı ve model tekrar açılınca yerel analiz sonucunu doğrulayın.
+
+Linux amd64 üzerinde Qwen3.5 2B Q4_K_M ve llama.cpp b11684 ile iki API uç noktası denendi. Ayrı bir test merkezinde Chrome üzerinden gerçek modelle bağlantı havuzu alarmı incelendi. İki ek satır gösterildi, örnek anahtar maskelendi ve alarm açık kaldı. Model kapalıyken kural tabanlı sonuç, model geri geldiğinde aynı merkezden yapay zekâ yanıtı alındı. Bu deneme tüm müşteri loglarındaki doğruluğu ölçmez.

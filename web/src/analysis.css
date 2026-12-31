@@ -1,0 +1,95 @@
+dialog:has(.analysis) {
+  width: min(560px, calc(100% - 32px));
+}
+.analysis {
+  border-block: 1px solid var(--line);
+  padding-block: 4px;
+  font-size: 0.86rem;
+}
+.analysis h3 {
+  font-weight: 570;
+  font-size: 0.93rem;
+  gap: 8px;
+}
+.analysis h3 svg,
+.analysis .link,
+.analysis li::marker {
+  color: var(--accent);
+}
+.analysis .link,
+.analysis summary {
+  min-height: 44px;
+}
+.analysis .link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.analysis-result {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 8px;
+}
+.analysis-heading strong {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 590;
+}
+.analysis-heading span,
+.analysis small {
+  font-size: 0.8rem;
+}
+.analysis small {
+  color: var(--muted);
+}
+.analysis-result > small {
+  margin-top: -8px;
+}
+.analysis h4 {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  font-weight: 570;
+}
+.analysis [aria-busy='true'] p {
+  margin-block: 0 12px;
+}
+.analysis ol {
+  color: var(--secondary);
+  margin: 0;
+  padding-left: 1.25rem;
+  line-height: 1.55;
+}
+.analysis li {
+  padding-left: 4px;
+}
+.analysis li + li {
+  margin-top: 7px;
+}
+.analysis details {
+  border-block: 1px solid var(--rule);
+}
+.analysis summary {
+  cursor: pointer;
+  padding-block: 12px;
+  color: var(--secondary);
+}
+.analysis-line {
+  padding-block: 10px;
+  border-top: 1px solid var(--rule);
+}
+.analysis-line time {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.analysis-line code {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .analysis-result .spread {
+    gap: 4px;
+  }
+}

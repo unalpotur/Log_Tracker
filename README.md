@@ -4,6 +4,8 @@ Logscope, Linux makinelerindeki **seçili systemd servislerinin ve Docker kontey
 
 **Ajanlar → Sistem ölçümleri** ekranında CPU, RAM, disk ve NVIDIA GPU kullanımını makineler arasında karşılaştırabilirsiniz. Bir makineyi açarak son 24 saatin grafiğini ve ölçüm tablosunu inceleyebilirsiniz.
 
+Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve önerilen adımları](#hata-analizi) görebilirsiniz. İsteğe bağlı yapay zekâ modeli merkezde çalışır.
+
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, SSH kullanıcı adı ve parolayla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz.
 
 [Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)
@@ -359,6 +361,47 @@ Kaynak sağlığı takiple birlikte varsayılan olarak açılır. Zamanlanmış 
 Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Log eşiği, hatırlatma veya sessizlik süresi bu alarmlara uygulanmaz. Etkin kanallar açılışı ve ardından doğrulanmış iyileşmeyi alır. Kaynağı sessize almak o kaynağın dış bildirimlerini de durdurur. Ajan bağlantısı ve GPU sürücüsü alarmları makineye aittir ve birbirinden bağımsız kapanır. NVIDIA erişimi kapatılırsa açık GPU alarmı **İzleme durduruldu** olarak arşivlenir ve bekleyen bildirimleri iptal edilir.
 
 **Sürüm yükseltme** öncesinde [veritabanını ve bildirim anahtarını yedekleyin](#yedek-ve-anahtar-yenileme). Merkez ilk açılışta alarm tablosunu tek işlemde günceller. Eski ajanlar aynı protokolle devam eder.
+
+### Hata analizi
+
+**Alarmlar**, **Log arşivi** veya **Canlı loglar** ekranında bir satırı açın. **Hata analizi → Analiz et** seçin. Sonuçta olası neden ve önerilen adımlar görünür. Bağlam varsa **İncelenen diğer kayıtlar** bölümünden hangi satırların kullanıldığını kontrol edebilirsiniz. **İptal et** isteği durdurur. **Yeniden analiz et** o sırada arşivde bulunan kayıtlarla yeni bir değerlendirme yapar.
+
+![Örnek veritabanı alarmı, yerel model açıklaması ve maskelenmiş iki kayıt](docs/analysis.png)
+
+- **Yerel yapay zekâ** olası nedeni açıklar. Belirgin bir hata kalıbı veya sağlık alarmı varsa ona ait kontrol listesi kullanılır. Diğer hatalarda model, yakın uyarı ve hataların desteklediği listeler arasından seçim yapabilir. Önce günlükleri ve ölçümleri karşılaştırın. Model yanılabilir.
+- **Kural tabanlı** sonuç model gerektirmez. Demo, olağan bilgi kayıtları, modelin kapalı veya meşgul olması, 25 saniyede yanıt vermemesi ya da yanıtın doğrulanamaması halinde panel sebebini belirtir.
+- Analiz komut çalıştırmaz, alarm durumunu değiştirmez ve bildirim göndermez. Adımlar uygulamadaki sabit kontrol listelerinden gelir. Sonuçlar veritabanına kaydedilmez.
+
+Merkez, seçili mesajdan en çok 640 karakter ve aynı kaynaktan önceki iki dakika ile sonraki bir dakika içinde en çok dört farklı satır kullanır. Her ek satır 180 karakterle sınırlıdır. Ajan bağlantısı ve GPU sürücüsü alarmlarında ek satır kullanılmaz. Analiz için parola, erişim anahtarı, e-posta, çerez ve özel alanlar yeniden maskelenir. Arşiv ayarları kapalıyken de bu kontrol uygulanır. Maskeleme her serbest metni tanıyamaz. Uygulamalarınızın loglara sır yazmasını önleyin.
+
+#### Yerel modeli etkinleştirme
+
+Yalnızca merkezde gereklidir. Ajanları güncellemeniz gerekmez. Model ve [llama.cpp sunucusu](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) pakete dahil değildir. Linux amd64 üzerinde `llama-server` b11684 ve Qwen3.5 2B Q4_K_M GGUF ile denendi. Başka bir model seçerseniz Türkçe yanıtlarını ve JSON şeması desteğini pilotta doğrulayın.
+
+Başlatma betiği `flock` ve eski bir soketi kontrol etmek için Python 3 kullanır. Model ile merkez aynı Linux kullanıcı hesabıyla çalışmalıdır. Merkez bağlantının karşı ucundaki kullanıcıyı veri göndermeden önce doğrular. Soket yolu mutlak, en fazla 107 bayt uzunluğunda ve `.sock` uzantılı olmalıdır.
+
+Kaynak dizininde, sunucu ve model dosyalarının yollarını kendi makinenize göre değiştirin. Açılmış Linux paketinde betiğin yolu `./run-ai.sh` olur.
+
+```bash
+install -d -m 0700 "$PWD/.runtime/analysis"
+LLAMA_SERVER=/opt/logscope-ai/llama-server \
+  ./deploy/run-ai.sh /opt/logscope-ai/model.gguf "$PWD/.runtime/analysis/logscope.sock"
+```
+
+Betik yalnızca CPU kullanır ve 90 saniye boşta kalınca modeli uykuya alır. Model sunucusu TCP portu açmaz. İkinci terminalde aynı kullanıcıyla merkezi başlatmadan önce `export LOGSCOPE_AI_SOCKET="$PWD/.runtime/analysis/logscope.sock"` çalıştırın. Kaynak dizinindeki `scripts/start-lan.sh` bu soket önceden açılmışsa onu otomatik bulur. `LOGSCOPE_AI_SOCKET=` ile başlatmak modeli devre dışı bırakır. Soket ayarı değişmediği sürece model tekrar erişilebilir olduğunda yeni istekler için merkezi yeniden başlatmak gerekmez.
+
+**Kalıcı systemd kurulumu** için önce normal merkez kurulumunu tamamlayın. Güvendiğiniz CPU derlemesini, gerekli ortak kütüphaneleri ve modeli yöneticiye ait `/opt/logscope-ai/` dizinine yerleştirin. Birim `llama-server` çalıştırılabilir dosyasını ve `model.gguf` dosyasını bu dizinde bekler. Servis hesabı bunları okuyabilmelidir. Açılmış paketten isteğe bağlı birimi kurun.
+
+```bash
+sudo install -m 0755 run-ai.sh /usr/local/bin/logscope-run-ai
+sudo install -m 0644 logscope-ai.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now logscope-ai.service
+sudo systemctl is-active logscope-ai.service
+sudoedit /etc/logscope/server.env
+```
+
+Mevcut ayarları koruyup ayrı satıra `LOGSCOPE_AI_SOCKET=/run/logscope-ai/logscope.sock` ekleyin. Bakım zamanında `sudo systemctl restart logscope-server` çalıştırın ve panele yeniden giriş yapın. Bir hata kaydında **Analiz et** ile **Yerel yapay zekâ** etiketini doğrulayın. Sorun halinde `sudo journalctl -u logscope-ai -n 30` ile modelin açılışını kontrol edin.
 
 ### Bildirim kanalları
 

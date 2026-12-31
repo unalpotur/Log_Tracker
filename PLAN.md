@@ -25,7 +25,7 @@
 | 12.1. Ajan izinleri ve anahtar yenileme | Faz 13 yönetim ekranına eklendi | Hedef makinelerin aygıt ve sürücü ayarlarını doğrulama |
 | 12.2. Akıllı GPU sağlık yönetimi | Uygulandı, amd64 üzerinde NVML ve alarm döngüsü doğrulandı | Planlı sürücü güncellemesi sonrası kontrol ve fiziksel arm64 testi |
 | 13. Ajan yönetimi | Uygulandı, Ubuntu 22.04 amd64 sanal makinesinde doğrulandı | Diğer dağıtımlarda ve arm64 donanımda bakım denemesi |
-| 14. Hata analizi | Başlatılmadı | Yapay zekâ ile açıklama ve çözüm önerileri |
+| 14. Hata analizi | Uygulandı, Linux amd64 üzerinde yerel modelle doğrulandı | Farklı servislerden etiketli olaylarla önerilerin doğruluğunu değerlendirme |
 | 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
 
 ## Faz 1 — Merkezi API ve veri katmanı
@@ -171,5 +171,13 @@
 - Sürüm uyuşmazlığı için ajan başına tek açık alarm ve etkin kanallara bildirim gönder. Geçerli ölçümde sürüm farkı kalmadığında otomatik kapat. Makineyi yeniden başlatma.
 
 **Kabul ölçütü** — Ölçüm sürerken de bakım uyarısı görünür. Aynı uyumsuzluk merkez yeniden açılınca yeni alarm üretmez. Envanter, zaman aşımı veya başka ajanın ölçümü GPU alarmını kapatmaz. GPU ölçümü çevrimdışı ajan alarmını kapatmaz. NVIDIA erişimi kapatılırsa yanlış iyileşme iletilmez. Mevcut kayıtların kimlikleri ve bildirim sırası korunur.
+
+## Faz 14 — Hata analizi
+
+- **Analiz et** ile log, log alarmı ve sağlık alarmı için olası nedeni ve izlenecek adımları Türkçe göster. İstek iptal edilebilsin ve işlem tekrar çalıştırılabilsin.
+- Aynı kaynağın yakın kayıtlarını sınırla ve maskele. Yerel modele yalnızca gerekli olay alanlarını gönder. Gösterilen adımları incelenen kayıtlara uyan hazır kontrol listelerinden seç.
+- Modeli isteğe bağlı olarak merkezde çalıştır. Demo, modelin kapalı olması, yoğunluk ve geçersiz yanıt gibi durumlarda kural tabanlı sonucu gerekçesiyle göster.
+
+**Kabul ölçütü** — Yönetici oturumu olmadan gerçek arşiv analiz edilemez. İstemci başka bir metin, model veya hedef gönderemez. Farklı kaynaklardan satırlar karışmaz. Analiz sürerken log alımı devam eder. Analiz alarmı kapatmaz, bildirim göndermez ve makinede komut çalıştırmaz. Model çıktısı ve kural tabanlı değerlendirme arayüzde ayırt edilebilir.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

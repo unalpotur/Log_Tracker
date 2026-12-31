@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS logs (
 );
 CREATE INDEX IF NOT EXISTS logs_time ON logs(time,level);
 CREATE INDEX IF NOT EXISTS logs_source ON logs(source_id,id);
+CREATE INDEX IF NOT EXISTS logs_source_time ON logs(source_id,time,id);
 -- Keep the high-water mark even if the last archived log is deleted.
 -- Existing deployments opt in to changing the content of new messages.
 CREATE TABLE IF NOT EXISTS archive_settings (

@@ -345,6 +345,12 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
             kalır. Kritik kayıtlar hemen alarm açar. Kuralı dene bölümünde örnek bir mesajla sonucu
             kontrol edin. Bildirimler ekranında bir kanal bağlayıp deneme gönderebilirsiniz.
           </p>
+          <h3>Hatanın nedenini araştırın</h3>
+          <p>
+            Alarmı veya log satırını açıp Analiz et düğmesine basın. Olası nedeni ve önerilen adımları
+            kayıtlardan doğrulayın. Panel, yerel modelin mi yoksa kuralların mı kullanıldığını gösterir.
+            Öneriler otomatik uygulanmaz.
+          </p>
           <h3>Sistem sağlığını izleyin</h3>
           <p>
             Alarmlar ekranında Sistem sağlığı filtresini seçin. Ajandan 60 saniye haber alınmazsa veya

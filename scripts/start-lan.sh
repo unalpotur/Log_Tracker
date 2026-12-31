@@ -27,6 +27,10 @@ if [[ ! -f .runtime/admin-password ]]; then
   (set -C; openssl rand -hex 20 >.runtime/admin-password)
 fi
 chmod 600 .runtime/admin-password "$key"
+# Only the local launcher knows the dedicated private model socket.
+if [[ ! -v LOGSCOPE_AI_SOCKET && -S "$PWD/.runtime/analysis/logscope.sock" ]]; then
+  export LOGSCOPE_AI_SOCKET="$PWD/.runtime/analysis/logscope.sock"
+fi
 export LOGSCOPE_PASSWORD
 LOGSCOPE_PASSWORD=$(cat .runtime/admin-password)
 echo "Panel https://$ip:$port/#install"

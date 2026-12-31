@@ -1,0 +1,35 @@
+[Unit]
+Description=Logscope optional local inference server
+After=local-fs.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=logscope-server
+RuntimeDirectory=logscope-ai
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/logscope-ai
+Environment=LLAMA_SERVER=/opt/logscope-ai/llama-server
+Environment=LD_LIBRARY_PATH=/opt/logscope-ai
+ExecStart=/usr/local/bin/logscope-run-ai /opt/logscope-ai/model.gguf /run/logscope-ai/logscope.sock
+Restart=on-failure
+RestartSec=15s
+Nice=10
+CPUQuota=350%
+UMask=0077
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=-/var/lib/logscope -/var/lib/private/logscope -/etc/logscope -/run/credentials
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
