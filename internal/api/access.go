@@ -33,6 +33,9 @@ func saveAccess(tx *sql.Tx, id int64, docker, nvidia *bool) error {
 	_, err := tx.Exec(`INSERT INTO agent_access(agent_id,docker,nvidia) VALUES(?,?,?)
  ON CONFLICT(agent_id) DO UPDATE SET docker=coalesce(excluded.docker,docker),nvidia=coalesce(excluded.nvidia,nvidia)`,
 		id, docker, nvidia)
+	if err == nil && nvidia != nil && !*nvidia {
+		err = stopGPUHealth(tx, id)
+	}
 	if err != nil || docker == nil || *docker {
 		return err
 	}

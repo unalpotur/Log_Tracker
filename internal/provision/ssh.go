@@ -317,7 +317,7 @@ func (r *Remote) Install(password string, bundle io.Reader) error {
 					case 50:
 						return errors.New("Docker CLI, docker grubu ve /var/run/docker.sock gerekli. İzinler değiştirilmedi.")
 					case 51:
-						return errors.New("NVIDIA aygıtları veya nvidia-smi bulunamadı. Makinede sürücüyü kontrol edin. İzinler değiştirilmedi.")
+						return errors.New("NVIDIA aygıtlarını ve NVML ya da nvidia-smi kurulumunu kontrol edin. İzinler değiştirilmedi.")
 					}
 					return errors.New("Kurulum tamamlanamadı. Hedefteki systemd durumunu ve kurulum izinlerini kontrol edin.")
 				}

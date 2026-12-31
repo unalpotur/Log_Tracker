@@ -94,15 +94,15 @@ CREATE TABLE IF NOT EXISTS log_exclusions (
 );
 CREATE TABLE IF NOT EXISTS alarms (
  id INTEGER PRIMARY KEY, source_id INTEGER REFERENCES sources(id), agent_id INTEGER REFERENCES agents(id),
- category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','service_down','container_down')),
+ category TEXT NOT NULL DEFAULT 'log' CHECK(category IN ('log','agent_offline','gpu_driver','service_down','container_down')),
  fingerprint BLOB NOT NULL, severity TEXT NOT NULL, message TEXT NOT NULL,
  first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, occurrences INTEGER NOT NULL DEFAULT 1,
  resolved INTEGER, resolution TEXT NOT NULL DEFAULT '',
- CHECK ((category='agent_offline' AND agent_id IS NOT NULL AND source_id IS NULL)
-     OR (category!='agent_offline' AND agent_id IS NULL AND source_id IS NOT NULL))
+ CHECK ((category IN ('agent_offline','gpu_driver') AND agent_id IS NOT NULL AND source_id IS NULL)
+     OR (category NOT IN ('agent_offline','gpu_driver') AND agent_id IS NULL AND source_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS open_alarms ON alarms(source_id,fingerprint) WHERE resolved IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS open_offline ON alarms(agent_id) WHERE resolved IS NULL AND agent_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS open_agent_health ON alarms(agent_id,category) WHERE resolved IS NULL AND agent_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS open_source_health ON alarms(source_id) WHERE resolved IS NULL AND category!='log';
 CREATE INDEX IF NOT EXISTS alarms_time ON alarms(last_seen);
 CREATE TABLE IF NOT EXISTS source_health (

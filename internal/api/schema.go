@@ -15,11 +15,17 @@ func initializeSchema(db *sql.DB) error {
 	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('alarms') WHERE name='source_id' AND "notnull"=1)`).Scan(&legacy); err != nil {
 		return err
 	}
+	// Phase 12.1 allowed only one open agent alarm and constrained the
+	// category to offline. Keep existing IDs, resolutions and deliveries.
+	var previousAlarms bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='alarms' AND instr(sql,'gpu_driver')=0)").Scan(&previousAlarms); err != nil {
+		return err
+	}
 	var previousJobs bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='agent_jobs' AND instr(sql,'docker_on')=0)").Scan(&previousJobs); err != nil {
 		return err
 	}
-	if !legacy && !previousJobs {
+	if !legacy && !previousAlarms && !previousJobs {
 		_, err := db.Exec(schema)
 		return err
 	}
@@ -33,7 +39,7 @@ func initializeSchema(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if legacy {
+	if legacy || previousAlarms {
 		if _, err = tx.Exec(`CREATE TEMP TABLE previous_alarms AS SELECT * FROM alarms; DROP TABLE alarms;`); err != nil {
 			return err
 		}
@@ -55,6 +61,12 @@ func initializeSchema(db *sql.DB) error {
 	if legacy {
 		if _, err = tx.Exec(`INSERT INTO alarms(id,source_id,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved)
  SELECT id,source_id,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved FROM previous_alarms;
+ DROP TABLE previous_alarms;`); err != nil {
+			return err
+		}
+	} else if previousAlarms {
+		if _, err = tx.Exec(`INSERT INTO alarms(id,source_id,agent_id,category,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved,resolution)
+ SELECT id,source_id,agent_id,category,fingerprint,severity,message,first_seen,last_seen,occurrences,resolved,resolution FROM previous_alarms;
  DROP TABLE previous_alarms;`); err != nil {
 			return err
 		}

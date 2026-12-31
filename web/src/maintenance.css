@@ -56,14 +56,6 @@
   padding-inline: 12px;
   min-width: 50px;
 }
-.gpu-diagnostic {
-  font-size: 0.84rem;
-  overflow-wrap: anywhere;
-}
-.metric-devices .gpu-diagnostic {
-  flex-basis: 100%;
-  color: var(--warning);
-}
 @media (max-width: 440px) {
   .access-row {
     grid-template-columns: minmax(0, 1fr) auto;

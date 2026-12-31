@@ -23,6 +23,7 @@
 | 11. Sistem ölçümleri | Uygulandı, Linux amd64 ve NVIDIA GPU ile denendi | Diğer makinelerde ajan yükseltme ve arm64 donanım denemesi |
 | 12. Veri koruma | Uygulandı, ayrı test arşivinde doğrulandı | Kuruma uygun saklama süresini ve maskelenecek alanları belirleme |
 | 12.1. Ajan izinleri ve anahtar yenileme | Faz 13 yönetim ekranına eklendi | Hedef makinelerin aygıt ve sürücü ayarlarını doğrulama |
+| 12.2. Akıllı GPU sağlık yönetimi | Uygulandı, amd64 üzerinde NVML ve alarm döngüsü doğrulandı | Planlı sürücü güncellemesi sonrası kontrol ve fiziksel arm64 testi |
 | 13. Ajan yönetimi | Uygulandı, Ubuntu 22.04 amd64 sanal makinesinde doğrulandı | Diğer dağıtımlarda ve arm64 donanımda bakım denemesi |
 | 14. Hata analizi | Başlatılmadı | Yapay zekâ ile açıklama ve çözüm önerileri |
 | 15. Erişim yönetimi | Başlatılmadı | Kullanıcılar, roller ve müşteri grupları |
@@ -162,5 +163,13 @@
 - SSH üzerinden ajan anahtarını değiştirme. Yeni anahtarla gelen ilk geçerli servis envanteri ve anahtar geçişi aynı işlemde kaydedilir.
 
 **Kabul ölçütü** — İzin değişimi ajan sürümünü değiştirmez. Docker takibi kapalıyken yanlış kesinti alarmı oluşmaz. Erişim geri geldiğinde aynı kaynak ve okuma konumuyla devam edilir. Hatalı envanter veya yerel geri dönüş eski anahtarı iptal etmez. SSH üzerinden oluşturulan yeni anahtar API yanıtlarında, işlem geçmişinde ve panelde görünmez.
+
+## Faz 12.2 — Akıllı GPU sağlık yönetimi
+
+- NVIDIA GPU kullanımını, sıcaklığını ve belleğini doğrudan NVML ile oku. Kütüphane kullanılamıyorsa `nvidia-smi` ile dene. GPU sorgusu log takibini bekletmesin.
+- Çalışan sürücüyü, varsa diskteki çekirdek modülünü ve sistem NVML sürümünü karşılaştır. Panelde okunan sürümleri, ölçüm yöntemini ve bakım önerisini göster.
+- Sürüm uyuşmazlığı için ajan başına tek açık alarm ve etkin kanallara bildirim gönder. Geçerli ölçümde sürüm farkı kalmadığında otomatik kapat. Makineyi yeniden başlatma.
+
+**Kabul ölçütü** — Ölçüm sürerken de bakım uyarısı görünür. Aynı uyumsuzluk merkez yeniden açılınca yeni alarm üretmez. Envanter, zaman aşımı veya başka ajanın ölçümü GPU alarmını kapatmaz. GPU ölçümü çevrimdışı ajan alarmını kapatmaz. NVIDIA erişimi kapatılırsa yanlış iyileşme iletilmez. Mevcut kayıtların kimlikleri ve bildirim sırası korunur.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir. Bir sonraki faz yeni talimatla başlar.

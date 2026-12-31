@@ -128,3 +128,12 @@ Ubuntu 22.04 amd64 sanal makinesinde Docker ve SSH işlemleri gerçek servislerl
 Pilot formuna makine ve kaynak sayılarını, günlük log hacmini, ortalama ve tepe kayıt hızını, diskteki günlük büyümeyi, en uzun aktarım gecikmesini ve sık kullanılan sorguların p95 süresini yazın. Kayıp veya yinelenen kayıtları kaynak zaman damgası ve kimliğiyle inceleyin. Ölçülen günlük disk büyümesini hedef saklama süresiyle çarpın ve yedek, indeks, WAL ve büyüme payını ayrıca hesaplayın.
 
 Ajanın okuyabileceği veri, journald ve Docker saklama ayarlarıyla sınırlıdır. Hedef kesinti süresi bu saklama penceresini aşarsa yerel kuyruk olmadan eksiksiz teslimat taahhüt etmeyin. Disk kotası, loglardaki sırlar, erişim yetkileri, geri yükleme süresi ve saklama politikası kararlaştırılmadan üretime geçmeyin.
+
+## Faz 12.2 — GPU sürücüsü ve bakım
+
+1. `go test -race -run 'TestGPU|TestNVML|TestHealthNotifications' ./...` ile NVML sonuçlarını, yedek sorguyu, zaman aşımını, eski veritabanının geçişini ve bildirim kuyruğunu sınayın.
+2. `npm --prefix web test -- gpu.spec.ts access.spec.ts metrics.spec.ts` ile ölçüm sürerken bakım uyarısını, erişim kaybını, alarm filtresini ve açık pencerede iyileşmeyi kontrol edin.
+3. NVIDIA aygıtı görünen bir test makinesinde `./bin/logscope-agent -nvml-probe` doğrudan NVML sonucunu verir. Kütüphane veya gerekli simgeler eksikse komut başarısız olur. Normal ajan bu durumda `nvidia-smi` ile tekrar dener. `python3 scripts/check-tls.py` ile HTTPS üzerinden ölçüm yöntemini ve sürümleri doğrulayın.
+4. Planlı bir sürücü güncellemesinde çalışan modülü ve kurulu NVML sürümünü karşılaştırın. Fark devam ederken bir açık alarm olmalı. Bakım sonrasında gerçek GPU ölçümü ve sürümler eşleştiğinde kapanış bildirimini denetleyin. Sırf test için çalışan işlere müdahale etmeyin.
+
+Linux amd64 üzerinde RTX 3050 ile NVML sorgusu ve systemd aygıt kısıtlamaları denendi. Otomatik testler sürüm uyuşmazlığını ve iyileşmeyi örnek ölçümlerle üretir. Fiziksel arm64 ve planlı sürücü değişimi ayrı saha kontrolleridir.

@@ -219,9 +219,12 @@ Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı
 | Değer | Açılış ve kapanış |
 |---|---|
 | `agent_offline` | İlk bağlantıdan sonra 60 saniye boyunca geçerli paket alınmazsa açılır. Bir sonraki geçerli `sync` veya `batch` kapatır. Seviyesi `critical`, `kind` değeri `agent`, `sourceId` sıfır ve `source` boştur. |
+| `gpu_driver` | NVML sürüm hatası veya çalışan sürüm ile diskteki modül ya da sistem NVML sürümü arasında fark varsa açılır. Sürüm farkı saptanmayan ilk başarılı GPU ölçümü kapatır. Seviyesi `error`, `kind` değeri `agent`, `sourceId` sıfırdır. |
 | `service_down` | İzlenen servisin durumu iki ardışık ölçümde `dead`, `failed`, `stopped`, `auto-restart` veya `inactive` ise açılır. `running`, `active` veya etkin birimin `exited` durumu kapatır. |
 | `container_down` | İzlenen konteyner iki ardışık ölçümde bulunamazsa ya da `exited`, `dead`, `stopped`, `restarting`, `paused`, `created` veya `removing` durumundaysa açılır. Mevcut veya eşleşen yeni konteynerin `running` durumu kapatır. |
 | `log` | Log eşleşmesi, özel metin veya zaman penceresi kuralı. Önceki sürümdeki tüm alarmlar bu gruptadır. |
+
+Bir ajanda `agent_offline` ve `gpu_driver` aynı anda açık olabilir. `GET /alarms?agent=1&category=gpu_driver&state=all` sürücü geçmişini döndürür. Tekrarlanan uyuşmazlık bildirimleri aynı açık olayda kalır. Etkin kanallara `opened` ve iyileşmede `recovered` gider. NVIDIA erişimi kapalıysa sürücü alarmı açılmaz. Erişimi kapatmak veya ajanı kaldırmak açık alarmı `monitoring_stopped` olarak sonlandırır ve bekleyen gönderimleri iptal eder.
 
 Kaynağın iki geçerli envanterde bulunmaması da kesinti sayılır. İki ölçüm arasında 60 saniye veya daha uzun süre varsa doğrulama yeniden başlar. Bilinmeyen durum iyileşme sayılmaz. `first` ilk tespiti, `last` alarmı doğrulayan ölçümü gösterir. Aynı kesintide `count` 1 kalır. `resolved` kapanış zamanıdır. `resolution` açık ve eski sürümden gelen kayıtlarda boştur. Yeni kayıtlarda `recovered` otomatik kapanış, `resolved` elle çözüm ve `monitoring_stopped` izlemenin durdurulması anlamına gelir.
 
@@ -260,7 +263,7 @@ Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örne
 | Yöntem ve yol | Girdi ve yanıt |
 |---|---|
 | `POST /installs/host-key` | `{"ip":"192.0.2.15","port":22}` gönderin. `algorithm` ve `fingerprint` döner. Bu adımda kullanıcı bilgisi gönderilmez. |
-| `POST /installs` | `ip`, sayısal `port`, `username`, `password`, doğrulanmış `fingerprint` ve tercihe bağlı `docker`, `nvidia` (boolean, varsayılan `false`). NVIDIA izni yalnız ilgili aygıtlar ve `nvidia-smi` mevcutsa eklenir. `202` ile `id` ve `stage` döner. |
+| `POST /installs` | `ip`, sayısal `port`, `username`, `password`, doğrulanmış `fingerprint` ve tercihe bağlı `docker`, `nvidia` (boolean, varsayılan `false`). NVIDIA izni yalnız ilgili aygıtlarla birlikte NVML veya `nvidia-smi` mevcutsa eklenir. `202` ile `id` ve `stage` döner. |
 | `GET /installs/{id}` | Kurulum durumu, varsa `agentId`, `services`, `dockers` ve `error`. Servis ve konteyner sayısı sıfır olduğunda ilgili alan yer almayabilir. |
 
 Tek IPv4 veya IPv6 adresi gönderin. SSH portu belirtilmezse 22 kullanılır. İstek gövdesi en fazla 8 KiB olabilir. SSH parolasını sadece onaylanan kurulumun HTTPS istek gövdesinde kullanın. İstek gövdesi kaydını ara sunucularda da kapatın.
@@ -306,6 +309,7 @@ Ajanlar aşağıdaki üç uca `Authorization: Bearer <ajan anahtarı>` ile bağl
   "memory": {"used": 4294967296, "total": 17179869184},
   "disks": [{"mount": "/", "used": 32212254720, "total": 107374182400, "available": 73014444032}],
   "gpuStatus": "ok",
+  "gpuDriver": {"running": "580.196.07", "installed": "580.196.07", "library": "580.196.07", "reader": "nvml"},
   "gpus": [
     {"index": 0, "name": "NVIDIA RTX A4000", "percent": 0, "temperature": 44,
      "memory": {"used": 2147483648, "total": 17179869184}}
@@ -316,8 +320,10 @@ Ajanlar aşağıdaki üç uca `Authorization: Bearer <ajan anahtarı>` ile bağl
 - Boyutlar bayt, sıcaklık °C, kullanım değerleri 0–100 arasındadır. Okunamayan CPU, RAM, kart kullanımı, sıcaklık veya kart belleği `null` olabilir. Sıfır geçerli bir ölçümdür.
 - `gpuStatus` kartlar okunabiliyorsa `ok`, araç yoksa `unsupported`, aygıt erişimi veya sorgu başarısızsa `unavailable` olur. Son iki durumda `gpus` boştur.
 - İsteğe bağlı `gpuReason` alanı `unsupported` için `smi_missing`, `unavailable` için `device_hidden`, `permission_denied`, `version_mismatch`, `driver_unavailable`, `timeout`, `no_device`, `invalid_output` veya `query_failed` olabilir. Başarılı sorguda gönderilmez. Ham sürücü çıktısı kabul edilmez.
+- Faz 12.2 ajanının isteğe bağlı `gpuDriver` nesnesi çalışan modülü (`running`), `modinfo` ile okunan kurulu modülü (`installed`), sistemdeki NVML dosyasının sürümünü (`library`) ve ölçüm yöntemini (`reader`, `nvml` veya `nvidia-smi`) taşır. Sürümler noktayla ayrılmış 2–4 sayıdan oluşur, her sayı en fazla altı basamaklıdır. Bilinmeyen değerleri atlayın. Önce merkezi güncelleyin.
+- `gpuMaintenance` yalnızca merkez tarafından hesaplanır. `gpuReason=version_mismatch` veya `running` ile bilinen `installed` ya da `library` arasında fark varsa ölçüm yanıtına `true` olarak eklenir. Geçici kütüphane kullanan bir ajan aynı anda `gpuStatus=ok` ve bakım uyarısı gösterebilir. Eksik bir sürüm tek başına uyumsuzluk sayılmaz.
 - En az bir ölçüm gerekir. Gövde en fazla 64 KiB, liste başına sınır 32 aygıttır. Yinelenen bağlama noktaları ve GPU numaraları, kapasiteyi aşan değerler ve bilinmeyen alanlar reddedilir.
-- Başarılı istekte `{"ok":true}` döner. Her dakika aynı ajanın önceki örneği yenilenir. Yeni kayıt geldiğinde 24 saatlik pencerenin öncesindeki dakika kayıtları temizlenir. Loglar ve alarmlar bu işlemden etkilenmez. Ölçüm paketi envanter bağlantı zamanını yenilemez.
+- Başarılı istekte `{"ok":true}` döner. Her dakika aynı ajanın önceki örneği yenilenir. Yeni kayıt geldiğinde 24 saatlik pencerenin öncesindeki dakika kayıtları temizlenir. GPU alarmı ve bildirim kuyruğu ölçümle aynı işlemde güncellenir. Ölçüm paketi envanter bağlantı zamanını yenilemez, bağlantı ve kaynak alarmlarını etkilemez.
 
 ### POST /agent/sync
 

@@ -106,7 +106,13 @@ def check(binary_dir, root):
         assert sample["gpuStatus"] in ("ok", "unsupported", "unavailable")
         if sample["gpuStatus"] == "ok":
             assert sample["gpus"] and not sample.get("gpuReason")
-            print("GPU probe OK", [gpu["name"] for gpu in sample["gpus"]])
+            driver = sample["gpuDriver"]
+            assert driver["reader"] in ("nvml", "nvidia-smi")
+            if driver.get("running"):
+                mismatch = any(driver.get(key) and driver[key] != driver["running"]
+                               for key in ("installed", "library"))
+                assert bool(sample.get("gpuMaintenance")) == mismatch
+            print("GPU probe OK", [gpu["name"] for gpu in sample["gpus"]], driver)
         else:
             assert sample["gpuReason"] and not sample["gpus"]
             print("GPU diagnostic", sample["gpuReason"])

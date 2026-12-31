@@ -3,6 +3,7 @@ module logscope
 go 1.26.8
 
 require (
+	github.com/ebitengine/purego v0.11.3
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.64.0
 )

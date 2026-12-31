@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import {
   clock,
-  gpuDiagnostic,
+  gpuMaintenance,
   relative,
   when,
   size,
@@ -21,6 +21,7 @@ import {
   type Disk,
   type GPU,
 } from './api'
+import { GPUHealth } from './GPUHealth'
 import { ErrorNote, Filter, Status } from './ui'
 import './metrics.css'
 
@@ -107,6 +108,9 @@ export function MetricList({ agents, end }: { agents: Agent[]; end: number }) {
                   kind={kind}
                   value={m ? metric(m, kind, disk ?? undefined, gpu ?? undefined) : null}
                 />
+                {kind === 'GPU' && gpuMaintenance(m) && (
+                  <span className="gpu-hint warning-text">Bakım</span>
+                )}
               </span>
             ))}
             <span className="metric-age" title={m ? when(m.at) : undefined}>
@@ -413,7 +417,7 @@ export function SystemMetrics({ agent, end }: { agent: Agent; end: number }) {
             <span>GPU belleği · {memory(gpu.memory)}</span>
           </div>
         )}
-        {m.gpuStatus === 'unavailable' && <span className="gpu-diagnostic">{gpuDiagnostic(m)}</span>}
+        <GPUHealth sample={m} agentId={agent.id} />
       </div>
       {kind && <MetricHistory agent={agent} kind={kind} setKind={select} disk={disk} gpu={gpu} />}
     </section>

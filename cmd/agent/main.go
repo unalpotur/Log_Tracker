@@ -25,9 +25,16 @@ func main() {
 	noDocker := flag.Bool("no-docker", os.Getenv("LOGSCOPE_DOCKER") == "0", "Docker envanterini devre dışı bırak")
 	once := flag.Bool("once", false, "bir eşitleme turundan sonra çık")
 	check := flag.Bool("check", false, "kurulum öncesinde merkez bağlantısını doğrula")
+	nvml := flag.Bool("nvml-probe", false, "NVML ölçümünü bir kez al ve çık")
 	flag.Parse()
 	token := os.Getenv("LOGSCOPE_TOKEN")
 	os.Unsetenv("LOGSCOPE_TOKEN")
+	if *nvml {
+		if collector.ProbeNVML(os.Stdout) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	c, err := collector.New(*addr, token, collector.Local{User: *user, NoDocker: *noDocker})
 	if err != nil {
 		log.Fatal(err)

@@ -5,7 +5,10 @@ cd -- "$(dirname -- "$0")"
 # Preserve PrivateDevices. NVML opens the control node and each adapter
 # O_RDWR. Do not expose unrelated devices, modeset or UVM to the agent.
 nvidia_config() {
-  if ! command -v nvidia-smi >/dev/null || [[ ! -c /dev/nvidiactl ]]; then return 0; fi
+  if [[ ! -c /dev/nvidiactl ]]; then return 0; fi
+  if ! command -v nvidia-smi >/dev/null && ! ldconfig -p 2>/dev/null | grep -E '^[[:space:]]*libnvidia-ml\.so\.1 ' >/dev/null; then
+    return 0
+  fi
   local device
   local nodes=()
   for device in /dev/nvidia[0-9]*; do

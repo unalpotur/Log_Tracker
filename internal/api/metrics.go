@@ -9,7 +9,8 @@ import (
 )
 
 type metricSample struct {
-	At int64 `json:"at"`
+	At             int64 `json:"at"`
+	GPUMaintenance bool  `json:"gpuMaintenance,omitempty"`
 	model.Metrics
 }
 
@@ -20,7 +21,7 @@ func saveMetrics(tx *sql.Tx, agent, at int64, m model.Metrics) error {
 	if m.GPUs == nil {
 		m.GPUs = []model.GPU{}
 	}
-	payload, err := json.Marshal(metricSample{at, m})
+	payload, err := json.Marshal(metricSample{At: at, Metrics: m, GPUMaintenance: m.GPUMismatch()})
 	if err != nil {
 		return err
 	}
@@ -54,7 +55,7 @@ func (s *Server) ingestMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	at := now()
-	if failed(w, saveMetrics(tx, agent, at, m)) {
+	if failed(w, saveMetrics(tx, agent, at, m)) || failed(w, checkGPU(tx, agent, at, m)) {
 		return
 	}
 	_, err = tx.Exec("DELETE FROM agent_metrics WHERE bucket<?", at/minute-1440)

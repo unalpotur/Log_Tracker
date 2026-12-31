@@ -6,12 +6,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -191,18 +194,96 @@ func gpuFailure(output string, err error, timeout bool) string {
 	}
 }
 
-func gpuUsage(ctx context.Context) ([]model.GPU, string, string) {
-	if _, err := exec.LookPath("nvidia-smi"); err != nil {
-		return []model.GPU{}, "unsupported", "smi_missing"
-	}
-	if _, err := os.Stat("/dev/nvidiactl"); err != nil {
-		if errors.Is(err, os.ErrPermission) {
-			return []model.GPU{}, "unavailable", "permission_denied"
+// ProtectKernelModules may hide /lib/modules. Only report versions we can
+// identify, including the system symlink independently of LD_LIBRARY_PATH.
+func systemNVMLVersion(dirs []string) string {
+	for _, dir := range dirs {
+		target, err := filepath.EvalSymlinks(filepath.Join(dir, "libnvidia-ml.so.1"))
+		if err != nil {
+			continue
 		}
-		return []model.GPU{}, "unavailable", "device_hidden"
+		version, ok := strings.CutPrefix(filepath.Base(target), "libnvidia-ml.so.")
+		if ok && model.ValidDriverVersion(version) {
+			return version
+		}
 	}
+	return ""
+}
+
+func driverInfo(ctx context.Context) *model.GPUDriver {
+	d := &model.GPUDriver{}
+	if b, err := os.ReadFile("/sys/module/nvidia/version"); err == nil {
+		if v := strings.TrimSpace(string(b)); model.ValidDriverVersion(v) {
+			d.Running = v
+		}
+	}
+	arch := "x86_64-linux-gnu"
+	if runtime.GOARCH == "arm64" {
+		arch = "aarch64-linux-gnu"
+	}
+	d.Library = systemNVMLVersion([]string{"/usr/lib/" + arch, "/lib/" + arch, "/usr/lib64", "/lib64", "/usr/lib"})
+	probe, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(probe, "modinfo", "-F", "version", "nvidia")
+	cmd.WaitDelay = 100 * time.Millisecond
+	if out, err := cmd.Output(); err == nil {
+		if v := strings.TrimSpace(string(out)); model.ValidDriverVersion(v) {
+			d.Installed = v
+		}
+	}
+	return d
+}
+
+func collectGPU(ctx context.Context, sample *model.Metrics) {
+	if _, err := os.Stat("/dev/nvidiactl"); err != nil {
+		sample.GPUStatus, sample.GPUReason = "unavailable", "device_hidden"
+		if errors.Is(err, os.ErrPermission) {
+			sample.GPUReason = "permission_denied"
+		} else if _, missing := exec.LookPath("nvidia-smi"); missing != nil {
+			sample.GPUStatus, sample.GPUReason = "unsupported", "smi_missing"
+		}
+		return
+	}
+	sample.GPUDriver = driverInfo(ctx)
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	readGPU(probe, sample, "/proc/self/exe")
+}
+
+func readGPU(ctx context.Context, sample *model.Metrics, executable string) {
+	sample.GPUDriver.Reader = "nvml"
+	sample.GPUStatus = "unavailable"
+	cmd := exec.CommandContext(ctx, executable, "-nvml-probe")
+	cmd.WaitDelay = 250 * time.Millisecond
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		sample.GPUReason = "timeout"
+		return
+	}
+	var result nvmlResult
+	if err == nil && json.Unmarshal(out, &result) == nil {
+		if result.Reason == "" && (model.Metrics{GPUs: result.GPUs, GPUStatus: "ok"}).Valid() {
+			sample.GPUs, sample.GPUStatus = result.GPUs, "ok"
+			return
+		}
+		switch result.Reason {
+		case "version_mismatch", "driver_unavailable", "permission_denied", "no_device", "timeout":
+			sample.GPUReason = result.Reason
+			return
+		}
+	}
+
+	// Older libraries may lack a symbol. Share the timeout with the fallback
+	// and never pass raw library or CLI diagnostic text to the server.
+	if _, err := exec.LookPath("nvidia-smi"); err != nil {
+		sample.GPUStatus, sample.GPUReason = "unsupported", "smi_missing"
+		return
+	}
+	sample.GPUDriver.Reader = "nvidia-smi"
+	sample.GPUs, sample.GPUStatus, sample.GPUReason = smiUsage(ctx)
+}
+
+func smiUsage(probe context.Context) ([]model.GPU, string, string) {
 	cmd := exec.CommandContext(probe, "nvidia-smi", "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits")
 	cmd.WaitDelay = 250 * time.Millisecond
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
@@ -236,7 +317,7 @@ func (c *Client) RunMetrics(ctx context.Context, once bool) {
 		mem, _ := os.ReadFile("/proc/meminfo")
 		sample := model.Metrics{CPU: cpuPercent(prev, cur), Memory: memoryUsage(string(mem)), Disks: diskUsage()}
 		prev = cur
-		sample.GPUs, sample.GPUStatus, sample.GPUReason = gpuUsage(ctx)
+		collectGPU(ctx, &sample)
 		job, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := c.post(job, "metrics", sample, nil)
 		cancel()

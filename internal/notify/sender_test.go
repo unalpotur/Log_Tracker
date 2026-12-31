@@ -182,6 +182,7 @@ func TestMailTLSAndUpgrade(t *testing.T) {
 func TestHealthNotifications(t *testing.T) {
 	for _, tc := range []struct{ category, source, opening, recovery string }{
 		{"agent_offline", "", "Ajan çevrimdışı", "Ajan yeniden çevrimiçi"},
+		{"gpu_driver", "", "NVIDIA sürüm uyuşmazlığı", "GPU ölçümü normale döndü"},
 		{"service_down", "api.service", "Servis çalışmıyor", "Servis yeniden çalışıyor"},
 		{"container_down", "payments", "Docker konteyneri çalışmıyor", "Docker konteyneri yeniden çalışıyor"},
 	} {

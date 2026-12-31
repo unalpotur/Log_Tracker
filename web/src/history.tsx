@@ -18,6 +18,7 @@ import {
   message,
   useDebounce,
   num,
+  alarmSource,
   healthKinds,
   type Overview,
   type Alarm,
@@ -43,11 +44,16 @@ function healthState(alarm: Alarm) {
   return alarm.resolved ? 'Düzeldi' : 'Açık'
 }
 
+function agentCategory(category: string) {
+  return category === 'agent_offline' || category === 'gpu_driver'
+}
+
 function HealthDetail({ alarm, close, asOf }: AlarmProps) {
   // The incident can recover and disappear from the open list while it is being read.
   const { data, error } = useQuery<Page<Alarm>>('alarms?state=all&id=' + alarm.id)
   const current = data?.rows[0] ?? alarm
-  const agentOnly = current.category === 'agent_offline'
+  const agentOnly = agentCategory(current.category)
+  const gpu = current.category === 'gpu_driver'
   return (
     <Modal title="Sağlık alarmı" close={close}>
       <div className="inline">
@@ -59,9 +65,11 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
         <div>
           <b>{current.message}</b>
           <p>
-            {agentOnly
-              ? 'Merkez 60 saniye boyunca ajandan veri alamadı.'
-              : 'Ajan iki ardışık kontrolde kesinti bildirdi.'}
+            {gpu
+              ? 'Ajan, NVIDIA sürücüsü ile diskteki modül veya NVML kütüphanesi arasında sürüm farkı tespit etti.'
+              : agentOnly
+                ? 'Merkez 60 saniye boyunca ajandan veri alamadı.'
+                : 'Ajan iki ardışık kontrolde kesinti bildirdi.'}
           </p>
         </div>
       </div>
@@ -91,9 +99,11 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
       </dl>
       {!current.resolved && (
         <p>
-          {agentOnly
-            ? 'Ajan yeniden bağlandığında alarm otomatik kapanır.'
-            : 'Ajan kaynağın yeniden çalıştığını doğruladığında alarm otomatik kapanır.'}
+          {gpu
+            ? 'Güncelleme sonrası bakım saatinde yeniden başlatmayı planlayın. Sürüm farkı giderilip GPU ölçümü geldiğinde alarm otomatik kapanır.'
+            : agentOnly
+              ? 'Ajan yeniden bağlandığında alarm otomatik kapanır.'
+              : 'Ajan kaynağın yeniden çalıştığını doğruladığında alarm otomatik kapanır.'}
         </p>
       )}
       <ErrorNote text={error} />
@@ -234,7 +244,9 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
   const { reload } = useContext(Clock)
   const params = new URLSearchParams(query)
   const [agent, selectAgent] = useState(params.get('agent') || '')
-  const [source, selectSource] = useState(params.get('source') || '')
+  const [source, selectSource] = useState(
+    alarms && agentCategory(params.get('category') || '') ? '' : params.get('source') || '',
+  )
   const [level, choose] = useState(alarms ? params.get('state') || 'open' : params.get('level') || '')
   const [category, chooseCategory] = useState(params.get('category') || '')
   const at = Number(params.get('at'))
@@ -327,7 +339,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               </option>
             ))}
           </Filter>
-          {agent && (!alarms || category !== 'agent_offline') && (
+          {agent && (!alarms || !agentCategory(category)) && (
             <Filter
               name="Kaynak"
               value={source}
@@ -351,7 +363,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
               value={category}
               onChange={(s) => {
                 chooseCategory(s)
-                if (s === 'agent_offline') selectSource('')
+                if (agentCategory(s)) selectSource('')
                 reset()
               }}
             >
@@ -485,7 +497,7 @@ export function History({ title, data, query, alarms, live }: HistoryProps) {
                   <Level value={row.level} />
                   <span className="cut">
                     <b>{row.agent}</b>
-                    <small>{row.source || 'Ajan bağlantısı'}</small>
+                    <small>{alarmSource(row)}</small>
                   </span>
                   {health ? (
                     <span className="health-message">

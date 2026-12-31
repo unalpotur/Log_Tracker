@@ -2,6 +2,7 @@ package model
 
 import (
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -25,13 +26,33 @@ type GPU struct {
 	Memory      *Memory  `json:"memory"`
 }
 
+// The loaded kernel module, the module on disk and the system NVML library
+// are independent. Never substitute the NVML API version for a driver build.
+type GPUDriver struct {
+	Running   string `json:"running,omitempty"`
+	Installed string `json:"installed,omitempty"`
+	Library   string `json:"library,omitempty"`
+	Reader    string `json:"reader,omitempty"`
+}
+
+var driverVersion = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,6}){1,3}$`)
+
+func ValidDriverVersion(v string) bool { return driverVersion.MatchString(v) }
+
+func (m Metrics) GPUMismatch() bool {
+	d := m.GPUDriver
+	return m.GPUReason == "version_mismatch" || (d != nil && d.Running != "" &&
+		((d.Installed != "" && d.Installed != d.Running) || (d.Library != "" && d.Library != d.Running)))
+}
+
 type Metrics struct {
-	CPU       *float64 `json:"cpuPercent"`
-	Memory    *Memory  `json:"memory"`
-	Disks     []Disk   `json:"disks"`
-	GPUs      []GPU    `json:"gpus"`
-	GPUStatus string   `json:"gpuStatus"`
-	GPUReason string   `json:"gpuReason,omitempty"`
+	CPU       *float64   `json:"cpuPercent"`
+	Memory    *Memory    `json:"memory"`
+	Disks     []Disk     `json:"disks"`
+	GPUs      []GPU      `json:"gpus"`
+	GPUStatus string     `json:"gpuStatus"`
+	GPUReason string     `json:"gpuReason,omitempty"`
+	GPUDriver *GPUDriver `json:"gpuDriver,omitempty"`
 }
 
 func (m Memory) Valid() bool {
@@ -43,6 +64,16 @@ const MaxDisks = 32
 const MaxGPUs = 32
 
 func (m Metrics) Valid() bool {
+	if d := m.GPUDriver; d != nil {
+		if d.Reader != "" && d.Reader != "nvml" && d.Reader != "nvidia-smi" {
+			return false
+		}
+		for _, v := range []string{d.Running, d.Installed, d.Library} {
+			if v != "" && !ValidDriverVersion(v) {
+				return false
+			}
+		}
+	}
 	if m.CPU == nil && m.Memory == nil && len(m.Disks) == 0 && len(m.GPUs) == 0 {
 		return false
 	}

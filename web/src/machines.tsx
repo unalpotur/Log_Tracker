@@ -21,6 +21,7 @@ import {
   useQuery,
   when,
   message,
+  alarmSource,
   type Overview,
   type Agent,
   type Source,
@@ -232,7 +233,7 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
                   <span className="cut">
                     <b>{a.message}</b>
                     <small>
-                      {a.agent} · {a.source || 'Ajan bağlantısı'}
+                      {a.agent} · {alarmSource(a)}
                     </small>
                   </span>
                   <span className="ago" title={when(a.last)}>

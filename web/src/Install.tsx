@@ -310,8 +310,8 @@ export function SSHForm({
               </label>
               {nvidia && (
                 <p className="notice">
-                  nvidia-smi kuruluysa ajana NVIDIA aygıtlarını okuma ve yazma izni verilir. Ajan
-                  yalnızca ölçümleri sorgular.
+                  NVML veya nvidia-smi kuruluysa ajana NVIDIA aygıtlarını okuma ve yazma izni verilir.
+                  Ajan yalnızca ölçümleri sorgular.
                 </p>
               )}
             </div>

@@ -50,7 +50,7 @@ func openOffline(tx *sql.Tx, at int64) error {
  SELECT id,'agent_offline',?,'critical','Ajan çevrimdışı',last_seen+?,last_seen+?
  FROM agents WHERE last_seen>0 AND last_seen<=?
  AND NOT EXISTS(SELECT 1 FROM agent_state WHERE agent_id=agents.id AND removed>0)
- AND NOT EXISTS (SELECT 1 FROM alarms WHERE agent_id=agents.id AND resolved IS NULL)
+ AND NOT EXISTS (SELECT 1 FROM alarms WHERE agent_id=agents.id AND category='agent_offline' AND resolved IS NULL)
  RETURNING id`, digest("agent_offline"), offlineAfter, offlineAfter, at-offlineAfter)
 	if err != nil {
 		return err
@@ -83,7 +83,7 @@ func recordContact(tx *sql.Tx, agent, at int64) error {
 	}
 	var alarm int64
 	err := tx.QueryRow(`UPDATE alarms SET resolved=?,resolution='recovered'
- WHERE agent_id=? AND resolved IS NULL RETURNING id`, at, agent).Scan(&alarm)
+ WHERE agent_id=? AND category='agent_offline' AND resolved IS NULL RETURNING id`, at, agent).Scan(&alarm)
 	if err == sql.ErrNoRows {
 		return nil
 	}

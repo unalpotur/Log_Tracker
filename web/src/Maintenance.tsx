@@ -11,7 +11,8 @@ import {
   Container,
   KeyRound,
 } from 'lucide-react'
-import { api, Clock, gpuDiagnostic, message, useQuery, when, type Agent } from './api'
+import { GPUHealth } from './GPUHealth'
+import { api, Clock, message, useQuery, when, type Agent } from './api'
 import { SSHForm } from './Install'
 import { ErrorNote, Modal } from './ui'
 import './maintenance.css'
@@ -307,9 +308,7 @@ export function Maintenance({ agent, url, demo, close }: Props) {
                     </div>
                   )
                 })}
-                {agent.metrics?.gpuStatus === 'unavailable' && (
-                  <p className="gpu-diagnostic">{gpuDiagnostic(agent.metrics)}</p>
-                )}
+                {agent.metrics && <GPUHealth sample={agent.metrics} />}
               </section>
               <div className="maintenance-actions">
                 {(['update', 'repair', 'rotate', 'remove', 'retire'] as const).map((key) => {

@@ -135,6 +135,60 @@
   gap: 10px 32px;
   overflow-wrap: anywhere;
 }
+.gpu-hint {
+  display: block;
+  font-size: 0.78rem;
+}
+.gpu-diagnostic {
+  flex-basis: 100%;
+  min-width: 0;
+  padding-block: 7px;
+  border-top: 1px solid var(--rule);
+  font-size: 0.84rem;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+.gpu-diagnostic [role='status']:not(:empty) {
+  display: grid;
+  gap: 4px;
+}
+.gpu-diagnostic strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 570;
+}
+.gpu-diagnostic .link {
+  min-height: 44px;
+  color: var(--accent);
+}
+@media (min-width: 861px) {
+  .metric-devices .gpu-diagnostic:has(.link) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 18px;
+  }
+  .gpu-diagnostic .link {
+    grid-column: 2;
+    grid-row: 1/3;
+    align-self: center;
+  }
+}
+.gpu-versions {
+  display: flex;
+  gap: 5px 24px;
+  flex-wrap: wrap;
+  font-size: 0.79rem;
+  color: var(--muted);
+}
+.gpu-diagnostic [role='status']:not(:empty) + .gpu-versions {
+  margin-top: 10px;
+}
+.gpu-versions b {
+  color: var(--ink);
+  font-weight: 530;
+  margin-left: 4px;
+}
 .metric-devices:empty {
   display: none;
 }
@@ -319,6 +373,15 @@
   }
 }
 @media (max-width: 540px) {
+  .gpu-versions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .gpu-versions b {
+    display: block;
+    margin-left: 0;
+  }
   .metric-header {
     gap: 0 6px;
     padding-bottom: 12px;

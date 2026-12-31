@@ -17,23 +17,33 @@ export type Metrics = {
   gpus: GPU[]
   gpuStatus: 'ok' | 'unsupported' | 'unavailable'
   gpuReason?: keyof typeof gpuIssues
+  gpuMaintenance?: boolean
+  gpuDriver?: {
+    running?: string
+    installed?: string
+    library?: string
+    reader?: 'nvml' | 'nvidia-smi'
+  }
 }
 
 const gpuIssues = {
-  smi_missing: 'nvidia-smi bulunamadı. Makinedeki NVIDIA araçlarını kontrol edin.',
+  smi_missing: 'NVML ile ölçüm alınamadı ve nvidia-smi bulunamadı.',
   device_hidden:
     'Ajan /dev/nvidiactl aygıtını göremiyor. Makinede nvidia-smi çalışıyorsa Ajanı yönet bölümünden NVIDIA GPU erişimini açın.',
   permission_denied:
     'GPU aygıtına erişim reddedildi. Ajan hesabının ve systemd biriminin izinlerini kontrol edin.',
-  version_mismatch:
-    'NVIDIA sürücüsü ve NVML kütüphanesinin sürümleri uyuşmuyor. Makinede nvidia-smi ile kontrol edin. Sürücü güncellendiyse bakım sırasında makineyi yeniden başlatın.',
+  version_mismatch: 'NVIDIA sürücüsü ve NVML kütüphanesinin sürümleri uyuşmuyor.',
   driver_unavailable:
     'NVIDIA sürücüsü yanıt vermedi. Makinede nvidia-smi ve çekirdek modülünü kontrol edin.',
-  timeout: 'nvidia-smi iki saniyede yanıt vermedi. Sonraki ölçümde yeniden denenecek.',
-  no_device: 'nvidia-smi kullanılabilir bir NVIDIA kartı bulamadı.',
+  timeout: 'GPU sorgusu iki saniyede yanıt vermedi. Sonraki ölçümde yeniden denenecek.',
+  no_device: 'Kullanılabilir bir NVIDIA kartı bulunamadı.',
   invalid_output: 'nvidia-smi çıktısı okunamadı. Kart bilgilerini ve sürücü sürümünü kontrol edin.',
   query_failed: 'GPU sorgusu başarısız oldu. Makinede nvidia-smi çıktısını kontrol edin.',
 }
+export function gpuMaintenance(m?: Metrics | null) {
+  return !!m?.gpuMaintenance || m?.gpuReason === 'version_mismatch'
+}
+
 export function gpuDiagnostic(m?: Metrics | null) {
   if (!m || m.gpuStatus === 'ok') return ''
   if (m.gpuReason) return gpuIssues[m.gpuReason]
@@ -107,6 +117,7 @@ export type Row = {
 }
 export const healthKinds = {
   agent_offline: 'Ajan bağlantısı',
+  gpu_driver: 'GPU sürücüsü',
   service_down: 'Servis durumu',
   container_down: 'Docker durumu',
 }
@@ -119,6 +130,9 @@ export type Alarm = Row & {
   resolution: '' | 'recovered' | 'resolved' | 'monitoring_stopped'
 }
 export type Log = Row & { time: number; exclusion: '' | 'excluded' | 'filtered'; truncated?: boolean }
+export function alarmSource(row: Alarm | Log) {
+  return row.source || ('category' in row && row.category !== 'log' ? healthKinds[row.category] : '')
+}
 export type Page<T> = { rows: T[]; more: boolean }
 export type Overview = {
   agents: Agent[]

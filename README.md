@@ -89,10 +89,10 @@ Bu modda sadece aynı makinedeki tarayıcı ve ajanlar bağlanır. İki kurulum 
 
 ![Linux ajanı için SSH bağlantısı ve isteğe bağlı Docker ve NVIDIA erişimi](docs/ssh-install.png)
 
-Hedefte Linux amd64 veya arm64, systemd, journald, SSH ile parola girişi, Bash, tar, flock, useradd ve `systemd-journal` grubu gerekir. Merkez hedefin SSH portuna, hedef de merkezin HTTPS portuna erişebilmelidir. SSH hesabı root olmalı veya aynı parolayla ya da parolasız olarak terminal gerektirmeden [sudo](https://manpages.debian.org/trixie/sudo/sudo.8.en.html) çalıştırabilmelidir. SSH anahtarı veya ikinci faktör gerektiren makineler için elle kurulum yolunu kullanın.
+Hedefte Linux amd64 veya arm64, glibc (`libdl.so.2` dahil), systemd, journald, SSH ile parola girişi, Bash, tar, flock, useradd ve `systemd-journal` grubu gerekir. Merkez hedefin SSH portuna, hedef de merkezin HTTPS portuna erişebilmelidir. SSH hesabı root olmalı veya aynı parolayla ya da parolasız olarak terminal gerektirmeden [sudo](https://manpages.debian.org/trixie/sudo/sudo.8.en.html) çalıştırabilmelidir. SSH anahtarı veya ikinci faktör gerektiren makineler için elle kurulum yolunu kullanın.
 
 1. HTTPS yönetici panelinde **Ajan kur** seçin. Hedef IP adresini, SSH portunu (varsayılan `22`), kullanıcı adını ve SSH parolasını girin. **Merkez API** adresini kontrol edin.
-2. **Docker konteynerlerini de getir** için Docker CLI, standart soket ve `docker` grubu gerekir. Bu seçenek ajana root düzeyinde yetki verir. NVIDIA sürücüsü ve `nvidia-smi` kuruluysa **NVIDIA GPU ölçümlerini etkinleştir** seçeneğiyle GPU aygıtlarına erişim verebilirsiniz. İki izin birbirinden bağımsızdır ve varsayılan olarak kapalıdır. CPU, RAM ve disk ölçümleri otomatik başlar.
+2. **Docker konteynerlerini de getir** için Docker CLI, standart soket ve `docker` grubu gerekir. Bu seçenek ajana root düzeyinde yetki verir. NVIDIA sürücüsü ve NVML ya da `nvidia-smi` kuruluysa **NVIDIA GPU ölçümlerini etkinleştir** seçeneğiyle GPU aygıtlarına erişim verebilirsiniz. İki izin birbirinden bağımsızdır ve varsayılan olarak kapalıdır. CPU, RAM ve disk ölçümleri otomatik başlar.
 3. **SSH kimliğini al** ile yalnızca IP ve port merkeze gönderilir. Gösterilen SHA-256 parmak izini güvenilir bir kanaldan doğrulayın. Örneğin hedef sistemin konsolunda aşağıdaki komutla kayıtlı sunucu anahtarlarını listeleyin.
 4. Eşleşiyorsa **Doğrula ve kur** seçin. Merkez [sunucu anahtarını](https://pkg.go.dev/golang.org/x/crypto/ssh#HostKeyCallback) tekrar kontrol eder. Anahtar değiştiyse makineye parola göndermeden durur. Merkez SSH parolasını veritabanına veya uygulama günlüklerine yazmaz.
 5. Merkez mimariye uygun ajanı kendi paketinden aktarır, hedefin HTTPS erişimini sınar ve `logscope-agent.service` birimini etkinleştirir. IP adresini ajan adı olarak kullanır. Aynı makinedeki mevcut kurulumu değiştirmez.
@@ -219,13 +219,23 @@ Yeni Linux ajanı, log seçiminden bağımsız olarak yaklaşık 10 saniyede bir
 | CPU | Tüm mantıksal işlemcilerin iki örnek arasındaki kullanım yüzdesi. Boşta geçen süre ve G/Ç beklemesi kullanım dışında kalır. |
 | RAM | [Linux çekirdeğinin](https://docs.kernel.org/filesystems/proc.html) bildirdiği toplam bellekten `MemAvailable` çıkarılır. Kullanım ve toplam kapasite birlikte görünür. |
 | Disk | Kök dizin ve desteklenen yerel bölümler. Kullanılan alanın kullanılan ve kullanıcıya açık boş alan toplamına oranı, `df` gibi yukarı yuvarlanır. Ayrılmış bloklar nedeniyle kullanılan ve boş alanın toplamı kapasiteden küçük olabilir. %90 ve üzeri panelde vurgulanır. Bu uyarı bildirim göndermez. |
-| NVIDIA GPU | [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) ile GPU kullanım yüzdesi, sıcaklık ve kullanılan/toplam GPU belleği ayrı ayrı okunur. Kullanımın sıfır olduğu bir anda bellekte hâlâ model bulunabilir. Desteklenmeyen ölçümler boş gösterilir. |
+| NVIDIA GPU | [NVML](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html) ile GPU kullanım yüzdesi, sıcaklık ve kullanılan/toplam GPU belleği ayrı ayrı okunur. Kullanımın sıfır olduğu bir anda bellekte hâlâ model bulunabilir. Desteklenmeyen ölçümler boş gösterilir. |
 
 **Geçmiş** görünümünde son 1, 6 veya 24 saati seçin. Merkez her UTC dakikasındaki son örneği saklar. Grafikte sırasıyla 1, 5 ve 15 dakikalık aralıkların son değerleri gösterilir. Anlık zirveler örnekler arasında kalabilir. Grafikte bir noktayı seçerek, klavyede yön tuşlarını kullanarak veya **Ölçüm tablosu** bölümünü açarak zamanı ve değeri okuyabilirsiniz.
 
 ![Makinedeki ölçümler ve işlemci kullanım geçmişi](docs/metrics.png)
 
 Ajan çevrimdışıysa veya 35 saniyedir ölçüm gelmediyse panel son veriyi **Güncel değil** olarak işaretler. Eksik aralıklar grafikte boş kalır. GPU okunamadığında diğer ölçümler ve log takibi sürer. Eski ajanlar log toplamaya devam eder. Sistem ölçümleri için önce merkezi, sonra ilgili makinedeki [ajan ikili dosyasını](#kalıcı-docker-takibi) güncelleyin.
+
+### NVIDIA sürücü sağlığı
+
+Önce merkezi, ardından **Ajanlar → makine → Ajanı yönet → Ajanı güncelle** ile ilgili ajanı güncelleyin. Mevcut GPU izni korunur. Faz 12.1 ajanlarının bildirdiği sürüm hataları da alarm açar. Sürüm numaraları ve doğrudan NVML ölçümleri yeni ajanla gelir.
+
+Ajan, her ölçümde `libnvidia-ml.so.1` kütüphanesini ayrı ve kısa ömürlü bir süreçte açar. Belirli bir NVIDIA sürümüne sabitlenmez. Kütüphane veya gereken işlevlerden biri bulunamazsa [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) ile dener. İki sorgu toplam iki saniyeyle sınırlıdır. Ajan günlükleri okumayı sürdürür. Ajan ikilisi glibc gerektirir. NVIDIA kütüphanesi yalnızca GPU ölçümü sırasında yüklenir.
+
+**Sistem ölçümleri** bölümünde çalışan sürücü, diskteki modül, kurulu NVML sürümü ve ölçüm yöntemi görünür. Ajan `/sys/module/nvidia/version`, `modinfo -F version nvidia` ve sistemdeki `libnvidia-ml.so.1` bağlantısının hedefini kontrol eder. Okunamayan sürümler gösterilmez. Standart systemd koruması `modinfo` erişimini kısıtlayabilir. Bu durumda çalışan sürüm, kurulu NVML ile karşılaştırılır. Ajan geçici bir kütüphaneyle ölçüm alabilse bile sistemdeki sürüm farkı görünür.
+
+**Bakım** uyarısı görünen makineyi açın ve **GPU alarmları** bağlantısıyla geçmişi inceleyin. Diskteki modül ile NVML farklıysa önce paketleri kontrol edin. Güncellemenin ardından eski modül çalışmaya devam ediyorsa [Ubuntu'nun önerdiği yeniden başlatmayı](https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/) planlayın. Öncesinde GPU kullanan işleri ve konteynerlerin yeniden başlatma ayarlarını gözden geçirin. Logscope sürücü kurmaz ve makineyi yeniden başlatmaz.
 
 **Mevcut ajanda NVIDIA erişimi** — `nvidia-smi` ile kartların göründüğünü kontrol edin. Yeni paketin dizininden aşağıdaki betikle izin listesini inceleyin. [systemd aygıt kuralları](https://man7.org/linux/man-pages/man5/systemd.resource-control.5.html) ile yalnızca `/dev/nvidiactl` ve mevcut numaralı NVIDIA kartlarına okuma/yazma izni verilir. Ajan yalnızca ölçüm sorgular. `PrivateDevices=yes` korunur. Yeni kart eklendiğinde listeyi yeniden kontrol edin.
 
@@ -333,11 +343,12 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 
 ![Örnek servis ve konteyner kesintileri](docs/health.png)
 
-**Alarmlar** ekranında **Sistem sağlığı** filtresini seçin. **Ajan bağlantısı**, **Servis durumu** ve **Docker durumu** filtreleriyle listeyi daraltabilirsiniz. **Kapananlar** önceki kesintileri gösterir. Ajan ayrıntısındaki açık sağlık alarmı bağlantısı listeyi o makineye göre süzer.
+**Alarmlar** ekranında **Sistem sağlığı** filtresini seçin. **Ajan bağlantısı**, **GPU sürücüsü**, **Servis durumu** ve **Docker durumu** filtreleriyle listeyi daraltabilirsiniz. **Kapananlar** önceki kesintileri gösterir. Ajan ayrıntısındaki açık sağlık alarmı bağlantısı listeyi o makineye göre süzer.
 
 | Denetim | Alarm açılır | Alarm kapanır |
 |---|---|---|
 | Ajan bağlantısı | Daha önce bağlanan ajandan 60 saniye boyunca geçerli envanter veya log paketi alınmazsa | İlk geçerli envanter ya da log paketi geldiğinde |
+| GPU sürücüsü | NVML sürüm uyuşmazlığı bildirirse veya çalışan sürüm diskteki modül ya da sistem NVML sürümünden farklıysa | Sürüm farkı görülmeden geçerli GPU ölçümü geldiğinde |
 | systemd servisi | İzlenen servis iki ardışık kontrolde durmuş, başarısız veya envanterden kaybolmuşsa | Aynı birim yeniden etkin olduğunda |
 | Docker konteyneri | İzlenen konteyner iki ardışık kontrolde çalışmıyorsa veya envanterde yoksa | Mevcut veya otomatik eşleşen yeni konteyner çalıştığında |
 
@@ -345,7 +356,7 @@ Merkez ilk açılışta ajanlara 60 saniye tanır ve ardından bağlantıları b
 
 Kaynak sağlığı takiple birlikte varsayılan olarak açılır. Zamanlanmış işler gibi sürekli çalışması gerekmeyen kaynaklar için **Alarm kuralı** içindeki **Servis durduğunda alarm aç** veya **Konteyner durduğunda alarm aç** seçeneğini kapatın. Bu ayar log aktarımını etkilemez. Takibi veya sağlık denetimini kapatmak mevcut kesintiyi **İzleme durduruldu** olarak arşivler ve bekleyen kesinti bildirimlerini iptal eder.
 
-Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Log eşiği, hatırlatma veya sessizlik süresi bu alarmlara uygulanmaz. Etkin kanallar açılışı ve ardından doğrulanmış iyileşmeyi alır. Kaynağı sessize almak o kaynağın dış bildirimlerini de durdurur. Ajan bağlantı alarmı makinenin tamamına aittir.
+Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Log eşiği, hatırlatma veya sessizlik süresi bu alarmlara uygulanmaz. Etkin kanallar açılışı ve ardından doğrulanmış iyileşmeyi alır. Kaynağı sessize almak o kaynağın dış bildirimlerini de durdurur. Ajan bağlantısı ve GPU sürücüsü alarmları makineye aittir ve birbirinden bağımsız kapanır. NVIDIA erişimi kapatılırsa açık GPU alarmı **İzleme durduruldu** olarak arşivlenir ve bekleyen bildirimleri iptal edilir.
 
 **Sürüm yükseltme** öncesinde [veritabanını ve bildirim anahtarını yedekleyin](#yedek-ve-anahtar-yenileme). Merkez ilk açılışta alarm tablosunu tek işlemde günceller. Eski ajanlar aynı protokolle devam eder.
 
