@@ -173,3 +173,42 @@ test('Merkez diski ve yedek hatası ayrı görünür, kopya boyutu ve yaşı oku
   await expect(page.getByText(/Yedekleme başarısız/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
+
+test('Büyük arşiv silinirken yeni silme başlatılamaz ve durum yeniden yüklenir', async ({ page }) => {
+  const server = 'http://127.0.0.1:17864/'
+  const archived = { name: 'test-node [#89]', id: 89, removed: 123456 }
+  await page.request.post(server + 'api/v1/login', {
+    data: { password: process.env.TEST_LOGSCOPE_PASSWORD! },
+  })
+  let requested = 0
+  let retrying = false
+  await page.route(server + 'api/v1/protection', async (route) => {
+    const result = await route.fetch()
+    await route.fulfill({
+      json: {
+        ...(await result.json()),
+        retired: [{ ...archived, purging: requested > 0, deleted: 500, retrying }],
+      },
+    })
+  })
+  await page.route(server + 'api/v1/protection/purge', async (route) => {
+    requested++
+    await route.fulfill({ status: 202, json: { queued: true } })
+  })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(server + '#protection')
+  const button = page.getByRole('button', { name: /arşivini sil/ })
+  await button.press('Enter')
+  await page.getByLabel('Tam arşiv adı').fill(archived.name)
+  await page.getByRole('button', { name: 'Kalıcı olarak sil' }).press('Enter')
+  await expect(page.getByText('Arşiv siliniyor')).toBeVisible()
+  await expect(page.getByText('500 log silindi')).toBeVisible()
+  await expect(button).toHaveCount(0)
+  retrying = true
+  await page.reload()
+  await expect(page.getByText('Silme bekliyor. Merkez yeniden deneyecek.')).toBeVisible()
+  await expect(button).toHaveCount(0)
+  expect(requested).toBe(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await checkAccessibility(page)
+})

@@ -7,7 +7,14 @@ import './protection.css'
 type Retention = { version: number; days: number; automatic: boolean }
 type Masking = { version: number; credentials: boolean; email: boolean; fields: string[] }
 type HistoryPolicy = { version: number; alarmDays: number; deliveryDays: number; auditDays: number }
-type Retired = { id: number; name: string; removed: number }
+type Retired = {
+  id: number
+  name: string
+  removed: number
+  purging?: boolean
+  deleted?: number
+  retrying?: boolean
+}
 export const backupLabels: Record<string, string> = {
   verified: 'Yedek doğrulandı',
   running: 'Yedekleme sürüyor',
@@ -628,14 +635,18 @@ function RetiredPanel({ agents, done }: { agents: Retired[]; done: (text: string
     if (!selected || name !== selected.name || busy) return
     wait(true)
     try {
-      await api('protection/purge', 'POST', {
+      const result = await api<{ queued?: boolean }>('protection/purge', 'POST', {
         id: selected.id,
         removed: selected.removed,
         confirmName: name,
         confirm: true,
       })
       select(undefined)
-      done('Ajan arşivi kalıcı olarak silindi.')
+      done(
+        result.queued
+          ? 'Arşiv silme işlemi başladı. Bu sayfadan ayrılabilirsiniz.'
+          : 'Ajan arşivi kalıcı olarak silindi.',
+      )
     } catch (e) {
       report(message(e))
     } finally {
@@ -658,17 +669,26 @@ function RetiredPanel({ agents, done }: { agents: Retired[]; done: (text: string
               <strong>{a.name}</strong>
               <p>{when(a.removed)}</p>
             </div>
-            <button
-              className="secondary danger"
-              aria-label={a.name + ' arşivini sil'}
-              onClick={() => {
-                select(a)
-                enter('')
-                report('')
-              }}
-            >
-              Arşivi sil
-            </button>
+            {a.purging ? (
+              <div>
+                <span role="status" className={a.retrying ? 'warning-text' : undefined}>
+                  {a.retrying ? 'Silme bekliyor. Merkez yeniden deneyecek.' : 'Arşiv siliniyor'}
+                </span>
+                <p>{num(a.deleted || 0)} log silindi</p>
+              </div>
+            ) : (
+              <button
+                className="secondary danger"
+                aria-label={a.name + ' arşivini sil'}
+                onClick={() => {
+                  select(a)
+                  enter('')
+                  report('')
+                }}
+              >
+                Arşivi sil
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -676,7 +696,8 @@ function RetiredPanel({ agents, done }: { agents: Retired[]; done: (text: string
         <Modal title="Ajan arşivi kalıcı olarak silinsin mi?" close={() => !busy && select(undefined)}>
           <p>
             Bu ajanın tüm kaynakları, logları, ölçümleri, alarmları ve ilgili bildirim kayıtları
-            silinecek. Denetim günlüğü ve yedekler korunur. Bu işlem geri alınamaz.
+            silinecek. Büyük arşivlerde silme arka planda sürer. Denetim günlüğü ve yedekler korunur. Bu
+            işlem geri alınamaz.
           </p>
           <p>
             Onaylamak için <strong style={{ overflowWrap: 'anywhere' }}>{selected.name}</strong> yazın.

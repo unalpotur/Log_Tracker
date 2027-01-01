@@ -14,9 +14,12 @@ type historyPolicy struct {
 	AuditDays    int   `json:"auditDays"`
 }
 type retiredAgent struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Removed int64  `json:"removed"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Removed  int64  `json:"removed"`
+	Purging  bool   `json:"purging,omitempty"`
+	Deleted  int64  `json:"deleted,omitempty"`
+	Retrying bool   `json:"retrying,omitempty"`
 }
 
 func loadHistory(tx *sql.Tx) (historyPolicy, error) {
@@ -26,7 +29,9 @@ func loadHistory(tx *sql.Tx) (historyPolicy, error) {
 }
 
 func loadRetired(tx *sql.Tx) ([]retiredAgent, error) {
-	rows, err := tx.Query("SELECT a.id,a.name,s.removed FROM agents a JOIN agent_state s ON s.agent_id=a.id WHERE s.removed>0 ORDER BY s.removed DESC,a.id DESC")
+	rows, err := tx.Query(`SELECT a.id,a.name,s.removed,p.agent_id IS NOT NULL,coalesce(p.deleted,0),coalesce(p.retry_at>0,0)
+ FROM agents a JOIN agent_state s ON s.agent_id=a.id LEFT JOIN archive_purges p ON p.agent_id=a.id
+ WHERE s.removed>0 ORDER BY s.removed DESC,a.id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +39,7 @@ func loadRetired(tx *sql.Tx) ([]retiredAgent, error) {
 	list := []retiredAgent{}
 	for rows.Next() {
 		var a retiredAgent
-		if err = rows.Scan(&a.ID, &a.Name, &a.Removed); err != nil {
+		if err = rows.Scan(&a.ID, &a.Name, &a.Removed, &a.Purging, &a.Deleted, &a.Retrying); err != nil {
 			return nil, err
 		}
 		list = append(list, a)
@@ -121,7 +126,7 @@ const archivedSources = `(SELECT id FROM sources WHERE agent_id=?1)`
 const archivedAlarms = `agent_id=?1 OR source_id IN ` + archivedSources
 
 // The removed timestamp, archived name and immutable ID all have to match.
-// Delete the archive and dependent configuration in a single transaction.
+// Small archives finish inline. A larger purge is committed with its audit record.
 // No machine is contacted. Audit history has its own independent lifetime.
 func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -143,10 +148,7 @@ func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var match, pending bool
-	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_state st ON st.agent_id=a.id WHERE a.id=?1 AND a.name=?2 COLLATE BINARY AND st.removed=?3),
- EXISTS(SELECT 1 FROM agent_jobs WHERE agent_id=?1 AND finished=0)
- OR EXISTS(SELECT 1 FROM deliveries WHERE (state='pending' OR finished IS NULL) AND alarm_id IN (SELECT id FROM alarms WHERE `+archivedAlarms+`))`, in.ID, in.ConfirmName, in.Removed).Scan(&match, &pending)
+	match, pending, err := purgeAllowed(tx, in.ID, in.ConfirmName, in.Removed)
 	if failed(w, err) {
 		return
 	}
@@ -159,11 +161,59 @@ func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var queued bool
+	if failed(w, tx.QueryRow("SELECT EXISTS(SELECT 1 FROM archive_purges WHERE agent_id=?)", in.ID).Scan(&queued)) {
+		return
+	}
+	if queued {
+		fail(w, 409, "Bu arşiv için silme işlemi zaten sürüyor.")
+		return
+	}
+	large, err := largeArchive(tx, in.ID)
+	if failed(w, err) {
+		return
+	}
+	label := fmt.Sprintf("Ajan #%d", in.ID)
+	if large {
+		e := changeEvent(r, in.ID, label, "Kalıcı arşiv silme işlemi sürüyor")
+		e.Outcome = "running"
+		auditID, err := e.insert(tx)
+		if failed(w, err) {
+			return
+		}
+		_, err = tx.Exec("INSERT INTO archive_purges(agent_id,archive_name,removed,audit_id) VALUES(?,?,?,?)", in.ID, in.ConfirmName, in.Removed, auditID)
+		if failed(w, err) || failed(w, tx.Commit()) {
+			return
+		}
+		select {
+		case s.purgeWake <- struct{}{}:
+		default:
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusAccepted)
+		respond(w, object{"queued": true})
+		return
+	}
+	if failed(w, finishArchive(tx, in.ID)) {
+		return
+	}
+	if !failed(w, s.commitChange(tx, r, in.ID, label, "Ajan arşivi kalıcı olarak silindi")) {
+		s.wakeStreams()
+		respond(w, object{"deleted": true})
+	}
+}
+
+func finishArchive(tx *sql.Tx, id int64) error {
+	if _, err := tx.Exec(`UPDATE archive_settings SET log_floor=max(log_floor,coalesce((SELECT max(id) FROM logs),0)) WHERE id=1`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM logs WHERE source_id IN "+archivedSources, id); err != nil {
+		return err
+	}
 	for _, q := range []string{
 		`UPDATE history_settings SET agent_floor=max(agent_floor,?1),source_floor=max(source_floor,
  coalesce((SELECT max(id) FROM sources WHERE agent_id=?1),0),
  coalesce((SELECT max(retired_id) FROM docker_replacements WHERE source_id IN ` + archivedSources + `),0)) WHERE id=1`,
-		`UPDATE archive_settings SET log_floor=max(log_floor,coalesce((SELECT max(id) FROM logs WHERE source_id IN ` + archivedSources + `),0)) WHERE id=1`,
 		`UPDATE notification_routing SET version=version+1 WHERE kind IN (SELECT kind FROM notification_routes WHERE agent_id=?1)`,
 		`UPDATE access_state SET version=version+1 WHERE EXISTS(SELECT 1 FROM customer_agents WHERE agent_id=?1)`,
 		`DELETE FROM maintenance_windows WHERE agent_id=?1`,
@@ -173,7 +223,6 @@ func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
 		`DELETE FROM kube_health WHERE source_id IN ` + archivedSources,
 		`DELETE FROM deliveries WHERE alarm_id IN (SELECT id FROM alarms WHERE ` + archivedAlarms + `)`,
 		`DELETE FROM alarms WHERE ` + archivedAlarms,
-		`DELETE FROM logs WHERE source_id IN ` + archivedSources,
 		`DELETE FROM source_rules WHERE source_id IN ` + archivedSources,
 		`DELETE FROM source_health WHERE source_id IN ` + archivedSources,
 		`DELETE FROM source_policies WHERE source_id IN ` + archivedSources,
@@ -181,12 +230,9 @@ func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
 		`DELETE FROM sources WHERE agent_id=?1`,
 		`DELETE FROM agents WHERE id=?1`,
 	} {
-		if _, err = tx.Exec(q, in.ID); failed(w, err) {
-			return
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
 		}
 	}
-	if !failed(w, s.commitChange(tx, r, in.ID, fmt.Sprintf("Ajan #%d", in.ID), "Ajan arşivi kalıcı olarak silindi")) {
-		s.wakeStreams()
-		respond(w, object{"deleted": true})
-	}
+	return nil
 }

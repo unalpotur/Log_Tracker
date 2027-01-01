@@ -166,6 +166,9 @@ CREATE TABLE IF NOT EXISTS disk_incidents (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS open_source_health ON alarms(source_id) WHERE resolved IS NULL AND category NOT IN ('log','kubernetes');
 CREATE INDEX IF NOT EXISTS alarms_time ON alarms(last_seen);
+CREATE INDEX IF NOT EXISTS open_alarms_latest ON alarms(last_seen DESC,id DESC) WHERE resolved IS NULL;
+CREATE INDEX IF NOT EXISTS alarms_by_agent ON alarms(agent_id) WHERE agent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS alarms_by_source ON alarms(source_id) WHERE source_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS source_health (
  source_id INTEGER PRIMARY KEY REFERENCES sources(id),
  enabled INTEGER NOT NULL DEFAULT 1, down_since INTEGER NOT NULL DEFAULT 0
@@ -197,6 +200,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE INDEX IF NOT EXISTS finished_delivery ON deliveries(finished) WHERE finished IS NOT NULL;
 CREATE INDEX IF NOT EXISTS resolved_alarms ON alarms(resolved) WHERE resolved IS NOT NULL;
 CREATE INDEX IF NOT EXISTS pending_delivery ON deliveries(next_at,id) WHERE state='pending';
+CREATE INDEX IF NOT EXISTS unfinished_deliveries ON deliveries(alarm_id) WHERE state='pending' OR finished IS NULL;
 CREATE INDEX IF NOT EXISTS alarm_deliveries ON deliveries(alarm_id,channel,revision,created);
 
 -- Keep the filter when credentials are removed. Losing a rule must never
@@ -231,6 +235,12 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 CREATE INDEX IF NOT EXISTS audit_by_time ON audit_events(at);
 CREATE INDEX IF NOT EXISTS audit_by_outcome ON audit_events(outcome,id);
+CREATE TABLE IF NOT EXISTS archive_purges (
+ agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+ archive_name TEXT NOT NULL, removed INTEGER NOT NULL CHECK(removed>0),
+ audit_id INTEGER NOT NULL UNIQUE REFERENCES audit_events(id),
+ deleted INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0
+);
 
 -- Maintenance changes notification eligibility, never the agent's tracking
 -- state. A NULL source covers the whole machine, including agent alarms.

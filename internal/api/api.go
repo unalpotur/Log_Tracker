@@ -44,6 +44,7 @@ type Server struct {
 	demo                bool
 	mu                  sync.Mutex
 	logUpdates          chan struct{}
+	purgeWake           chan struct{}
 	sessions            map[string]panelSession
 	accessMu            sync.Mutex
 	previews            map[string]cleanupPreview
@@ -94,7 +95,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err = db.Exec(`UPDATE audit_events SET outcome='interrupted',finished=? WHERE outcome='running'`, now()); err != nil {
+	if _, err = db.Exec(`UPDATE audit_events SET outcome='interrupted',finished=? WHERE outcome='running' AND id NOT IN (SELECT audit_id FROM archive_purges)`, now()); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -103,6 +104,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 	s.knownSignIns = make(map[string][]confirmedAddress)
 	s.analyzer = analysis.New(os.Getenv("LOGSCOPE_AI_SOCKET"), demo)
 	s.logUpdates = make(chan struct{})
+	s.purgeWake = make(chan struct{}, 1)
 	s.previews = make(map[string]cleanupPreview)
 	if !demo {
 		if err = s.initNotifications(path); err != nil {

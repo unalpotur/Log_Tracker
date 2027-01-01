@@ -380,6 +380,8 @@ Yarım kalan paketler ve kayan hata eşiği için gereken loglar, okuma konumu i
 
 **Çıkarılan ajanlar** bölümünde arşiv adını numarasıyla birlikte yazarak yalnızca o ajanın merkezdeki arşivini kalıcı olarak silebilirsiniz. Bekleyen teslim veya bakım varsa işlem durur. Denetim olayları kendi saklama ayarına bağlıdır. Ayrı yedekler ve hedef makine değişmez. Önce güncel yedeği kontrol edin.
 
+500 log, alarm veya teslimden ya da 8 MiB log metninden büyük arşivler arka planda silinir. İşlem onaylandığında geri alınamaz. Silinen log sayısı ajan satırında gösterilir. Diğer kayıtlar kendi grupları işlenene kadar okunabilir. Sayfayı kapatmak işlemi iptal etmez. Merkez yeniden başlarsa bekleyen iş kaldığı yerden devam eder. Bekleyen teslim, bakım veya arşiv kimliğinde değişiklik algılanırsa silme duraklar ve merkez yeniden dener. Denetim günlüğünde tamamlanma durumunu kontrol edin.
+
 Önizlenen bayt sayısı mesajların toplamıdır. SQLite boşalan sayfaları yeniden kullanabilir, dosya boyutu hemen küçülmeyebilir. Bu işlem fiziksel güvenli silme sağlamaz. Merkez otomatik olarak [VACUUM](https://www.sqlite.org/lang_vacuum.html) çalıştırmaz. Disk kapasitesini ve yedek saklama süresini ayrıca izleyin.
 
 ### Mesaj maskeleme
