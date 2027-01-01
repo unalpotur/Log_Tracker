@@ -339,7 +339,7 @@ Kubernetes ve dosya kaynakları aynı ajanla izlenebilir.
 - `scripts/check.sh` ile yerel ve GitHub denetimlerini birleştir. Yarış denetimini, bağımlılık ve kod analizini, Python, TypeScript, Playwright, TLS ve belge kontrollerini çalıştır.
 - SSH kurulum önkoşullarını, kimlik kontrolünü, parola istemini ve aktarım sonucunu komut çalıştırmayan yerel bir eşle test et. Bildirimlerde kanal sınırları ve anahtarların geri yüklenmesini kontrol et.
 - Başarısız kanal yazma ve yavaş arama testlerini sürekli çalıştır. Bağlantı kesintisinde aynı uyarıyı tek kez göster. İstemcinin iptal ettiği sorguları veritabanı hatası olarak kaydetme.
-- Biçimi `web/.prettierrc` ile sabitle. Kurulum, işletim ve sorun giderme kılavuzlarını ayrı paketle. Dağıtım lisansı hakkında karar proje sahibine aittir.
+- Biçimi `web/.prettierrc` ile sabitle. Kurulum, işletim ve sorun giderme kılavuzlarını ayrı paketle. Linux paketlerine [MIT lisansını](LICENSE) ve üçüncü taraf lisans metinlerini ekle.
 
 ## Faz 29 — Giriş güvenliği, hesap kurtarma ve maskeleme
 

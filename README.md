@@ -12,7 +12,7 @@ Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve
 
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, kullanıcı adı ve SSH parolası veya özel anahtarla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz. Merkeze ulaşamadığında seçili kaynakları [yerel log kuyruğuna](docs/KURULUM.md#yerel-log-kuyruğu) yazabilir.
 
-[Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)
+[Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md) · [MIT lisansı](LICENSE)
 
 ![Örnek verilerle Logscope genel bakış ekranı](docs/overview.png)
 
@@ -37,4 +37,10 @@ Hazır Linux paketini doğrulayıp açtıktan sonra yerel demoyu çalıştırın
 
 Kaynak dizininde `./scripts/build.sh` ile derleyin. `./scripts/check.sh` ile tam test paketini çalıştırın. [Araçlar ve paketleme](docs/KURULUM.md#denetim-ve-paketleme) bölümünde gereksinimler ve komutlar bulunur.
 
-Mevcut kurulumu yükseltmeden önce [veritabanını ve anahtarını yedekleyin](docs/ISLETIM.md#yedek-ve-anahtar-yenileme). [Lisans bilgilerini](LICENSE) ve paketle gelen üçüncü taraf bildirimlerini inceleyin.
+Mevcut kurulumu yükseltmeden önce [veritabanını ve anahtarını yedekleyin](docs/ISLETIM.md#yedek-ve-anahtar-yenileme).
+
+## Katkı ve lisans
+
+Hata bildirimleri ve öneriler için [GitHub'da bir issue açabilirsiniz](https://github.com/unalpotur/Log_Tracker/issues). Kod katkıları için değişikliği ve test sonuçlarını açıklayan bir pull request gönderin. Log örneklerinden parolaları, erişim anahtarlarını ve kişisel verileri çıkarın.
+
+Logscope [MIT lisansıyla](LICENSE) yayımlanır. Linux paketindeki üçüncü taraf bileşenlerin kendi lisans metinleri `licenses/` dizinindedir.
