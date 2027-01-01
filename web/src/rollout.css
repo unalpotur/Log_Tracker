@@ -1,0 +1,27 @@
+.release-list {
+  max-height: 36dvh;
+  overflow: auto;
+}
+.release-list label {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 2px;
+  border-top: 1px solid var(--line);
+  font-weight: 400;
+}
+.release-list input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+}
+.release-list small {
+  display: block;
+  color: var(--secondary);
+  font-size: 0.875rem;
+}
+.release-list span {
+  min-width: 0;
+  line-height: 1.55;
+}

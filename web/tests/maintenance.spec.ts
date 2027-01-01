@@ -251,3 +251,83 @@ test('Yavaş yanıtta bakım penceresi kendi isteğini kesmez ve sonucu gösteri
     answer()
   }
 })
+
+for (const outcome of ['ready', 'pending', 'changed']) {
+  test('Sıralı dağıtım, ilk ajan sonucu ' + outcome, async ({ page, baseURL }) => {
+    const pin = 'SHA256:' + 'A'.repeat(43)
+    const agents = [1, 2, 3].map((id) => ({
+      id,
+      name: 'box-' + id,
+      ip: '192.0.2.' + id,
+      port: 22,
+      fingerprint: pin,
+      arch: 'amd64',
+      build: (id === 3 ? 'b' : 'a').repeat(64),
+      bundle: 'b'.repeat(64),
+    }))
+    const posts: number[] = []
+    let verified = false
+    await page.route('https://panel.test/**', async (route) => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname
+      if (path === '/api/v1/agent-releases') return route.fulfill({ json: { agents } })
+      if (path === '/api/v1/installs/host-key')
+        return route.fulfill({ json: { fingerprint: outcome === 'changed' ? 'unexpected' : pin } })
+      const match = path.match(/agents\/(\d+)\/maintenance$/)
+      if (match) {
+        const id = Number(match[1])
+        if (request.method() === 'POST') {
+          if (id === 2) expect(verified).toBe(true)
+          expect(request.postDataJSON()).toMatchObject({
+            expectedBuild: agents[0].build,
+            expectedBundle: agents[0].bundle,
+            action: 'update',
+            fingerprint: pin,
+            confirm: true,
+          })
+          posts.push(id)
+          return route.fulfill({ status: 202, json: { id: 'job' + id } })
+        }
+        verified = outcome === 'ready'
+        return route.fulfill({
+          json: {
+            ...agents[id - 1],
+            build: agents[0].bundle,
+            jobs: [{ id: 'job' + id, finished: Date.now(), stage: outcome }],
+          },
+        })
+      }
+      const response = await page.request.get(baseURL + path)
+      if (path !== '/api/v1/overview') return route.fulfill({ response })
+      const data = await response.json()
+      return route.fulfill({
+        json: {
+          ...data,
+          demo: false,
+          installURL: 'https://panel.test',
+          agents: agents.map((a) => ({ ...data.agents[0], ...a, online: true })),
+        },
+      })
+    })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 375, height: 820 })
+    await page.goto('https://panel.test/#agents')
+    const open = page.getByRole('button', { name: 'Ajan sürümleri' })
+    await open.focus()
+    await open.press('Enter')
+    const d = page.getByRole('dialog')
+    await expect(d.getByLabel(/box-3/)).toBeDisabled()
+    for (const id of [1, 2]) await d.getByLabel(new RegExp('box-' + id)).check()
+    await d.getByLabel('SSH kullanıcısı').fill('operator')
+    await d.getByLabel('SSH parolası').fill('fixture')
+    await d.getByLabel(/onaylıyorum/).check()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+    await d.getByText('Seçilenleri güncelle (2)').click()
+    await expect(
+      d.getByText(outcome === 'ready' ? /envanterleri doğrulandı/ : /Dağıtım durdu/),
+    ).toBeVisible()
+    expect(posts).toEqual(outcome === 'ready' ? [1, 2] : outcome === 'pending' ? [1] : [])
+    await page.keyboard.press('Escape')
+    await expect(open).toBeFocused()
+  })
+}

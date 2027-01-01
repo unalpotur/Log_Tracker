@@ -1,3 +1,4 @@
+import { Rollout } from './Rollout'
 import { useContext, useState, useEffect, useRef } from 'react'
 import {
   ArrowRight,
@@ -265,6 +266,7 @@ export function Dashboard({ data, hours, setHours, add }: AgentProps & Period) {
   )
 }
 export function AgentList({ data, compact, add }: AgentProps & { compact?: boolean }) {
+  const [rollout, showRollout] = useState(false)
   const [search, set] = useState('')
   const [metrics, compare] = useState(false)
   const [status, filter] = useState('')
@@ -279,6 +281,7 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
   )
   return (
     <section className="panel list">
+      {rollout && <Rollout overview={data} close={() => showRollout(false)} />}
       <div className="panel-head spread">
         {compact ? (
           <h2>
@@ -295,6 +298,15 @@ export function AgentList({ data, compact, add }: AgentProps & { compact?: boole
           </div>
         )}
         <div className="tools">
+          {!compact &&
+            data.user.role === 'admin' &&
+            !data.demo &&
+            !!data.installURL &&
+            location.protocol === 'https:' && (
+              <button className="secondary" onClick={() => showRollout(true)}>
+                Ajan sürümleri
+              </button>
+            )}
           <SearchBox value={search} set={set} hint="Ajan veya IP ara" />
           {!compact && (
             <Filter name="Bağlantı durumu" value={status} onChange={filter}>

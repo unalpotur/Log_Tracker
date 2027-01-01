@@ -125,7 +125,9 @@ func (s *Server) maintenanceInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 type maintenanceRequest struct {
-	Namespace string `json:"namespace"`
+	ExpectedBuild  string `json:"expectedBuild"`
+	ExpectedBundle string `json:"expectedBundle"`
+	Namespace      string `json:"namespace"`
 	provision.Target
 	Username     string `json:"username"`
 	Password     string `json:"password"`
@@ -201,6 +203,12 @@ func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) {
 	t, err := loadTarget(tx, id)
 	if failed(w, err) {
 		return
+	}
+	if input.ExpectedBuild != "" || input.ExpectedBundle != "" {
+		if input.Action != "update" || t.Build == "" || t.Bundle == "" || t.Build == t.Bundle || t.Build != input.ExpectedBuild || t.Bundle != input.ExpectedBundle || t.Fingerprint == "" || t.Fingerprint != input.Fingerprint || t.IP != input.IP || t.Port != input.Port {
+			fail(w, 409, "Sürüm veya kayıtlı SSH hedefi değişti. Ajanları yeniden seçin.")
+			return
+		}
 	}
 	if t.Removed != 0 {
 		fail(w, 409, "Ajan zaten kaldırılmış.")
@@ -495,4 +503,28 @@ func (s *Server) verifiedKubeAccess(job installation, action, previous string, a
  WHEN 'kube_off' THEN k.agent_id IS NULL AND NOT EXISTS(SELECT 1 FROM sources WHERE agent_id=st.agent_id AND present=1 AND kind='kubernetes')
  ELSE 0 END)`, job.AgentID, after, previous, action, job.kubeNamespace).Scan(&ok)
 	return ok, err
+}
+
+// Keep the version picker independent of individual SSH job histories.
+func (s *Server) agentReleases(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.QueryContext(r.Context(), `SELECT a.id,a.name,coalesce(s.ssh_ip,''),coalesce(s.ssh_port,22),
+ coalesce(s.fingerprint,''),coalesce(s.arch,''),coalesce(s.build,'')
+ FROM agents a LEFT JOIN agent_state s ON s.agent_id=a.id WHERE coalesce(s.removed,0)=0 ORDER BY a.id`)
+	if failed(w, err) {
+		return
+	}
+	defer rows.Close()
+	out := []object{}
+	for rows.Next() {
+		var id int64
+		var port int
+		var name, ip, pin, arch, build string
+		if failed(w, rows.Scan(&id, &name, &ip, &port, &pin, &arch, &build)) {
+			return
+		}
+		out = append(out, object{"id": id, "name": name, "ip": ip, "port": port, "fingerprint": pin, "arch": arch, "build": build, "bundle": deploy.Build(arch)})
+	}
+	if !failed(w, rows.Err()) {
+		respond(w, object{"agents": out})
+	}
 }

@@ -280,6 +280,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		"GET /api/v1/agents/{id}/sources":        s.sources,
 		"PUT /api/v1/agents/{id}/disk":           s.diskSettings,
 		"GET /api/v1/agents/{id}/metrics":        s.metrics,
+		"GET /api/v1/agent-releases":             s.agentReleases,
 		"GET /api/v1/agents/{id}/maintenance":    s.maintenanceInfo,
 		"POST /api/v1/agents/{id}/maintenance":   s.maintenance,
 		"PATCH /api/v1/sources/{id}":             s.changeWatch,

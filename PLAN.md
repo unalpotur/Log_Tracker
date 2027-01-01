@@ -45,7 +45,7 @@
 | 28. Kalite denetimleri | Uygulandı | Hedef ortam pilotlarını izle |
 | 29. Giriş güvenliği, kurtarma ve maskeleme | Uygulandı | Giriş sınırlarını ve kurumun log biçimlerini pilotta izle |
 | 30. Merkez diski ve yedekler | Uygulandı | Yedek rotasyonu, geri yükleme ve disk alarmı |
-| 31. Toplu ajan güncelleme | Planlandı | Sürüm karşılaştırması ve aşamalı dağıtım |
+| 31. Toplu ajan güncelleme | Uygulandı | Sürüm karşılaştırması ve aşamalı dağıtım |
 | 32. Dosya takibi | Planlandı | Dosya rotasyonu ve kalıcı okuma konumu |
 | 33. Kubernetes ölçümleri | Planlandı | Pod ve konteyner bazında CPU, bellek ve GPU |
 | 34. Arşiv performansı | Planlandı | Büyük veriyle sorgu ve temizlik ölçümleri |

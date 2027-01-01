@@ -528,6 +528,8 @@ Kurulum kayıtları bellekte tutulur. Merkez yeniden başladığında sonuçlar�
 
 ## Ajan yönetimi
 
+`GET /agent-releases` yalnızca yöneticiye açık etkin ajanların `agents` listesini döndürür. Her satır `id`, `name`, `arch`, `build`, `bundle` ve onaylanmış `ip`, `port`, `fingerprint` bilgilerini taşır. Sıralı `update` isteği `expectedBuild` ve `expectedBundle` değerlerini birlikte gönderir. Sürüm veya SSH hedefi önizlemeden sonra değiştiyse `409` döner.
+
 `GET /agents/{id}/maintenance` yanıtındaki `ip`, `port` ve `fingerprint` alanları yönetici tarafından doğrulanan SSH hedefini gösterir. Eski bir ajan IP adıyla kayıtlıysa ilk hedef bu addır. Adres yoksa boş döner. Envanter IP'si SSH adresini değiştiremez. `arch` mimari, `build` çalışan dosyanın SHA-256 özeti, `bundle` merkezdeki aynı mimariye ait paketin özetidir. Bilinmeyen değerler boş metindir. `synced` son envanter, `removedAt` takibin sonlandırıldığı zamandır. Sıfır henüz gerçekleşmediğini gösterir.
 
 `POST /agents/{id}/maintenance` için normal modda HTTPS yönetici oturumu ve `confirm: true` gerekir. Gövde sınırı 48 KiB'tır. SSH işlemlerinde önce `POST /installs/host-key` ile parmak izini alıp doğrulayın. Kullanıcı adı ve SSH bilgileri yalnızca onay adımında gönderilir. Kurulumla aynı anda ikinci bir işlem yapılamaz. SSH kimlik sorgusu, kurulum ve SSH bakım istekleri dakikada 12 istek sınırını paylaşır.

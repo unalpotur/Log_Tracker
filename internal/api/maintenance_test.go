@@ -224,3 +224,23 @@ func TestInterruptedMaintenance(t *testing.T) {
 	f.call("POST", "agent/sync", model.Inventory{Host: "linux"}, token, 200, nil)
 	f.call("POST", "agents/1/rotate", object{}, "", 200, nil)
 }
+
+func TestAgentReleasesRejectStaleSelection(t *testing.T) {
+	f := maintenanceFixture(t, false)
+	f.login()
+	key := f.register("box")
+	f.call("POST", "agent/sync", model.Inventory{Host: "box", IP: "192.0.2.99"}, key, 200, nil)
+	pin := "SHA256:" + strings.Repeat("A", 43)
+	f.exec("UPDATE agent_state SET ssh_ip='192.0.2.7',fingerprint=?,build=?,arch='amd64' WHERE agent_id=1", pin, strings.Repeat("a", 64))
+	var data struct {
+		Agents []struct{ IP, Build, Bundle, Fingerprint string }
+	}
+	f.call("GET", "agent-releases", nil, "", 200, &data)
+	if len(data.Agents) != 1 || data.Agents[0].IP != "192.0.2.7" || data.Agents[0].Fingerprint != pin || data.Agents[0].Bundle == "" {
+		t.Fatal(data)
+	}
+	f.call("POST", maintenancePath, object{"action": "update", "username": "operator", "password": "test-only", "ip": "192.0.2.7", "port": 22, "fingerprint": pin, "confirm": true, "expectedBuild": strings.Repeat("b", 64), "expectedBundle": data.Agents[0].Bundle}, "", 409, nil)
+	if f.n("select count(*) from agent_jobs") != 0 {
+		t.Fatal("stale selection started a rollout")
+	}
+}

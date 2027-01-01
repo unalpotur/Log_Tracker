@@ -317,6 +317,12 @@ Bakım sırasında açılıp kapanan alarm için sonradan mesaj gönderilmez. Ye
 
 Planlar merkez yeniden başlasa da geçerlidir. **Test gönder** işlemi bakım sırasında da çalışır. Bakım başlamadan gönderimine başlanmış bir mesaj alıcıya ulaşabilir.
 
+### Sıralı ajan güncellemesi
+
+HTTPS yönetici panelinde **Ajanlar → Ajan sürümleri** seçin. Ortak SSH kullanıcı adı ve parola kullanan en fazla altı makineyi işaretleyin. Kayıtlı SSH kimliği olmayan veya özel anahtar gerektiren makineleri önce tekil **Ajanı yönet** ekranından güncelleyin. Paket ve çalışan dosya özetlerini, adresleri ve parmak izlerini kontrol edin.
+
+Panel, listedeki ilk makineyi günceller. Her adımda SSH kimliği yeniden sorgulanır. Yeni süreç, beklenen paket ve servis envanteri doğrulanmadan sonraki makine başlamaz. Pencereyi kapatmak sırayı durdurur. Başlamış bir işlemin sonucunu ajan geçmişinden okuyun. Belirsiz sonuçta otomatik tekrar yoktur. Parola yalnızca aktif sıra boyunca bellekte kalır.
+
 ## 2. Verilerin saklanması ve sınırlar
 
 **Log arşivi → Veri koruma** (`#protection`) ekranı tüm ajanların merkezi arşivini yönetir. Arşivdeki arama ve kaynak filtreleri bu işlemlere uygulanmaz. Değişiklik için yalnızca merkezi güncellemeniz yeterlidir. Demo modunda ayarları ve temizliği kaydetmeden deneyebilirsiniz.
