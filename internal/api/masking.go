@@ -27,14 +27,15 @@ var (
 	secretValues = valuePattern(`(?:[\p{L}\p{N}_.-]+[_.-]pass|(?:[\p{L}\p{N}_.-]+[_.-])?(?:password|passwd|passphrase|pwd|parola|ş[iİ]fre|(?:secret|encryption|signing)[-_]?key|pgpassword|(?:x[-_]?)?api[-_]?key|(?:(?:access|refresh|id|auth|api)[-_]?)?token|(?:client[-_]?)?secret|(?:proxy-)?authorization|private[-_]?key|access[-_]?key(?:[-_]?id)?))|(?-i:[a-zA-Z0-9_.-]+(?:Password|Passwd|Token|Secret|PrivateKey|AccessKey|ApiKey))`)
 	jwtValue     = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[a-zA-Z0-9_-]+`)
 	awsID        = regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)
-	// MySQL tools take a password only right after -p and read the next word as
-	// a database name. People still type passwords there, so hide that word too.
-	// Keep options, redirects, absolute paths and port mappings of other
-	// commands readable, as in "docker run --name mysql -p 3306:3306".
-	mysqlShort   = regexp.MustCompile(`(\b(?i:mysql|mariadb)[a-zA-Z-]*\b[^\r\n;|]*?[ \t]-p)(?:([ \t]*)(?:"(?:[^"\\\r\n]|\\.)*(?:"|$)|'(?:[^'\\\r\n]|\\.)*(?:'|$))|[^\s;|]+|([ \t]+)(?:[^\s;|&<>/\d.-][^\s;|]*|[\d.]+(?:[^\s;|:\d.][^\s;|]*|([\s;|]|$))))`)
-	authScheme   = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[a-z0-9._~+/=-]+`)
-	userinfo     = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s?#]+@`)
-	emailAddress = regexp.MustCompile(`(?i)[a-z0-9.!#$%'*+/^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
+	mysqlTool    = regexp.MustCompile(`\b(?i:mysql|mariadb)[a-zA-Z-]*\b`)
+	// Attached values are always sensitive. For separated values, ignore
+	// options, redirects and absolute paths and keep quoted words together.
+	mysqlShort    = regexp.MustCompile(`[ \t]-p(?:[ \t]*(?:"(?:[^"\\\r\n]|\\.)*(?:"|\\?$)|'(?:[^'\\\r\n]|\\.)*(?:'|\\?$))|[^\s;|]+|[ \t]+[^\s;|&<>/-][^\s;|]*)`)
+	containerName = regexp.MustCompile(`\b(?:docker|podman)\s+(?:run|create)\b.*\s--(?:name|hostname|network-alias)(?:=|\s+)["']?$`)
+	publishedPort = regexp.MustCompile(`^(?:(?:\d{1,3}\.){3}\d{1,3}:)?\d{1,5}:\d{1,5}(?:/(?:tcp|udp|sctp))?(?:["'}\]]+)?$`)
+	authScheme    = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[a-z0-9._~+/=-]+`)
+	userinfo      = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s?#]+@`)
+	emailAddress  = regexp.MustCompile(`(?i)[a-z0-9.!#$%'*+/^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
 )
 
 // Match literal field names, with optional JSON/shell quotes. Keep the key,
@@ -67,6 +68,49 @@ func (m masking) compile() (masker, error) {
 	return result, nil
 }
 
+// A number followed by a colon can be part of the secret. Preserve only
+// complete port mappings in a container command, never in a MySQL command.
+// Scan the text between flags once so skipping a mapping does not hide a
+// subsequent -p from the masker.
+func maskMySQL(text string) string {
+	if !strings.Contains(text, "-p") || !mysqlTool.MatchString(text) {
+		return text
+	}
+	var out strings.Builder
+	var seenTool, container bool
+	checked, copied := 0, 0
+	for _, match := range mysqlShort.FindAllStringIndex(text, -1) {
+		context := text[checked:match[0]]
+		checked = match[1]
+		if end := strings.LastIndexAny(context, "\r\n;|"); end >= 0 {
+			context = context[end+1:]
+			seenTool, container = false, false
+		}
+		if tool := mysqlTool.FindStringIndex(context); tool != nil {
+			// "docker run --name mysql -p ..." publishes a port. In
+			// "docker run mysql:8 mysql -p ..." the client owns the flag.
+			container = containerName.MatchString(context[:tool[0]]) && !mysqlTool.MatchString(context[tool[1]:])
+			seenTool = true
+		}
+		if !seenTool {
+			continue
+		}
+		arg := text[match[0]+len(" -p") : match[1]]
+		value := strings.TrimLeft(arg, " \t")
+		if container && len(arg) != len(value) && publishedPort.MatchString(value) {
+			continue
+		}
+		out.WriteString(text[copied : match[1]-len(value)])
+		out.WriteString("***")
+		copied = match[1]
+	}
+	if copied == 0 {
+		return text
+	}
+	out.WriteString(text[copied:])
+	return out.String()
+}
+
 func (m masker) apply(text string) string {
 	const replacement = `$1$2$3***$2$3`
 	if m.credentials {
@@ -74,7 +118,7 @@ func (m masker) apply(text string) string {
 		text = cookieLine.ReplaceAllString(text, "***")
 		text = jwtValue.ReplaceAllString(text, "***")
 		text = awsID.ReplaceAllString(text, "***")
-		text = mysqlShort.ReplaceAllString(text, `$1$2$3***$4`)
+		text = maskMySQL(text)
 		text = secretValues.ReplaceAllString(text, replacement)
 		text = authScheme.ReplaceAllString(text, `$1***`)
 		text = userinfo.ReplaceAllString(text, `$1***@`)

@@ -142,12 +142,22 @@ func TestCredentialNamesAndDatabaseTools(t *testing.T) {
 func TestMySQLPasswordTypedAfterSpace(t *testing.T) {
 	m := masker{credentials: true}
 	for input, want := range map[string]string{
-		"mysql -u root -p 123456; mysql -p 'hidden value' db":    "mysql -u root -p ***; mysql -p *** db",
-		"mysql -u root -p 2027-hidden db":                        "mysql -u root -p *** db",
-		"mysqldump --where='a && b' -p hidden db":                "mysqldump --where='a && b' -p *** db",
-		"docker run --name mysql -p 3306:3306 mysqld -p hidden":  "docker run --name mysql -p 3306:3306 mysqld -p ***",
-		"docker run --name mysql -p 3306:3306 x -phidden":        "docker run --name mysql -p 3306:3306 x -p***",
-		"docker exec db mysql -p hidden && mkdir -p /run/mysqld": "docker exec db mysql -p *** && mkdir -p /run/mysqld",
+		"mysql -u root -p 123456; mysql -p 'hidden value' db":                  "mysql -u root -p ***; mysql -p *** db",
+		"mysql -p 123:example db":                                              "mysql -p *** db",
+		"mysqldump -p 123456: access denied":                                   "mysqldump -p *** access denied",
+		"mysql -p 123:456 db":                                                  "mysql -p *** db",
+		"mysql -p 3306:3306 db":                                                "mysql -p *** db",
+		"mysql -p 'a;b|c' db; mariadb -p 777:secret":                           "mysql -p *** db; mariadb -p ***",
+		"mysql -p 123:secret db; docker run --name mysql -p 3306:3306 mysql:8": "mysql -p *** db; docker run --name mysql -p 3306:3306 mysql:8",
+		"docker run --name mysql -p 3306:3306 mysql:8; mysql -p 123:456 db":    "docker run --name mysql -p 3306:3306 mysql:8; mysql -p *** db",
+		"docker run --rm mysql:8 mysql -p 123:456 db":                          "docker run --rm mysql:8 mysql -p *** db",
+		"docker run --name mysql mysql:8 mysql -p 123:456 db":                  "docker run --name mysql mysql:8 mysql -p *** db",
+		"docker exec db mysql -p 123:456 db":                                   "docker exec db mysql -p *** db",
+		"mysql -u root -p 2027-hidden db":                                      "mysql -u root -p *** db",
+		"mysqldump --where='a && b' -p hidden db":                              "mysqldump --where='a && b' -p *** db",
+		"docker run --name mysql -p 3306:3306 mysqld -p hidden":                "docker run --name mysql -p 3306:3306 mysqld -p ***",
+		"docker run --name mysql -p 3306:3306 x -phidden":                      "docker run --name mysql -p 3306:3306 x -p***",
+		"docker exec db mysql -p hidden && mkdir -p /run/mysqld":               "docker exec db mysql -p *** && mkdir -p /run/mysqld",
 	} {
 		if got := m.apply(input); got != want {
 			t.Errorf("%q got %q expected %q", input, got, want)
@@ -158,6 +168,7 @@ func TestMySQLPasswordTypedAfterSpace(t *testing.T) {
 		"apt-get install -y mysql-server && mkdir -p /run/mysqld",
 		"sudo -u mysql mkdir -p /run/mysqld",
 		"docker run -d --name mysql -p 3306:3306 mysql:8",
+		"podman run --name=mariadb -p 13306:3306 -p 8080:80/tcp mariadb",
 		"docker run --name mysql -p 127.0.0.1:3306:3306/tcp mysql:8",
 		`{"cmd":"docker run --name mysql -p 3306:3306"}`,
 		"mysql -u root -p -h db01 shop",
@@ -167,6 +178,25 @@ func TestMySQLPasswordTypedAfterSpace(t *testing.T) {
 	} {
 		if got := m.apply(input); got != input {
 			t.Errorf("%q changed to %q", input, got)
+		}
+	}
+}
+
+func TestMySQLColonValuesMaskedBeforePersistence(t *testing.T) {
+	f := start(t, ":memory:")
+	at := now() - minute
+	key := watchForTest(t, f, at)
+	batch := model.Batch{SourceID: 1, From: at, To: at + 10, Events: []model.Event{
+		{At: at, UID: "1", Message: "ERROR mysqldump -p 123:example db"},
+		{At: at + 1, UID: "2", Message: "ERROR mysql -p 123456: access denied"},
+	}}
+	f.call("POST", "agent/batch", batch, key, 200, nil)
+	for _, relation := range []string{"logs", "alarms"} {
+		if f.n("SELECT count(*) FROM "+relation) != 2 {
+			t.Fatal("expected two events in " + relation)
+		}
+		if n := f.n("SELECT count(*) FROM " + relation + " WHERE message LIKE '%123:example%' OR message LIKE '%123456%'"); n != 0 {
+			t.Errorf("unmasked values in %s (%d rows)", relation, n)
 		}
 	}
 }

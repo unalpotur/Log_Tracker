@@ -156,3 +156,55 @@ func TestOnlyFailedRequestsOpenAlarms(t *testing.T) {
 		t.Fatalf("logs=%d failed request alarms=%d all alarms=%d", logs, alarms, f.n("SELECT count(*) FROM alarms"))
 	}
 }
+
+func TestProseWithAmbiguousLevelsAndHTTPVerbs(t *testing.T) {
+	f := start(t, ":memory:")
+	at := now() - minute
+	key := watchForTest(t, f, at)
+	f.call("PUT", "notifications/webhook", notify.Config{Enabled: true, URL: "https://example.org/test"}, "", 200, nil)
+	batch := model.Batch{SourceID: 1, From: at, To: at + 10}
+	for i, msg := range []string{
+		"2027-01-01 03:00:00 Trace exporter failed to connect to 192.168.1.5",
+		"2027-01-01 03:00:00 Debug endpoint failed",
+		"2027-01-01 03:00:00 Trace exporter level=error msg=\"failed to send spans\"",
+		"Failed to get /orders 200: connection refused",
+		"Failed to connect /run/app.sock 103: Software caused connection abort",
+	} {
+		if level := classify("", msg); level != "error" {
+			t.Errorf("got %q for %q", level, msg)
+		}
+		batch.Events = append(batch.Events, model.Event{At: at + int64(i), UID: fmt.Sprint(i), Message: msg})
+	}
+	f.call("POST", "agent/batch", batch, key, 200, nil)
+	if n := f.n("SELECT count(*) FROM alarms WHERE resolved IS NULL"); n != len(batch.Events) {
+		t.Errorf("got %d open alarms for %d failures", n, len(batch.Events))
+	}
+	if n := f.n("SELECT count(*) FROM deliveries WHERE state='pending'"); n != len(batch.Events) {
+		t.Errorf("got %d notifications for %d failures", n, len(batch.Events))
+	}
+}
+
+func TestExplicitLevelsAndRequestContext(t *testing.T) {
+	for msg, want := range map[string]string{
+		`2027-01-01 03:00:00 debug level=error msg="unexpected EOF"`:   "error",
+		`2027-01-01 03:00:00 trace msg="level=error" level="warn"`:     "warning",
+		`2027-01-01 03:00:00 trace msg="level=error"`:                  "info",
+		"2027-01-01 03:00:00 DEBUG endpoint failed":                    "info",
+		"2027-01-01 03:00:00 [trace] exporter failed":                  "info",
+		"2027-01-01 03:00:00 Debug: endpoint failed":                   "info",
+		"2027-01-01 03:00:00 Trace collector failed to start":          "error",
+		"2027-01-01 03:00:00 Trace exporter ready":                     "info",
+		"Failed to delete /items 404: database offline":                "error",
+		"fatal: failed to connect /run/app.sock 103: connection abort": "critical",
+		`gateway-error "GET /failed HTTP/2" 200 500`:                   "info",
+		`host=error-node GET /error HTTP/1.1 200`:                      "info",
+		`proxy "GET /failed HTTP/2" 200, 42ms`:                         "info",
+		"GET /failed 103: Early Hints":                                 "info",
+		"GET /error 404: not found":                                    "warning",
+		"POST /orders 503: unavailable":                                "error",
+	} {
+		if got := classify("", msg); got != want {
+			t.Errorf("%q: got %s want %s", msg, got, want)
+		}
+	}
+}

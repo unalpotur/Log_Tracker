@@ -15,7 +15,9 @@ var (
 	klogPrefix  = regexp.MustCompile(`^([IWEF])\d{4}[ \t]`)
 	logfmtLevel = regexp.MustCompile(`(?:^|\s)(?:[a-z0-9_.-]+="(?:[^"\\]|\\.)*"|(?:level|lvl|severity|levelname|log\.level)=([^ \t\r\n]+))`)
 	prefixLevel = regexp.MustCompile(`^(?:\d{4}-\d\d-\d\d[t ][0-9:.,+z-]+\s+)?\[?(info|information|debug|trace|notice|warn|warning|error|err|critical|crit|panic|fatal|emerg|severe|kritik|hata|uyari|bilgi)(?:[\s:\]]|$)`)
-	accessLine  = regexp.MustCompile(`(?:^|["\s])(?:get|post|put|delete|patch|head|options|connect|trace)\s+(?:(?:/\S*|\*|https?://\S+)\s+(?:http/\d+(?:\.\d+)?["']?\s+)?|\S+\s+http/\d+(?:\.\d+)?["']?\s+)(?:10[0-3]|20\d|226|30\d|([45])\d\d)[.,]?(?:[^\w.,%/-]|$)`)
+	// In prose, these tokens name a component rather than a log level.
+	verboseComponent = regexp.MustCompile(`^(?:trace\s+(?:exporter|collector|processor|provider|agent)|debug\s+(?:endpoint|server|adapter|port))\b`)
+	accessLine       = regexp.MustCompile(`(?:^|["\s])(?:get|post|put|delete|patch|head|options|connect|trace)\s+(?:(?:/\S*|\*|https?://\S+)\s+(?:http/\d+(?:\.\d+)?["']?\s+)?|\S+\s+http/\d+(?:\.\d+)?["']?\s+)(?:10[0-3]|20\d|226|30\d|([45])\d\d)[.,]?(?:[^\w.,%/-]|$)`)
 )
 
 func knownLevel(raw string) string {
@@ -70,15 +72,18 @@ func detectLevel(level, message string) (string, bool) {
 		return map[string]string{"I": "info", "W": "warning", "E": "error", "F": "critical"}[m[1]], true
 	}
 	lower := logtext.Fold(text)
+	datedVerbose := false
 	if m := prefixLevel.FindStringSubmatchIndex(lower); m != nil {
 		token := lower[m[2]:m[3]]
-		// A bare "Trace exporter" or "[debug endpoint]" may be prose, but right
-		// after a timestamp it is the level. These ASCII tokens follow only
-		// ASCII date punctuation and digits.
-		dated := m[2] > 0 && lower[m[2]-1] != '['
-		if token != "trace" && token != "debug" || dated || strings.HasPrefix(lower[m[3]:], ":") || strings.HasPrefix(lower[m[3]:], "]") || text[m[2]:m[3]] == strings.ToUpper(token) {
+		// A timestamp alone cannot distinguish "Trace exporter failed" from
+		// a level. Keep delimited and uppercase tags authoritative. Defer a
+		// bare dated debug/trace until explicit logfmt fields have been read.
+		suffix := lower[m[3]:]
+		if token != "trace" && token != "debug" || strings.HasPrefix(suffix, ":") ||
+			strings.HasPrefix(suffix, "]") || text[m[2]:m[3]] == strings.ToUpper(token) {
 			return knownLevel(token), true
 		}
+		datedVerbose = m[2] > 0 && lower[m[2]-1] != '[' && !verboseComponent.MatchString(lower[m[2]:])
 	}
 	if strings.Contains(lower, "=") {
 		for _, match := range logfmtLevel.FindAllStringSubmatch(lower, 128) {
@@ -97,16 +102,28 @@ func detectLevel(level, message string) (string, bool) {
 			}
 		}
 	}
-	// The status outranks words in the URL. An errno, an order number, a range
-	// or a percentage after a path is not a status and must not hide a failure.
-	if m := accessLine.FindStringSubmatch(lower); m != nil {
-		switch m[1] {
-		case "5":
+	if datedVerbose {
+		return "info", true
+	}
+	// A request path can contain "error" or "failed". Only look before
+	// the method for evidence that the verb belongs to a failure report
+	// (e.g. "Failed to connect /run/app.sock 103: ...").
+	if m := accessLine.FindStringSubmatchIndex(lower); m != nil {
+		before := lower[:m[0]]
+		// Quoted requests and HTTP versions identify access logs even
+		// when the hostname or user contains the word "error".
+		ambiguous := m[0] > 0 && lower[m[0]] != '"' && !strings.Contains(lower[m[0]:m[1]], "http/")
+		switch {
+		case ambiguous && critical.MatchString(before):
+			return "critical", false
+		case ambiguous && errorText.MatchString(before):
 			return "error", false
-		case "4":
-			return "warning", false
-		default:
+		case m[2] < 0:
 			return "info", false
+		case lower[m[2]] == '5':
+			return "error", false
+		default:
+			return "warning", false
 		}
 	}
 	switch {
