@@ -152,7 +152,7 @@ function DiskEditor({
         {policy.enabled ? '%' + policy.high + ' ve üzeri · ' + policy.minutes + ' dk' : 'Kapalı'}
       </summary>
       <p>
-        Her bölüm ayrı izlenir. Alarm, eşiği aşan tüm bölümler kapanış yüzdesinin altına indiğinde
+        Her bölüm için ayrı alarm açılır. Kullanım kapanış yüzdesinin altına düştüğünde o bölümün alarmı
         kapanır.
       </p>
       {editable && (

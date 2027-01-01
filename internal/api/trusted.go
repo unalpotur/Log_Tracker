@@ -65,20 +65,24 @@ func (s *Server) forwarded(r *http.Request) *http.Request {
 	return r
 }
 
+// A failed password must not reserve the account on somebody else's
+// connection. Only the address resolved by forwarded() participates.
+type loginOrigin struct{ username, ip string }
 type loginLimit struct {
 	failures int
 	last     time.Time
 	until    time.Time
 }
 
-func (s *Server) reserveAccount(w http.ResponseWriter, username string, t time.Time) (func(), bool) {
-	key := strings.ToLower(strings.TrimSpace(username))
-	if key == "" {
-		key = owner.Username
+func (s *Server) reserveAccount(w http.ResponseWriter, username, ip string, t time.Time) (func(), bool) {
+	name := strings.ToLower(strings.TrimSpace(username))
+	if name == "" {
+		name = owner.Username
 	}
-	if len(key) > 48 {
-		key = "invalid-name"
+	if len(name) > 48 {
+		name = "invalid-name"
 	}
+	key := loginOrigin{name, ip}
 	for name, b := range s.accountAttempts {
 		if t.Sub(b.last) > 30*time.Minute {
 			delete(s.accountAttempts, name)
@@ -87,7 +91,7 @@ func (s *Server) reserveAccount(w http.ResponseWriter, username string, t time.T
 	b := s.accountAttempts[key]
 	if t.Before(b.until) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(b.until.Sub(t)/time.Second)+1))
-		fail(w, 429, "Hesap için çok fazla deneme yapıldı. Biraz bekleyip tekrar deneyin.")
+		fail(w, 429, "Bu adresten hesap için çok fazla deneme yapıldı. Biraz bekleyip tekrar deneyin.")
 		return nil, false
 	}
 	b.failures++

@@ -119,7 +119,7 @@ function HealthDetail({ alarm, close, asOf }: AlarmProps) {
           {current.category === 'kubernetes'
             ? 'Sonraki envanterde bu koşul düzeldiğinde alarm kapanır.'
             : current.category === 'disk_full'
-              ? 'Eşiği aşan bölümlerin tamamında kullanım kapanış eşiğinin altına düştüğünde alarm kapanır.'
+              ? 'Bu bölümün kullanımı kapanış eşiğinin altına düştüğünde alarm kapanır.'
               : gpu
                 ? 'Güncelleme sonrası bakım saatinde yeniden başlatmayı planlayın. Sürüm farkı giderilip GPU ölçümü geldiğinde alarm otomatik kapanır.'
                 : agentOnly

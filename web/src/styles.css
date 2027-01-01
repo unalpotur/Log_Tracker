@@ -168,6 +168,16 @@ button:not(:disabled):active,
   padding: 0 var(--pad) 0 15px;
   gap: 20px;
 }
+.stale-note {
+  position: sticky;
+  top: var(--head);
+  z-index: 4;
+  margin-left: var(--rail);
+  padding: 6px var(--pad);
+  font-size: 0.875rem;
+  color: var(--warning);
+  background: #342b1f;
+}
 .brand {
   font-size: 1.23rem;
   letter-spacing: -0.045em;

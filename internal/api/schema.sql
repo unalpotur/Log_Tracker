@@ -153,7 +153,16 @@ CREATE TABLE IF NOT EXISTS alarms (
      OR (category NOT IN ('agent_offline','gpu_driver','disk_full') AND agent_id IS NULL AND source_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS open_alarms ON alarms(source_id,fingerprint) WHERE resolved IS NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS open_agent_health ON alarms(agent_id,category) WHERE resolved IS NULL AND agent_id IS NOT NULL;
+-- Replace the legacy one-incident-per-agent constraint without rebuilding alarms.
+CREATE UNIQUE INDEX IF NOT EXISTS open_machine_health ON alarms(agent_id,category)
+ WHERE resolved IS NULL AND agent_id IS NOT NULL AND category!='disk_full';
+CREATE UNIQUE INDEX IF NOT EXISTS open_disk_health ON alarms(agent_id,fingerprint)
+ WHERE resolved IS NULL AND category='disk_full';
+DROP INDEX IF EXISTS open_agent_health;
+CREATE TABLE IF NOT EXISTS disk_incidents (
+ alarm_id INTEGER PRIMARY KEY REFERENCES alarms(id) ON DELETE CASCADE,
+ mount TEXT NOT NULL, open_pct INTEGER NOT NULL, latest_pct INTEGER NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS open_source_health ON alarms(source_id) WHERE resolved IS NULL AND category NOT IN ('log','kubernetes');
 CREATE INDEX IF NOT EXISTS alarms_time ON alarms(last_seen);
 CREATE TABLE IF NOT EXISTS source_health (

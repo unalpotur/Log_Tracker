@@ -107,7 +107,7 @@ Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etki
 
 **Hesabım → İki adımlı doğrulama** ekranında parolanızı doğrulayın. Anahtarı doğrulama uygulamasına zamana dayalı hesap olarak ekleyin. Beş dakika içinde altı haneli kodla onaylayın. Tek kullanımlık kurtarma kodunu ayrı, güvenli bir yere kaydedin. Telefon kaybolursa giriş sırasında parola ile birlikte bu kodu girin. Kurtarma doğrulamayı kapatır. Yeniden kurulum yapın. Doğrulama ayarı değişince diğer oturumlar kapanır. Sistem saatlerinin eşit olduğundan emin olun.
 
-Kullanıcı başına altıncı başarısız denemeden itibaren bekleme süresi 15 saniyeden başlayıp 16 dakikaya kadar çıkar. IP başına dakikada sekiz başarısız giriş sınırı da geçerlidir.
+Aynı kullanıcı adı ve aynı istemci IP adresi için altıncı başarısız denemeden itibaren bekleme süresi 15 saniyeden başlayıp 16 dakikaya kadar çıkar. IP başına dakikada sekiz başarısız giriş sınırı da geçerlidir. Aynı dış IP’yi paylaşan istemciler bu sınırı birlikte kullanır. Ters vekil arkasında gerçek istemci adresini yalnızca güvenilir vekiller üzerinden iletin.
 
 ### Denetim günlüğü
 

@@ -26,19 +26,24 @@ func (e RetryAfter) Error() string {
 	return fmt.Sprintf("Telegram hız sınırı. %d saniye sonra yeniden denenecek.", e.Seconds)
 }
 
+type DiskStatus struct {
+	Mount   string `json:"mount"`
+	Percent int    `json:"percent"`
+}
 type Event struct {
-	Summary  int    `json:"-"`
-	Critical int    `json:"-"`
-	ID       int64  `json:"deliveryId"`
-	Event    string `json:"event"`
-	Created  int64  `json:"created"`
-	Alarm    int64  `json:"alarmId,omitempty"`
-	Agent    string `json:"agent,omitempty"`
-	Source   string `json:"source,omitempty"`
-	Category string `json:"category,omitempty"`
-	Level    string `json:"level,omitempty"`
-	Count    int    `json:"count,omitempty"`
-	Link     string `json:"link,omitempty"`
+	Disk     *DiskStatus `json:"disk,omitempty"`
+	Summary  int         `json:"-"`
+	Critical int         `json:"-"`
+	ID       int64       `json:"deliveryId"`
+	Event    string      `json:"event"`
+	Created  int64       `json:"created"`
+	Alarm    int64       `json:"alarmId,omitempty"`
+	Agent    string      `json:"agent,omitempty"`
+	Source   string      `json:"source,omitempty"`
+	Category string      `json:"category,omitempty"`
+	Level    string      `json:"level,omitempty"`
+	Count    int         `json:"count,omitempty"`
+	Link     string      `json:"link,omitempty"`
 }
 
 func (e Event) text() (string, string) {
@@ -63,6 +68,9 @@ func (e Event) text() (string, string) {
 			title = "Logscope · " + headings[1]
 		}
 		name := clean(e.Agent)
+		if e.Category == "disk_full" && e.Disk != nil {
+			name += fmt.Sprintf(" · %s · %%%d", clean(e.Disk.Mount), e.Disk.Percent)
+		}
 		if e.Source != "" {
 			name += " / " + clean(e.Source)
 		}

@@ -129,8 +129,9 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
   )
 }
 
-function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) {
+function Workspace({ paused, toggle, stale }: { paused: boolean; toggle: () => void; stale: boolean }) {
   const [route, routeTo] = useState(location.hash.slice(1))
+  const [navigation, navigate] = useState(0)
   const [hours, setHours] = useState('24')
   const [dialog, open] = useState<'add' | 'manage' | 'key' | 'help' | 'account' | ''>(
     location.hash === '#install' ? 'add' : '',
@@ -147,13 +148,23 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   const real = data && !data.demo
   useEffect(() => {
     if (!real || !paused) return
+    let pending: AbortController | undefined
     const check = () => {
-      if (!document.hidden) void api('session').catch(() => {})
+      if (document.hidden || pending) return
+      pending = new AbortController()
+      const deadline = window.setTimeout(() => pending?.abort(), 45000)
+      void api('session', 'GET', undefined, pending.signal)
+        .catch(() => {})
+        .finally(() => {
+          clearTimeout(deadline)
+          pending = undefined
+        })
     }
     const timer = setInterval(check, 5000)
     document.addEventListener('visibilitychange', check)
     return () => {
       clearInterval(timer)
+      pending?.abort()
       document.removeEventListener('visibilitychange', check)
     }
   }, [real, paused])
@@ -173,6 +184,8 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
   useEffect(() => {
     const change = () => {
       routeTo(location.hash.slice(1))
+      // replaceState can leave the initial route string unchanged on Back.
+      navigate((n) => n + 1)
       open(location.hash === '#install' ? 'add' : '')
       window.scrollTo(0, 0)
       document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true })
@@ -264,6 +277,11 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
           )}
         </div>
       </header>
+      {stale && !error && (
+        <div className="stale-note" role="status">
+          Son 30 saniyede güncelleme alınamadı. Veriler güncel olmayabilir.
+        </div>
+      )}
       <nav className="rail" aria-label="Ana menü">
         {links
           .filter((l) => admin || l.url !== 'notifications')
@@ -272,6 +290,14 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
               key={url}
               title={title}
               href={'#' + url}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                if (url === screen && (logView || screen === 'alarms')) {
+                  e.preventDefault()
+                  window.scrollTo(0, 0)
+                  document.getElementById('main')?.focus({ preventScroll: true })
+                }
+              }}
               aria-label={title.split(' ')[0] === short ? title : short + ' · ' + title}
               aria-current={
                 url === current.url
@@ -430,7 +456,7 @@ function Workspace({ paused, toggle }: { paused: boolean; toggle: () => void }) 
                 ))}
               {(logView || screen === 'alarms') && (
                 <History
-                  key={route}
+                  key={navigation}
                   data={data}
                   query={query}
                   title={current.title}
@@ -552,7 +578,9 @@ function App() {
   const [tick, increment] = useState(0)
   const [paused, setPaused] = useState(false)
   const [login, setLogin] = useState(false)
-  const reload = () => increment((n) => n + 1)
+  const [manual, refresh] = useState(0)
+  const [stale, countStale] = useState(0)
+  const reload = () => refresh((n) => n + 1)
   useEffect(() => {
     const signedOut = () => {
       document.title = 'Oturum açın · Logscope'
@@ -560,7 +588,7 @@ function App() {
       setLogin(true)
     }
     const update = () => {
-      if (!document.hidden && !paused && !login) reload()
+      if (!document.hidden && !paused && !login) increment((n) => n + 1)
     }
     const handle = setInterval(update, 5000)
     document.addEventListener('visibilitychange', update)
@@ -579,8 +607,9 @@ function App() {
       }}
     />
   ) : (
-    <Clock.Provider value={{ tick, reload }}>
+    <Clock.Provider value={{ tick, manual, reload, countStale }}>
       <Workspace
+        stale={stale > 0}
         paused={paused}
         toggle={() => {
           if (paused) reload()

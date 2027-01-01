@@ -62,7 +62,7 @@ func TestProtectionMaskBeforePersistence(t *testing.T) {
 		{UID: "1", At: base, Message: "ERROR token=fake1 user=alex@example.org"},
 		{UID: "2", At: base + 1, Message: "ERROR token=fake2 user=kim@example.org"},
 		{UID: "3", At: base + 2, Message: "ERROR client_id=probe"},
-		{UID: "4", At: base + 3, Message: `{"password":"fake3","level":"fatal"}`},
+		{UID: "4", At: base + 3, Message: `{"password":"fake3","DB_PASS":"fake4","SECRET_KEY":"fake5","cmd":"mysqldump -P3306 -pfake6 db","level":"fatal"}`},
 	}}
 	f.call("POST", "agent/batch", b, token, 200, nil)
 	b.Partial = false
@@ -118,5 +118,23 @@ func TestMaskInputAndMigration(t *testing.T) {
 	}
 	if f.n("SELECT mask_credentials FROM archive_settings") != 0 || f.n("SELECT mask_version FROM archive_settings") != 1 {
 		t.Fatal("changed previous policy")
+	}
+}
+
+func TestCredentialNamesAndDatabaseTools(t *testing.T) {
+	m := masker{credentials: true}
+	for input, want := range map[string]string{
+		"DB_PASS=hidden smtp_pass: hidden passphrase=hidden":           "DB_PASS=*** smtp_pass: *** passphrase=***",
+		"SECRET_KEY=hidden ENCRYPTION_KEY=hidden signing-key=hidden":   "SECRET_KEY=*** ENCRYPTION_KEY=*** signing-key=***",
+		"DB_ŞİFRE=hidden kullanıcı_şifre=hidden müşteri_parola=hidden": "DB_ŞİFRE=*** kullanıcı_şifre=*** müşteri_parola=***",
+		`{"secret_key":"hidden"}`:                                      `{"secret_key":"***"}`,
+		"pass: 10 bypass=123 mysql -P3306":                             "pass: 10 bypass=123 mysql -P3306",
+		"mysqldump -phidden db; mysqladmin -p'hidden value' status":    "mysqldump -p*** db; mysqladmin -p*** status",
+		"mysql -P3306 -phidden db":                                     "mysql -P3306 -p*** db",
+		"mariadb-dump -p hidden db":                                    "mariadb-dump -p *** db",
+	} {
+		if got := m.apply(input); got != want {
+			t.Errorf("%q got %q expected %q", input, got, want)
+		}
 	}
 }

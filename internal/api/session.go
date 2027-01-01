@@ -172,7 +172,7 @@ func (s *Server) allowAttempt(w http.ResponseWriter, r *http.Request, username s
 		fail(w, 429, "Bir dakika sonra tekrar deneyin.")
 		return nil, false
 	}
-	accountSuccess, ok := s.reserveAccount(w, username, t)
+	accountSuccess, ok := s.reserveAccount(w, username, ip, t)
 	if !ok {
 		return nil, false
 	}

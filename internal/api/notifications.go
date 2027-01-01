@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"logscope/internal/notify"
@@ -17,7 +18,6 @@ type sender interface {
 	Send(context.Context, string, notify.Config, notify.Event) error
 }
 
-var channels = []string{"telegram", "email", "webhook"}
 var channelNames = map[string]string{"email": "E-posta", "telegram": "Telegram", "webhook": "Webhook"}
 
 func (s *Server) initNotifications(path string) error {
@@ -227,45 +227,76 @@ func (s *Server) notificationOverview(w http.ResponseWriter, r *http.Request) {
 	respond(w, object{"channels": result, "history": history})
 }
 
-// Exactly one dispatcher per channel, independent of the HTTP lifecycle of
-// any ingestion request. A crash leaves the item pending for the next run.
+// Only one worker owns a destination at a time. A stalled network request
+// never holds a database connection or the worker of a different destination.
 func (s *Server) RunNotifications(ctx context.Context) {
 	if s.demo || s.notificationsLocked {
 		return
 	}
-	done := make(chan struct{}, len(channels))
-	for _, kind := range channels {
-		go func() {
-			defer func() { done <- struct{}{} }()
-			timer := time.NewTimer(0)
-			defer timer.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-timer.C:
-					delivered, err := s.dispatch(ctx, kind)
-					if ctx.Err() != nil {
-						return
-					}
-					if err != nil {
-						log.Printf("Bildirim kuyruğu (%s): %v", kind, err)
-					}
-					delay := time.Second
-					if delivered && err == nil {
-						delay = 150 * time.Millisecond
-					}
-					timer.Reset(delay)
-				}
+	var active sync.Map
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			due, err := s.dueTargets(ctx)
+			if err != nil && ctx.Err() == nil {
+				log.Printf("Bildirim kuyruğu: %v", err)
 			}
-		}()
-	}
-	for range channels {
-		<-done
+			for _, target := range due {
+				if _, busy := active.LoadOrStore(target.ID, true); busy {
+					continue
+				}
+				workers.Go(func() {
+					defer active.Delete(target.ID)
+					for ctx.Err() == nil {
+						sent, err := s.dispatchTarget(ctx, target.Kind, target.ID)
+						if err != nil && ctx.Err() == nil {
+							log.Printf("Bildirim kuyruğu (%s): %v", target.Kind, err)
+						}
+						if !sent || err != nil {
+							return
+						}
+						select {
+						case <-ctx.Done():
+							return
+						case <-time.After(150 * time.Millisecond):
+						}
+					}
+				})
+			}
+			timer.Reset(time.Second)
+		}
 	}
 }
 
-func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
+func (s *Server) dueTargets(ctx context.Context) ([]destination, error) {
+	at := now()
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.kind FROM notification_targets t
+ JOIN notification_channels c ON c.kind=t.id
+ WHERE t.removed=0 AND t.blocked_until<=? AND EXISTS (
+ SELECT 1 FROM deliveries d WHERE d.channel=t.id AND d.revision=c.revision
+ AND d.state='pending' AND d.next_at<=? AND (c.enabled=1 OR d.event='test'))`, at, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var targets []destination
+	for rows.Next() {
+		var d destination
+		if err = rows.Scan(&d.ID, &d.Kind); err != nil {
+			return nil, err
+		}
+		targets = append(targets, d)
+	}
+	return targets, rows.Err()
+}
+
+func (s *Server) dispatchTarget(ctx context.Context, kind, target string) (bool, error) {
 	type job struct {
 		event         notify.Event
 		raw           []byte
@@ -291,17 +322,19 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
    AND (w.source_id IS NULL OR w.source_id=x.source_id)
    AND d.created BETWEEN w.starts AND w.ends-1 AND (w.stopped=0 OR w.stopped>=d.created)
  ) THEN x.occurrences ELSE d.occurrences END,d.attempts,c.config,coalesce(x.id,0),
- coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0),coalesce(nullif(x.category,'log'),'')
+ coalesce(x.severity,''),coalesce(s.name,''),coalesce(a.name,''),coalesce(s.id,0),coalesce(a.id,0),coalesce(nullif(x.category,'log'),''),coalesce(di.mount,''),
+ coalesce(CASE WHEN d.event='recovered' THEN di.latest_pct ELSE di.open_pct END,0)
  FROM deliveries d JOIN notification_channels c ON c.kind=d.channel AND c.revision=d.revision
  JOIN notification_routing p ON p.kind=c.kind
  JOIN notification_targets dest ON dest.id=c.kind AND dest.removed=0
  LEFT JOIN alarms x ON x.id=d.alarm_id LEFT JOIN sources s ON x.source_id=s.id LEFT JOIN agents a ON a.id=coalesce(x.agent_id,s.agent_id)
- WHERE dest.kind=? AND dest.blocked_until<=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
+ LEFT JOIN disk_incidents di ON di.alarm_id=x.id
+ WHERE dest.kind=? AND (?='' OR dest.id=?) AND dest.blocked_until<=? AND d.state='pending' AND (c.enabled=1 OR d.event='test') AND d.next_at<=?
  AND (d.event='test' OR `+routeMatches+`)
  AND NOT EXISTS (SELECT 1`+alarmWindow+`)
  AND NOT EXISTS (SELECT 1 FROM deliveries prior WHERE prior.channel=d.channel AND prior.alarm_id=d.alarm_id
  AND prior.state='pending' AND prior.id<d.id)
- ORDER BY d.next_at,d.id LIMIT ?`, kind, at, at, at, limit)
+ ORDER BY d.next_at,d.id LIMIT ?`, kind, target, target, at, at, at, limit)
 	if err != nil {
 		conn.Close()
 		return false, err
@@ -309,17 +342,21 @@ func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
 	for rows.Next() {
 		var j job
 		e := &j.event
-		if err = rows.Scan(&j.target, &e.ID, &e.Event, &e.Created, &e.Count, &j.attempts, &j.raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &j.source, &j.agent, &e.Category); err != nil {
+		var disk notify.DiskStatus
+		if err = rows.Scan(&j.target, &e.ID, &e.Event, &e.Created, &e.Count, &j.attempts, &j.raw, &e.Alarm, &e.Level, &e.Source, &e.Agent, &j.source, &j.agent, &e.Category, &disk.Mount, &disk.Percent); err != nil {
 			break
+		}
+		if disk.Mount != "" {
+			e.Disk = &disk
 		}
 		if len(jobs) > 0 {
 			lead := jobs[0]
-			if j.target != lead.target || e.Event != "opened" || j.attempts != lead.attempts || e.Created < lead.event.Created-30000 || e.Created > lead.event.Created+30000 {
+			if e.Disk != nil || j.target != lead.target || e.Event != "opened" || j.attempts != lead.attempts || e.Created < lead.event.Created-30000 || e.Created > lead.event.Created+30000 {
 				continue
 			}
 		}
 		jobs = append(jobs, j)
-		if e.Event != "opened" || len(jobs) >= 20 {
+		if e.Disk != nil || e.Event != "opened" || len(jobs) >= 20 {
 			break
 		}
 	}

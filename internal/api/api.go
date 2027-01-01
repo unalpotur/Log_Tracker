@@ -33,7 +33,7 @@ var schema string
 
 type Server struct {
 	proxies             []netip.Prefix
-	accountAttempts     map[string]loginLimit
+	accountAttempts     map[loginOrigin]loginLimit
 	enrollments         map[int64]enrollment
 	readers             *sql.DB
 	db                  *sql.DB
@@ -81,7 +81,10 @@ func Open(path, password string, demo bool) (*Server, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if err = initializeSchema(db); err != nil {
+	if err = initializeSchema(db); err == nil {
+		err = adoptDiskIncidents(db)
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -93,7 +96,7 @@ func Open(path, password string, demo bool) (*Server, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Server{db: db, proxies: proxies, accountAttempts: map[string]loginLimit{}, enrollments: map[int64]enrollment{}, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]panelSession{}, loginAttempts: map[string][]time.Time{}}
+	s := &Server{db: db, proxies: proxies, accountAttempts: map[loginOrigin]loginLimit{}, enrollments: map[int64]enrollment{}, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]panelSession{}, loginAttempts: map[string][]time.Time{}}
 	s.analyzer = analysis.New(os.Getenv("LOGSCOPE_AI_SOCKET"), demo)
 	s.logUpdates = make(chan struct{})
 	s.previews = make(map[string]cleanupPreview)

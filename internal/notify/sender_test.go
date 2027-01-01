@@ -221,3 +221,13 @@ func TestHealthNotifications(t *testing.T) {
 		}
 	}
 }
+
+func TestDiskDetailsInNotification(t *testing.T) {
+	for _, key := range []string{"opened", "recovered"} {
+		e := Event{Event: key, Category: "disk_full", Agent: "host", Disk: &DiskStatus{Mount: "/data", Percent: 97}}
+		_, body := e.text()
+		if !strings.Contains(body, "/data · %97") {
+			t.Fatal("missing partition or percentage")
+		}
+	}
+}

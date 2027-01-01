@@ -20,6 +20,8 @@
 
 İlk takip anından sonraki **tüm seviyeler** merkezi arşive kaydedilir. Önceden birikmiş günlükler taranmaz. İzlemeyi durdurup yeniden başlatınca yeni bir başlangıç zamanı kaydedilir. Envanter ve genel bakış beş saniyede bir yenilenir. Panel kapalıyken de loglar işlenir.
 
+Panel bir sorgunun yanıtını beklerken son veriyi gösterir. Güncelleme 30 saniye gecikirse uyarı verir. Sorgu 45 saniyede zaman aşımına uğrar. **Yenile** bekleyen sorguyu iptal edip hemen tekrar dener. **Log arşivi**, **Canlı loglar** veya **Alarmlar** açıkken aynı menüye tekrar basarsanız filtreler sayfa adresinde korunur.
+
 Ajan, [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) ile birime ait kayıtları ve [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) ile konteynerin standart çıktı ve hata akışını okur. Önce journald önceliklerini, ardından JSON `level` veya `severity` bilgisini ve düz metin eşleşmelerini kullanır. Örnek tetikleyiciler `ERROR`, `FATAL`, `panic` ve `OutOfMemory`. Aynı kaynak, önem derecesi ve mesaj için tekrarlar tek açık alarmda sayılır. Çözülen hata yinelenirse yeni alarm açılır. Yeni sürümde aşağıdaki ayarlarla bu davranışı kaynak başına değiştirebilirsiniz.
 
 ### Sistem ölçümleri
@@ -37,7 +39,7 @@ Yeni Linux ajanı, log seçiminden bağımsız olarak yaklaşık 10 saniyede bir
 
 **Geçmiş** görünümünde son 1, 6 veya 24 saati seçin. Merkez her UTC dakikasındaki son örneği saklar. Grafikte sırasıyla 1, 5 ve 15 dakikalık aralıkların son değerleri gösterilir. Anlık zirveler örnekler arasında kalabilir. Grafikte bir noktayı seçerek, klavyede yön tuşlarını kullanarak veya **Ölçüm tablosu** bölümünü açarak zamanı ve değeri okuyabilirsiniz.
 
-**Disk alarmı** için ajan ayrıntısında **Sistem ölçümleri → Disk → Disk doluluğu alarmı** bölümünü açın. Yönetici açılış ve kapanış yüzdelerini, bekleme süresini ayarlayabilir. Başlangıçta kapalıdır. Önerilen ayarlarda bir bölüm 10 dakika boyunca en az %90 doluysa tek bir ajan alarmı açılır. Etkilenen bütün bölümler %85’in altına düştüğünde kapanır. Eksik ölçüm iyileşme sayılmaz. Merkezde **Veri koruma** ekranında SQLite ile WAL boyutunun toplamını ve diskteki boş alanı görebilirsiniz.
+**Disk alarmı** için ajan ayrıntısında **Sistem ölçümleri → Disk → Disk doluluğu alarmı** bölümünü açın. Yönetici açılış ve kapanış yüzdelerini, bekleme süresini ayarlayabilir. Başlangıçta kapalıdır. Önerilen ayarlarda 10 dakika boyunca en az %90 dolu kalan her bölüm için ayrı alarm açılır. Bölüm %85’in altına düştüğünde kendi alarmı kapanır. Ajan ölçüm gönderirken bir bölüm 24 saatten uzun süre görünmezse alarmı **İzleme durduruldu** olarak kapanır. İyileşme bildirimi gönderilmez. Merkezde **Veri koruma** ekranında SQLite ile WAL boyutunun toplamını ve diskteki boş alanı görebilirsiniz.
 
 ![Makinedeki ölçümler ve işlemci kullanım geçmişi](metrics.png)
 
@@ -122,7 +124,7 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 
 **Devam satırlarını birleştir** seçeneği yeni ajanda, aynı okuma aralığında en fazla iki saniye arayla gelen girintili satırları ve hata izlerini birleştirir. Bir grup en fazla 128 satır ve 512 KiB olur. Kubernetes olayları, farklı konteynerler ve yeniden başlayan konteynerin önceki akışı ayrı kalır. İki seçenek de başlangıçta kapalıdır.
 
-Kaynağın bildirdiği seviye önceliklidir. Merkez JSON (`levelname`, `log.level` ve sayısal Pino seviyeleri dahil), logfmt, klog ve satır başındaki seviye etiketlerini tanır. Açık seviye yoksa HTTP erişim kayıtları ve Türkçe dahil hata ifadeleri değerlendirilir. Arama, metin kuralları ve yerel analiz `I İ ı i` harflerini eşdeğer kabul eder.
+Kaynağın bildirdiği seviye önceliklidir. Merkez JSON (`levelname`, `log.level` ve sayısal Pino seviyeleri dahil), logfmt, klog ve satır başındaki seviye etiketlerini tanır. Açık seviye yoksa HTTP erişim kayıtları ve Türkçe dahil hata ifadeleri değerlendirilir. Örneğin `Failed to connect to 192.168.1.5` satırındaki IP adresi HTTP durum kodu sayılmaz. Satır **Hata** olarak kaydedilir. Arama, metin kuralları ve yerel analiz `I İ ı i` harflerini eşdeğer kabul eder.
 
 ### Alarmları inceleme ve çözme
 
@@ -244,7 +246,7 @@ HTTPS yönetici panelinde **Bildirimler** bölümünü açın. İlk kurulumda t�
 - **E-posta** için SMTP adresini, portu, tek gönderen ve tek alıcı adresini girin. [STARTTLS](https://pkg.go.dev/net/smtp#Client.StartTLS) veya doğrudan TLS gerekir. Kimlik doğrulamalı sunucularda kullanıcı adı ve PLAIN uyumlu parola veya uygulama parolası kullanın.
 - **Webhook** bir HTTPS adresine JSON gönderir. Yönlendirme takip edilmez. Alıcının 2xx yanıtı başarılı sayılır. Yeniden denemelerde aynı `Idempotency-Key` değeri kullanılır. [Örnek istek](API.md#bildirimler) API belgesindedir.
 
-Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderilir. Mesajda ajan ve kaynak adı, seviye, tekrar sayısı ve tanımlıysa merkez bağlantısı yer alır. Ham log metni gönderilmez. Son 50 gönderim panelde görünür. Hatalı alarm gönderimleri 15 saniye, 1 dakika ve 5 dakika sonra yeniden denenir. Telegram hız sınırı dışında test gönderimleri tekrarlanmaz. Merkez yeniden başlarsa sıradaki işler devam eder. Alıcı yanıt vermeden bağlantı koparsa tekrar teslim mümkündür. Kanal değişikliği veya kaldırma, eski hedef için sırada bekleyen gönderimleri iptal eder.
+Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderilir. Mesajda ajan ve kaynak adı, seviye, tekrar sayısı ve tanımlıysa merkez bağlantısı yer alır. Disk bildirimlerinde bölüm adı ve doluluk oranı da yer alır. Her hedefin gönderim sırası ayrıdır. Bir hedefin yanıtı beklenirken diğerlerine gönderim sürer. Ham log metni gönderilmez. Son 50 gönderim panelde görünür. Hatalı alarm gönderimleri 15 saniye, 1 dakika ve 5 dakika sonra yeniden denenir. Telegram hız sınırı dışında test gönderimleri tekrarlanmaz. Merkez yeniden başlarsa sıradaki işler devam eder. Alıcı yanıt vermeden bağlantı koparsa tekrar teslim mümkündür. Kanal değişikliği veya kaldırma, eski hedef için sırada bekleyen gönderimleri iptal eder.
 
 Özel ağdaki SMTP veya webhook sunucusu için merkezde `LOGSCOPE_NOTIFY_PRIVATE_HOSTS` değişkenine izin verdiğiniz tam hedef adlarını veya özel IP adreslerini virgülle ayırarak yazın. Örneğin `LOGSCOPE_NOTIFY_PRIVATE_HOSTS=posta.example.internal,hooks.example.internal`. Servis kurulumunda `/etc/logscope/server.env` dosyasını kullanıp merkezi yeniden başlatın. Özel hedefler için de geçerli TLS sertifikası gerekir. Loopback ve bağlantı yereli adresleri kabul edilmez.
 
@@ -342,7 +344,7 @@ Yarım kalan paketler ve kayan hata eşiği için gereken loglar, okuma konumu i
 
 Yeni kurulumda parola ve erişim anahtarı maskelemesi açıktır. Kayıtlı ajanı olan bir merkezi yükselttiğinizde ilk ayarlar kapalı gelir. Önceden kaydedilmiş ayarlar sonraki güncellemelerde korunur.
 
-- **Parolalar ve erişim anahtarları** yaygın `password`, `parola`, `şifre`, `token`, `access_token`, `api_key`, `client_secret` ve `Authorization` alanlarını, Bearer ve Basic değerlerini ve bağlantı adreslerindeki kullanıcı bilgilerini hedefler. `DB_PASSWORD`, `spring.datasource.password` ve `dbPassword` gibi adları, Cookie başlıklarını, JWT, AWS anahtar kimlikleri, `mysql -p` değerleri ve aynı mesajdaki PEM özel anahtar bloklarını da gizler. Ayrı kayıtlara bölünen sırlar için kaynakta maskeleme kullanın.
+- **Parolalar ve erişim anahtarları** yaygın `password`, `parola`, `şifre`, `token`, `access_token`, `api_key`, `client_secret` ve `Authorization` alanlarını, Bearer ve Basic değerlerini ve bağlantı adreslerindeki kullanıcı bilgilerini hedefler. `DB_PASSWORD`, `DB_PASS`, `DB_ŞİFRE`, `SECRET_KEY`, `ENCRYPTION_KEY`, `passphrase`, `spring.datasource.password` ve `dbPassword` gibi adları, Cookie başlıklarını, JWT, AWS anahtar kimlikleri, `mysql -p`, `mysqldump -p` ve `mysqladmin -p` parola değerleri ve aynı mesajdaki PEM özel anahtar bloklarını da gizler. Ayrı kayıtlara bölünen sırlar için kaynakta maskeleme kullanın.
 - **E-posta adresleri** seçeneği yaygın e-posta biçimlerini gizler. **Ek alan adları** bölümüne örneğin `customer_id, session_id` yazın. En fazla 16 alan seçilebilir. Alan adlarında büyük ve küçük harf ayrımı yapılmaz.
 - Uydurma bir logla **Maskelemeyi dene** seçin. Örnek sunucuya gönderilir, arşive yazılmaz. Örneğin iki seçenek de açıksa `ERROR token=ornek user=ada@example.org` mesajı `ERROR token=*** user=***` olur. Sonucu kontrol edip **Maskelemeyi kaydet** düğmesine basın.
 

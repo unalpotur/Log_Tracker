@@ -16,6 +16,13 @@ import (
 	"logscope/internal/notify"
 )
 
+var channels = []string{"telegram", "email", "webhook"}
+
+// Deterministic single-step delivery for tests without background workers.
+func (s *Server) dispatch(ctx context.Context, kind string) (bool, error) {
+	return s.dispatchTarget(ctx, kind, "")
+}
+
 type fixtureSender struct {
 	events []notify.Event
 	err    error
@@ -316,5 +323,68 @@ func TestMutedSourceAndRetryLimit(t *testing.T) {
 	f.call("PATCH", "sources/1", object{"policy": p}, "", 200, nil)
 	if f.n("SELECT count(*) FROM deliveries WHERE state='pending'") != 0 {
 		t.Fatal("mute must cancel pending deliveries")
+	}
+}
+
+type stalledTargetSender struct {
+	entered chan struct{}
+	healthy chan notify.Event
+	release chan struct{}
+}
+
+func (s *stalledTargetSender) Send(ctx context.Context, _ string, c notify.Config, e notify.Event) error {
+	if c.URL == "https://example.org/slow" {
+		select {
+		case s.entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.release:
+			return errors.New("mock timeout")
+		}
+	}
+	select {
+	case s.healthy <- e:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func TestStalledTargetDoesNotDelayAnotherWebhook(t *testing.T) {
+	f := start(t, ":memory:")
+	at := now() - minute
+	key := watchForTest(t, f, at)
+	f.call("PUT", "notifications/webhook", notify.Config{Enabled: true, URL: "https://example.org/slow"}, "", 200, nil)
+	var dest struct{ ID string }
+	f.call("POST", "notifications/targets", object{"kind": "webhook", "name": "urgent", "config": notify.Config{Enabled: true, URL: "https://example.org/fast"}}, "", 200, &dest)
+	f.call("PUT", "notifications/"+dest.ID+"/routing", routingPolicy{Version: 1, Mode: "filtered", Rules: []routingRule{{Scope: "agent", AgentID: 1, Types: []string{"critical"}}}}, "", 200, nil)
+	batch := model.Batch{SourceID: 1, From: at, To: at + 10}
+	for i := range 10 {
+		label := string(rune('a' + i))
+		batch.Events = append(batch.Events, model.Event{At: at + int64(i), UID: label, Message: "ERROR issue " + label})
+	}
+	f.call("POST", "agent/batch", batch, key, 200, nil)
+	at += 10
+	sink := &stalledTargetSender{make(chan struct{}, 2), make(chan notify.Event, 2), make(chan struct{})}
+	f.s.sender = sink
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	done := make(chan struct{})
+	go func() { defer close(done); f.s.RunNotifications(ctx) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-sink.entered:
+	case <-ctx.Done():
+		t.Fatal("slow destination never started")
+	}
+	f.call("POST", "agent/batch", model.Batch{SourceID: 1, From: at, To: at + 1, Events: []model.Event{{UID: "fatal", At: at, Message: "FATAL db"}}}, key, 200, nil)
+	select {
+	case e := <-sink.healthy:
+		if e.Level != "critical" || len(sink.entered) != 0 {
+			t.Fatal("unexpected alert or concurrent sends to one destination")
+		}
+	case <-ctx.Done():
+		t.Fatal("healthy destination blocked")
 	}
 }

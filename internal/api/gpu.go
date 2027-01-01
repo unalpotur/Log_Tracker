@@ -28,7 +28,7 @@ func checkGPU(tx *sql.Tx, agent, at int64, m model.Metrics) error {
 		err := tx.QueryRow(`INSERT INTO alarms(agent_id,category,fingerprint,severity,message,first_seen,last_seen)
  SELECT ?,'gpu_driver',?,'error',?,?,?
  WHERE NOT EXISTS (SELECT 1 FROM agent_access WHERE agent_id=? AND nvidia=0)
- ON CONFLICT(agent_id,category) WHERE resolved IS NULL AND agent_id IS NOT NULL DO NOTHING
+ ON CONFLICT(agent_id,category) WHERE resolved IS NULL AND agent_id IS NOT NULL AND category!='disk_full' DO NOTHING
  RETURNING id`, agent, digest("gpu_driver"), strings.Join(parts, " · "), at, at, agent).Scan(&id)
 		if err == sql.ErrNoRows {
 			return nil
@@ -56,16 +56,12 @@ func checkGPU(tx *sql.Tx, agent, at int64, m model.Metrics) error {
 
 func stopGPUHealth(tx *sql.Tx, agent int64) error { return stopAgentHealth(tx, agent, "gpu_driver") }
 func stopAgentHealth(tx *sql.Tx, agent int64, category string) error {
-	var id int64
 	at := now()
-	err := tx.QueryRow(`UPDATE alarms SET resolved=?,resolution='monitoring_stopped'
- WHERE agent_id=? AND category=? AND resolved IS NULL RETURNING id`, at, agent, category).Scan(&id)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
+	if _, err := tx.Exec(`UPDATE deliveries SET state='cancelled',finished=? WHERE state='pending'
+ AND alarm_id IN (SELECT id FROM alarms WHERE agent_id=? AND category=? AND resolved IS NULL)`, at, agent, category); err != nil {
 		return err
 	}
-	_, err = tx.Exec("UPDATE deliveries SET state='cancelled',finished=? WHERE alarm_id=? AND state='pending'", at, id)
+	_, err := tx.Exec(`UPDATE alarms SET resolved=?,resolution='monitoring_stopped'
+ WHERE agent_id=? AND category=? AND resolved IS NULL`, at, agent, category)
 	return err
 }

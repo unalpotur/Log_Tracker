@@ -79,20 +79,45 @@ func TestProxyScopeAndAccountDelay(t *testing.T) {
 	defer f.s.accessMu.Unlock()
 	at := time.Now()
 	for range 6 {
-		if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "Admin", at); !ok {
+		if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "Admin", "192.0.2.4", at); !ok {
 			t.Fatal("early delay")
 		}
 	}
-	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "", at); ok {
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "", "192.0.2.4", at); ok {
 		t.Fatal("empty login bypass")
 	}
-	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "admin", at.Add(16*time.Second)); !ok {
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "admin", "192.0.2.4", at.Add(16*time.Second)); !ok {
 		t.Fatal("unexpected delay")
 	}
-	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "admin", at.Add(32*time.Second)); ok {
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "admin", "192.0.2.4", at.Add(32*time.Second)); ok {
 		t.Fatal("delay did not grow")
 	}
-	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "operator", at); !ok {
+	if _, ok := f.s.reserveAccount(httptest.NewRecorder(), "operator", "192.0.2.4", at); !ok {
 		t.Fatal("unrelated account blocked")
 	}
+}
+
+func TestLoginDelayIsIsolatedByResolvedAddress(t *testing.T) {
+	t.Setenv("LOGSCOPE_TRUSTED_PROXIES", "192.0.2.5")
+	f := start(t, ":memory:")
+	handler := f.s.Handler(fstest.MapFS{})
+	login := func(peer, xff, pw string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "https://panel.test/api/v1/login", strings.NewReader(`{"username":"admin","password":"`+pw+`"}`))
+		r.RemoteAddr = peer + ":443"
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Forwarded-For", xff)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("got %d, want %d", w.Code, want)
+		}
+	}
+	for range 6 {
+		login("192.0.2.5", "192.0.2.11", "wrong", 401)
+	}
+	login("192.0.2.5", "192.0.2.11", pass, 429)
+	login("192.0.2.5", "192.0.2.12", pass, 200)
+	login("192.0.2.11", "192.0.2.12", pass, 429)
+	login("192.0.2.13", "", pass, 200)
 }

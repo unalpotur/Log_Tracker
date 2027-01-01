@@ -251,41 +251,72 @@ if (sessionChannel) sessionChannel.onmessage = () => location.reload()
 export function sessionChanged() {
   sessionChannel?.postMessage('changed')
 }
-export const Clock = createContext({ tick: 0, reload: () => {} })
+export const Clock = createContext({
+  tick: 0,
+  manual: 0,
+  reload: () => {},
+  countStale: (_change: (count: number) => number) => {},
+})
 export function useQuery<T>(path: string, live = true, key = path) {
-  const { tick } = useContext(Clock)
+  const { tick, manual, countStale } = useContext(Clock)
   const [snapshot, setSnapshot] = useState<{ path: string; data?: T; error?: string }>({ path: '' })
   const active = useRef<AbortController | null>(null)
   const refresh = live ? tick : 0
-  // A rolling time window keeps its identity between refreshes. Changing
-  // filters still cancels the old request and discards its eventual result.
+  const last = useRef(0)
+  const [stale, setStale] = useState(false)
+  useEffect(() => {
+    if (!stale) return
+    countStale((n) => n + 1)
+    return () => countStale((n) => n - 1)
+  }, [stale, countStale])
+  useEffect(() => {
+    last.current = 0
+    setStale(false)
+  }, [key])
+  // Only a filter change or an explicit refresh supersedes an active request.
+  // Rolling time windows can change the path on every polling tick.
   useEffect(
     () => () => {
       active.current?.abort()
       active.current = null
     },
-    [key],
+    [key, manual],
   )
   useEffect(() => {
     if (!path || active.current) return
     const control = new AbortController()
     active.current = control
+    function fail(error: string) {
+      setSnapshot((old) => ({
+        path: key,
+        error,
+        data: old.path === key ? old.data : undefined,
+      }))
+    }
+    const elapsed = live && last.current ? Date.now() - last.current : 0
+    const warning = window.setTimeout(() => setStale(true), Math.max(0, 30000 - elapsed))
+    const deadline = window.setTimeout(() => {
+      control.abort()
+      fail('Merkez 45 saniye içinde yanıt vermedi. Yeniden deneyin.')
+    }, 45000)
+    function finish() {
+      clearTimeout(warning)
+      clearTimeout(deadline)
+      if (active.current === control) active.current = null
+    }
+    control.signal.addEventListener('abort', finish, { once: true })
     api<T>(path, 'GET', undefined, control.signal)
       .then((data) => {
-        if (!control.signal.aborted) setSnapshot({ path: key, data })
+        if (control.signal.aborted) return
+        last.current = Date.now()
+        setStale(false)
+        setSnapshot({ path: key, data })
       })
       .catch((e) => {
-        if (!control.signal.aborted)
-          setSnapshot((old) => ({
-            path: key,
-            error: message(e),
-            data: old.path === key ? old.data : undefined,
-          }))
+        if (!control.signal.aborted) fail(message(e))
       })
-      .finally(() => {
-        if (active.current === control) active.current = null
-      })
-  }, [key, path, refresh])
+      .finally(finish)
+  }, [key, path, refresh, manual, live])
   return key === snapshot.path || path.startsWith('overview?')
     ? snapshot
     : { path: key, data: undefined, error: undefined }

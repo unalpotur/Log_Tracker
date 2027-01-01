@@ -26,7 +26,7 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 )
 ```
 
-İki adımlı doğrulama açıksa `POST /login` gövdesine `code` alanında güncel altı haneli kodu veya tek kullanımlık kurtarma kodunu ekleyin. Kurtarma doğrulamayı kapatır. Altı başarısız denemeden sonra kullanıcı başına artan bekleme uygulanır. `429` yanıtındaki `Retry-After` saniye cinsindendir.
+İki adımlı doğrulama açıksa `POST /login` gövdesine `code` alanında güncel altı haneli kodu veya tek kullanımlık kurtarma kodunu ekleyin. Kurtarma doğrulamayı kapatır. Aynı IP’den aynı kullanıcı adına altı başarısız denemeden sonra o ikiliye artan bekleme uygulanır. IP başına ayrı bir sınır da vardır. `429` yanıtındaki `Retry-After` saniye cinsindendir.
 
 - `GET /session/mfa` oturum sahibinin `enabled` durumunu verir.
 - `POST /session/mfa/setup` gövdesi `{"current":"…"}` olmalıdır. Dönen `secret` aynı oturuma beş dakika bağlı kalır.
@@ -395,7 +395,7 @@ Geçersiz bir regex her iki uçta da HTTP 400 döndürür. `error` açıklamayı
 | Değer | Açılış ve kapanış |
 |---|---|
 | `agent_offline` | İlk bağlantıdan sonra 60 saniye boyunca geçerli paket alınmazsa açılır. Bir sonraki geçerli `sync` veya `batch` kapatır. Seviyesi `critical`, `kind` değeri `agent`, `sourceId` sıfır ve `source` boştur. |
-| `disk_full` | En az bir disk bölümü ayarlanan süre boyunca eşiğe ulaştığında açılır. Tüm etkilenen bölümler kapanış eşiğinin altına indiğinde kapanır. |
+| `disk_full` | Süre ve eşik koşulunu karşılayan her bağlama noktası için ayrı açılır. İlgili bölüm kapanış eşiğinin altına indiğinde `recovered` ile kapanır. Ajan ölçüm gönderirken 24 saatten uzun süre kaybolan bölüm `monitoring_stopped` ile kapanır. |
 | `gpu_driver` | NVML sürüm hatası veya çalışan sürüm ile diskteki modül ya da sistem NVML sürümü arasında fark varsa açılır. Sürüm farkı saptanmayan ilk başarılı GPU ölçümü kapatır. Seviyesi `error`, `kind` değeri `agent`, `sourceId` sıfırdır. |
 | `service_down` | İzlenen servisin durumu iki ardışık ölçümde `dead`, `failed`, `stopped`, `auto-restart` veya `inactive` ise açılır. `running`, `active` veya etkin birimin `exited` durumu kapatır. |
 | `kubernetes` | Kaynakta her neden ayrı izlenir. `kubePolicy` bekleme süresini ve tekrar eşiğini belirler. İlk sağlıklı gözlem ilgili nedeni kapatır. |
@@ -433,7 +433,7 @@ Webhook `Content-Type: application/json` ve `Idempotency-Key: logscope-42` örne
 }
 ```
 
-`event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti veya çalışma durumu doğrulandı) veya `test` değerini alır. Sağlık bildirimlerinde ayrıca `category` bulunur. Ajan bağlantı bildiriminde `source` gönderilmez. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
+`event` alanı `opened`, `reminder`, `resolved` (elle), `recovered` (sessizlik süresi geçti veya çalışma durumu doğrulandı) veya `test` değerini alır. Sağlık bildirimlerinde ayrıca `category` bulunur. Disk alarmında `"disk":{"mount":"/data","percent":97}` alanı açılış veya iyileşme anındaki ölçümü taşır. Ajan bağlantı bildiriminde `source` gönderilmez. Denemede yalnızca gönderim kimliği, olay türü ve oluşturma zamanı bulunur. `link` merkez adresi tanımlandığında eklenir. Ham mesajlar bildirim gövdesine eklenmez.
 
 ### Webhook imzası
 

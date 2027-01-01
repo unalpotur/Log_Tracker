@@ -113,3 +113,108 @@ test('Merkez kesintisinde aynı uyarı bir kez okunur ve yeniden deneme arşivi 
   await expect(alert).toHaveCount(0)
   await expect(page.locator('.history-row.data-row').first()).toBeVisible()
 })
+
+test('Yanıtsız arşiv uyarı verir, elle yenileme bekleyen isteği hemen değiştirir', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.clock.install()
+  let blocked = false
+  let attempts = 0
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/v1/logs?**', async (route) => {
+    if (blocked) {
+      attempts++
+      await gate
+    }
+    await route.continue()
+  })
+  try {
+    await page.goto('/#logs')
+    const row = page.locator('.history-row.data-row').first()
+    await expect(row).toBeVisible()
+    const refresh = page.getByRole('button', { name: 'Yenile', exact: true })
+    const stale = page.getByRole('status').filter({ hasText: 'güncel olmayabilir' })
+    await page.getByLabel('Otomatik güncellemeyi duraklat').click()
+    await page.clock.fastForward(31000)
+    await expect(stale).toHaveCount(0)
+    blocked = true
+    await refresh.click()
+    await expect.poll(() => attempts).toBe(1)
+    await page.clock.fastForward(31000)
+    await expect(stale).toBeVisible()
+    await expect(row).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await refresh.focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => attempts).toBe(2)
+    await page.clock.fastForward(16000)
+    const timeout = page.getByRole('alert').filter({ hasText: '45 saniye' })
+    await expect(timeout).toHaveCount(0)
+    await page.clock.fastForward(30000)
+    await expect(timeout).toHaveCount(1)
+    await expect(row).toBeVisible()
+    blocked = false
+    await refresh.click()
+    await expect(timeout).toHaveCount(0)
+    await expect(stale).toHaveCount(0)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+})
+
+test('Aynı menüye basınca adres ve filtre birlikte korunur, açık adres değişikliği uygulanır', async ({
+  page,
+}) => {
+  for (const screen of ['logs', 'live', 'alarms']) {
+    const route = '/#' + screen
+    await page.goto(route)
+    const input = page.getByRole('searchbox')
+    await input.fill('bağlantı')
+    await expect(page).toHaveURL(/q=/)
+    const address = page.url()
+    await page.locator('nav a[href="#' + screen + '"]').click()
+    await expect(page).toHaveURL(address)
+    await expect(input).toHaveValue('bağlantı')
+    await page.evaluate((hash) => {
+      location.hash = hash
+    }, screen)
+    await expect(input).toHaveValue('')
+    await page.goBack()
+    await expect(input).toHaveValue('bağlantı')
+    await page.reload()
+    await expect(input).toHaveValue('bağlantı')
+  }
+})
+
+test('İlk sorguda merkez yanıt vermezse panel zaman aşımından sonra kendiliğinden bağlanır', async ({
+  page,
+}) => {
+  await page.clock.install()
+  let attempts = 0
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/v1/overview?**', async (route) => {
+    if (++attempts === 1) await gate
+    await route.continue()
+  })
+  try {
+    await page.goto('/#logs')
+    await expect.poll(() => attempts).toBe(1)
+    await page.clock.fastForward(31000)
+    await expect(page.getByRole('status').filter({ hasText: 'güncel olmayabilir' })).toBeVisible()
+    expect(attempts).toBe(1)
+    await page.clock.fastForward(15000)
+    await page.clock.fastForward(5000)
+    await expect(page.locator('.history-row.data-row').first()).toBeVisible()
+    await expect(page.getByText(/güncel olmayabilir|45 saniye/)).toHaveCount(0)
+    expect(attempts).toBeGreaterThanOrEqual(2)
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+})
