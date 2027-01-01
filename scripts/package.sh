@@ -10,13 +10,17 @@ cleanup_build() {
 trap cleanup_build EXIT
 npm --prefix web ci --no-fund --no-audit
 npm --prefix web run build
-go test ./...
-go vet ./...
 export UI_BUILT=1
 for arch in amd64 arm64; do
   name=logscope-linux-$arch
   folder=$temp/$name
   OUTPUT_DIR=$folder ./scripts/build.sh "$arch"
+  # The first build embeds both agents, including on a clean checkout.
+  if [[ $arch == amd64 ]]; then
+    test -s deploy/assets/agent-amd64 && test -s deploy/assets/agent-arm64 || exit 1
+    go test ./...
+    go vet ./...
+  fi
   cp deploy/{*.service,*.timer,*.sh,kubernetes-access.py,logscope_watch.py} README.md PLAN.md DESIGN.md LICENSE "$folder"
   cp -R docs "$folder/"
   mkdir -p "$folder/licenses"

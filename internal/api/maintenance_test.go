@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"logscope/deploy"
 	"logscope/internal/model"
 	"logscope/internal/notify"
 	"logscope/internal/provision"
@@ -236,7 +237,7 @@ func TestAgentReleasesRejectStaleSelection(t *testing.T) {
 		Agents []struct{ IP, Build, Bundle, Fingerprint string }
 	}
 	f.call("GET", "agent-releases", nil, "", 200, &data)
-	if len(data.Agents) != 1 || data.Agents[0].IP != "192.0.2.7" || data.Agents[0].Fingerprint != pin || data.Agents[0].Bundle == "" {
+	if len(data.Agents) != 1 || data.Agents[0].IP != "192.0.2.7" || data.Agents[0].Fingerprint != pin || data.Agents[0].Build != strings.Repeat("a", 64) || data.Agents[0].Bundle != deploy.Build("amd64") {
 		t.Fatal(data)
 	}
 	f.call("POST", maintenancePath, object{"action": "update", "username": "operator", "password": "test-only", "ip": "192.0.2.7", "port": 22, "fingerprint": pin, "confirm": true, "expectedBuild": strings.Repeat("b", 64), "expectedBundle": data.Agents[0].Bundle}, "", 409, nil)
