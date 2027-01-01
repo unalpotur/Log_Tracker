@@ -4,6 +4,30 @@
 
 ## İlk kontroller
 
+### Hesap kurtarma
+
+Girişte `429` alırsanız `Retry-After` kadar bekleyin. Çok sayıda adresten denemeler sürüyorsa yeni bir adresin erişimi tekrar gecikebilir. Önceden başarıyla giriş yaptığınız bir bağlantıyı kullanın. Aynı IP’ye uygulanan sınırlar geçerlidir.
+
+Kurulum yöneticisinin (`admin`) parolası paket kurulumunda `/etc/logscope/server.env` içindeki `LOGSCOPE_PASSWORD` ile yönetilir. Yerel ağ başlatıcısı `.runtime/admin-password` kullanır. Parola kaybolduysa yetkili sunucu yöneticisi ilgili dosyayı güvenli bir düzenleyiciyle güncelleyip merkezi yeniden başlatabilir. Parolayı komut satırına veya destek kaydına yazmayın.
+
+Doğrulama cihazı kaybolduysa önce parolanızla birlikte tek kullanımlık kurtarma kodunu girin. **İkinci adıma ve kurtarma koduna birlikte erişemiyorsanız** hesap sahibinin kimliğini doğrulayın. [Veritabanını ve anahtarı yedekleyin](ISLETIM.md#yedek-ve-anahtar-yenileme). Kısa bir bakım aralığı seçin. Merkez durduğunda panel oturumları kapanır.
+
+Paketin standart systemd kurulumunda aşağıdaki komutlar `admin` hesabı içindir. Kişisel bir hesabı kurtarırken iki seçenekte de aynı kayıtlı kullanıcı adını yazın.
+
+```bash
+sudo systemctl stop logscope-server.service
+sudo systemd-run --wait --pipe --collect -p DynamicUser=yes -p User=logscope-server \
+  -p StateDirectory=logscope -p StateDirectoryMode=0700 -p UMask=0077 \
+  /usr/local/bin/logscope-server -db /var/lib/logscope/logscope.db \
+  -reset-mfa admin -confirm-reset-mfa admin
+sudo systemctl start logscope-server.service
+sudo systemctl is-active logscope-server.service
+```
+
+Yerel ağ başlatıcısı kullanıyorsanız merkezi durdurduktan sonra proje dizininde veritabanı dosyasının sahibi olarak `./bin/logscope-server -db .runtime/logscope.db -reset-mfa admin -confirm-reset-mfa admin` çalıştırın. Sonucu kontrol edip merkezi aynı ayarlarla tekrar başlatın. Komut mevcut dosyayı tek başına kilitleyemezse veya denetim kaydını yazamazsa değişiklik yapmaz. Veritabanının kilit dosyalarını silmeyin.
+
+Başarılı işlem sadece seçilen hesabın ikinci adımını kaldırır. Parola değişmez. Mevcut parolayla giriş yapıp [iki adımlı doğrulamayı yeniden kurun](KURULUM.md#iki-adımlı-giriş) ve denetim günlüğündeki `session.mfa` olayını kontrol edin. Bildirim anahtarı kaybolduysa kanallar için ayrıca korumalı yedeği geri yükleyin.
+
 ### Ajan kuruldu, envanter bekleniyor
 
 Ajan kaydını koruyun. Hedef Linux makinesinde son servis olaylarını, saat eşitlemesini ve merkezle HTTPS bağlantısını kontrol edin. Çıktıyı paylaşmadan önce makine adlarını ve kimlik bilgilerini temizleyin. Örnekteki adresi kendi merkezinizle değiştirin.

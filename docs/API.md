@@ -28,6 +28,8 @@ Bu Bash örneği çalışan yerel sunucuya bağlanır. `jq` ve `curl` gerektirir
 
 İki adımlı doğrulama açıksa `POST /login` gövdesine `code` alanında güncel altı haneli kodu veya tek kullanımlık kurtarma kodunu ekleyin. Kurtarma doğrulamayı kapatır. Aynı IP’den aynı kullanıcı adına altı başarısız denemeden sonra o ikiliye artan bekleme uygulanır. IP başına ayrı bir sınır da vardır. `429` yanıtındaki `Retry-After` saniye cinsindendir.
 
+Tanınmayan IP’lerden aynı hesaba son beş dakikada toplam 12 hatalı parola veya ikinci adım denemesi gelirse sonraki tanınmayan adresler `429` alır. Reddedilen `429` istekleri süreyi uzatmaz ve kurtarma kodunu tüketmez. Tüm giriş adımlarını tamamlayan son sekiz farklı istemci IP’si en fazla 30 gün yalnızca bu toplam sınırdan muaftır. Güvenilir vekilin kendi adresi bu listeye eklenmez. Sayaçlar ve tanınan adresler merkezin belleğindedir. [Hesap kurtarma](SORUN-GIDERME.md#hesap-kurtarma) yalnızca yerel komutla yapılır.
+
 - `GET /session/mfa` oturum sahibinin `enabled` durumunu verir.
 - `POST /session/mfa/setup` gövdesi `{"current":"…"}` olmalıdır. Dönen `secret` aynı oturuma beş dakika bağlı kalır.
 - `PUT /session/mfa` için `{"enabled":true,"current":"…","code":"…"}` gönderin. Başarılı yanıttaki `recovery` yalnızca bir kez gösterilir. Kapatmak için `enabled` değerini `false` yaparak yeni bir uygulama kodu girin. Zaman adımı 30 saniyedir. Kullanılan adım kabul edilmez. Değişiklik diğer oturumları kapatır.

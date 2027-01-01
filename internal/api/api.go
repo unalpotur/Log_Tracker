@@ -34,6 +34,8 @@ var schema string
 type Server struct {
 	proxies             []netip.Prefix
 	accountAttempts     map[loginOrigin]loginLimit
+	unfamiliarFailures  map[string][]time.Time
+	knownSignIns        map[string][]confirmedAddress
 	enrollments         map[int64]enrollment
 	readers             *sql.DB
 	db                  *sql.DB
@@ -97,6 +99,8 @@ func Open(path, password string, demo bool) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{db: db, proxies: proxies, accountAttempts: map[loginOrigin]loginLimit{}, enrollments: map[int64]enrollment{}, password: sha256.Sum256([]byte(password)), demo: demo, sessions: map[string]panelSession{}, loginAttempts: map[string][]time.Time{}}
+	s.unfamiliarFailures = make(map[string][]time.Time)
+	s.knownSignIns = make(map[string][]confirmedAddress)
 	s.analyzer = analysis.New(os.Getenv("LOGSCOPE_AI_SOCKET"), demo)
 	s.logUpdates = make(chan struct{})
 	s.previews = make(map[string]cleanupPreview)

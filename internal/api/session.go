@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -154,7 +153,7 @@ const passwordHint = "Parola en az 4 karakter, en fazla 1024 bayt olmalı."
 // Called with accessMu held. Reserve the attempt before the expensive hash.
 // A successful sign-in cannot clear failures against other accounts.
 func (s *Server) allowAttempt(w http.ResponseWriter, r *http.Request, username string) (func(), bool) {
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip := loginIP(r)
 	t := time.Now()
 	for host, times := range s.loginAttempts {
 		for len(times) > 0 && t.Sub(times[0]) > time.Minute {
@@ -196,6 +195,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if r.Context().Err() != nil {
 		return
 	}
+	ip := loginIP(r)
+	reject, ok := s.signInWindow(w, req.Username, ip, time.Now())
+	if !ok {
+		return
+	}
 	success, ok := s.allowAttempt(w, r, req.Username)
 	if !ok {
 		return
@@ -216,30 +220,27 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		valid = verifyPassword(req.Password, hash) && enabled
 	}
+	reason := "Kullanıcı adı veya parola hatalı."
 	if valid {
 		var err error
 		valid, err = s.verifyFactor(r, u, strings.TrimSpace(req.Code))
 		if failed(w, err) {
 			return
 		}
-		if !valid {
-			e := auditFor(r, identity{}, "session.login")
-			e.Outcome, e.Status = "rejected", 401
-			s.recordAudit(e)
-			fail(w, 401, "Yeni bir doğrulama kodu veya kurtarma kodu girin.")
-			return
-		}
+		reason = "Yeni bir doğrulama kodu veya kurtarma kodu girin."
 	}
 	if !valid {
+		reject()
 		e := auditFor(r, identity{}, "session.login")
 		e.Outcome, e.Status = "rejected", 401
 		s.recordAudit(e)
-		fail(w, 401, "Kullanıcı adı veya parola hatalı.")
+		fail(w, 401, reason)
 		return
 	}
 	success()
 	s.recordAudit(auditFor(r, u, "session.login"))
 	t := time.Now()
+	s.rememberSignIn(u, ip, t)
 	key := secret()
 	old, _ := r.Cookie("logscope")
 	s.mu.Lock()
@@ -261,6 +262,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 func (s *Server) revoke(ids map[int64]bool) {
 	if len(ids) == 0 {
 		return
+	}
+	for name, addresses := range s.knownSignIns {
+		if len(addresses) > 0 && ids[addresses[0].userID] {
+			delete(s.knownSignIns, name)
+		}
 	}
 	s.mu.Lock()
 	for key, session := range s.sessions {

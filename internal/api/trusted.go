@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,8 +66,7 @@ func (s *Server) forwarded(r *http.Request) *http.Request {
 	return r
 }
 
-// A failed password must not reserve the account on somebody else's
-// connection. Only the address resolved by forwarded() participates.
+// Only the address resolved by forwarded() participates in sign-in limits.
 type loginOrigin struct{ username, ip string }
 type loginLimit struct {
 	failures int
@@ -74,15 +74,84 @@ type loginLimit struct {
 	until    time.Time
 }
 
-func (s *Server) reserveAccount(w http.ResponseWriter, username, ip string, t time.Time) (func(), bool) {
+func loginName(username string) string {
 	name := strings.ToLower(strings.TrimSpace(username))
 	if name == "" {
-		name = owner.Username
+		return owner.Username
 	}
 	if len(name) > 48 {
-		name = "invalid-name"
+		return ""
 	}
-	key := loginOrigin{name, ip}
+	return name
+}
+
+func loginIP(r *http.Request) string {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return ""
+	}
+	return peer.Addr().Unmap().String()
+}
+
+const (
+	loginWindow = 5 * time.Minute
+	addressTTL  = 30 * 24 * time.Hour
+)
+
+type confirmedAddress struct {
+	userID int64
+	ip     string
+	at     time.Time
+}
+
+// Called under accessMu after password and any required factor have passed.
+// Never remember a configured proxy itself when client resolution failed.
+func (s *Server) rememberSignIn(u identity, ip string, t time.Time) {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || s.trusted(addr) {
+		return
+	}
+	known := slices.DeleteFunc(s.knownSignIns[u.Username], func(a confirmedAddress) bool {
+		return a.ip == ip || a.userID != u.ID || t.Sub(a.at) >= addressTTL
+	})
+	if len(known) >= 8 {
+		known = known[1:]
+	}
+	s.knownSignIns[u.Username] = append(known, confirmedAddress{u.ID, ip, t})
+}
+
+// accessMu serializes this check through authentication. Charge only rejected
+// credentials. A 429 cannot prolong the window, and a familiar address skips
+// only this aggregate check, never the per-IP or per-origin checks.
+func (s *Server) signInWindow(w http.ResponseWriter, username, ip string, t time.Time) (reject func(), ok bool) {
+	name := loginName(username)
+	for _, a := range s.knownSignIns[name] {
+		if a.ip == ip && t.Sub(a.at) < addressTTL {
+			return func() {}, true
+		}
+	}
+	for user, times := range s.unfamiliarFailures {
+		for len(times) > 0 && t.Sub(times[0]) >= loginWindow {
+			times = times[1:]
+		}
+		if len(times) == 0 {
+			delete(s.unfamiliarFailures, user)
+		} else {
+			s.unfamiliarFailures[user] = times
+		}
+	}
+	times := s.unfamiliarFailures[name]
+	if len(times) >= 12 {
+		remaining := times[0].Add(loginWindow).Sub(t)
+		w.Header().Set("Retry-After", strconv.Itoa(int((remaining+time.Second-1)/time.Second)))
+		fail(w, 429, "Bu hesap için çok fazla giriş denemesi yapıldı. Biraz bekleyip tekrar deneyin.")
+		return nil, false
+	}
+	return func() { s.unfamiliarFailures[name] = append(times, t) }, true
+}
+
+func (s *Server) reserveAccount(w http.ResponseWriter, username, ip string, t time.Time) (func(), bool) {
+	key := loginOrigin{loginName(username), ip}
 	for name, b := range s.accountAttempts {
 		if t.Sub(b.last) > 30*time.Minute {
 			delete(s.accountAttempts, name)

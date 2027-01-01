@@ -8,6 +8,8 @@ Bir alarmı veya log satırını açıp **Analiz et** seçerek [olası nedeni ve
 
 [Erişim yönetimi](docs/KURULUM.md#kullanıcılar-ve-müşteri-grupları) ile her kullanıcıya kendi hesabını verin. Operatörler ve izleyiciler yalnızca sorumlu oldukları müşteri gruplarındaki ajanları görür. Yöneticiler panelde yapılan değişiklikleri [denetim günlüğünde](docs/KURULUM.md#denetim-günlüğü) inceleyebilir.
 
+[İki adımlı girişi](docs/KURULUM.md#iki-adımlı-giriş) etkinleştirdiğinizde kurtarma kodunu güvenli bir yerde saklayın. Cihaz ve kod birlikte kaybolursa sunucu yöneticisi [yerel kurtarma işlemini](docs/SORUN-GIDERME.md#hesap-kurtarma) uygulayabilir. [Mesaj maskelemesini](docs/ISLETIM.md#mesaj-maskeleme) örnek bir kayıtla deneyebilirsiniz.
+
 **İlk sürüm** — Linux amd64 ve arm64. Merkezde Go API, gömülü React paneli ve yerel diskte SQLite bulunur. **Ajan kur** ekranından IP, kullanıcı adı ve SSH parolası veya özel anahtarla tek bir Linux makinesine kurulum yapabilirsiniz. Merkez kurulumdan sonra SSH bağlantısını kapatır. Takip için ajan kendi HTTPS bağlantısını açar. Ajan gelen bağlantılar için port açmaz. Merkeze ulaşamadığında seçili kaynakları [yerel log kuyruğuna](docs/KURULUM.md#yerel-log-kuyruğu) yazabilir.
 
 [Geliştirme fazları](PLAN.md) · [API ve örnek istekler](docs/API.md) · [Pilot kontrol listesi](docs/PILOT.md)

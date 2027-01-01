@@ -24,18 +24,28 @@ type masker struct {
 
 var (
 	fieldName    = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.-]{0,47}$`)
-	secretValues = valuePattern(`(?:[\p{L}\p{N}_.-]+[_.-]pass|(?:[\p{L}\p{N}_.-]+[_.-])?(?:password|passwd|passphrase|pwd|parola|ş[iİ]fre|(?:secret|encryption|signing)[-_]?key|pgpassword|(?:x[-_]?)?api[-_]?key|(?:(?:access|refresh|id|auth|api)[-_]?)?token|(?:client[-_]?)?secret|(?:proxy-)?authorization|private[-_]?key|access[-_]?key(?:[-_]?id)?))|(?-i:[a-zA-Z0-9_.-]+(?:Password|Passwd|Token|Secret|PrivateKey|AccessKey|ApiKey))`)
+	secretValues = valuePattern(`(?:[\p{L}\p{N}_.-]+[_.-]pass|(?:[\p{L}\p{N}_.-]+[_.-])?(?:password|passwd|passphrase|pwd|parola|ş[iİ]fre|(?:secret|encryption|signing|app)[-_]?key|secret[-_]?key[-_]?base|pgpassword|(?:x[-_]?)?api[-_]?key|(?:(?:access|refresh|id|auth|api)[-_]?)?token|(?:client[-_]?)?secret|(?:proxy-)?authorization|private[-_]?key|access[-_]?key(?:[-_]?id)?))|(?-i:[a-zA-Z0-9_.-]+(?:Password|Passwd|Token|Secret|PrivateKey|AccessKey|ApiKey))`)
 	jwtValue     = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[a-zA-Z0-9_-]+`)
 	awsID        = regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)
 	mysqlTool    = regexp.MustCompile(`\b(?i:mysql|mariadb)[a-zA-Z-]*\b`)
 	// Attached values are always sensitive. For separated values, ignore
 	// options, redirects and absolute paths and keep quoted words together.
-	mysqlShort    = regexp.MustCompile(`[ \t]-p(?:[ \t]*(?:"(?:[^"\\\r\n]|\\.)*(?:"|\\?$)|'(?:[^'\\\r\n]|\\.)*(?:'|\\?$))|[^\s;|]+|[ \t]+[^\s;|&<>/-][^\s;|]*)`)
-	containerName = regexp.MustCompile(`\b(?:docker|podman)\s+(?:run|create)\b.*\s--(?:name|hostname|network-alias)(?:=|\s+)["']?$`)
-	publishedPort = regexp.MustCompile(`^(?:(?:\d{1,3}\.){3}\d{1,3}:)?\d{1,5}:\d{1,5}(?:/(?:tcp|udp|sctp))?(?:["'}\]]+)?$`)
-	authScheme    = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[a-z0-9._~+/=-]+`)
-	userinfo      = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s?#]+@`)
-	emailAddress  = regexp.MustCompile(`(?i)[a-z0-9.!#$%'*+/^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
+	mysqlShort        = regexp.MustCompile(`[ \t]-p(?:[ \t]*(?:"(?:[^"\\\r\n]|\\.)*(?:"|\\?$)|'(?:[^'\\\r\n]|\\.)*(?:'|\\?$))|[^\s;|]+|[ \t]+[^\s;|&<>/-][^\s;|]*)`)
+	containerName     = regexp.MustCompile(`\b(?:docker|podman)\s+(?:run|create)\b.*\s--(?:name|hostname|network-alias)(?:=|\s+)["']?$`)
+	publishedPort     = regexp.MustCompile(`^(?:(?:\d{1,3}\.){3}\d{1,3}:)?\d{1,5}:\d{1,5}(?:/(?:tcp|udp|sctp))?(?:["'}\]]+)?$`)
+	slackHook         = regexp.MustCompile(`(?i)(\bhttps?:\\?/\\?/hooks\.slack(?:-gov)?\.com\\?/(?:services|triggers)\\?/)[^\s"'<>|,;}\]]+`)
+	credentialCommand = regexp.MustCompile(`(?:^|[\s/:"'=;&|])(?:/(?:[\w.-]+/)*)?(redis-cli|sshpass|curl)[ \t]`)
+	credentialFlag    = map[string]*regexp.Regexp{
+		"sshpass":   regexp.MustCompile(`^-p[ \t]*`),
+		"redis-cli": regexp.MustCompile(`^(?:-a[ \t]*|--pass(?:=|[ \t]+))`),
+		"curl":      regexp.MustCompile(`^(?:-[sSfLkivqIO]*u[ \t]*|--user(?:=|[ \t]+))`),
+	}
+	// A word can contain multiple shell-quoted parts, e.g. name:"two words".
+	// Support escaped quotes in JSON command strings and truncated values.
+	commandPart  = regexp.MustCompile(`^(?m:[^\s\\'";|&<>]+|\\"(?:[^\\\r\n]|\\[^"\r\n])*(?:\\"|\\?$)|\\[^\r\n]|"(?:[^"\\\r\n]|\\.)*(?:"|\\?$)|'(?:[^'\\\r\n]|\\.)*(?:'|\\?$))`)
+	authScheme   = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[a-z0-9._~+/=-]+`)
+	userinfo     = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s?#]+@`)
+	emailAddress = regexp.MustCompile(`(?i)[a-z0-9.!#$%'*+/^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
 )
 
 // Match literal field names, with optional JSON/shell quotes. Keep the key,
@@ -111,6 +121,73 @@ func maskMySQL(text string) string {
 	return out.String()
 }
 
+func commandWordLen(text string, outer byte) int {
+	n := 0
+	for n < len(text) {
+		// Retain the surrounding log field and anything after it. A quote
+		// immediately after user: starts the password, even if truncated.
+		if n > 0 && text[n-1] != ':' && (text[n] == '"' || text[n] == '\'') &&
+			(n+1 == len(text) || strings.IndexByte(",}]", text[n+1]) >= 0 ||
+				text[n] == outer && strings.IndexByte(" \t\r\n", text[n+1]) >= 0) {
+			break
+		}
+		part := commandPart.FindString(text[n:])
+		if part == "" {
+			break
+		}
+		n += len(part)
+	}
+	return n
+}
+
+// The same flag can mean different things in different programs. For
+// sshpass -p secret ssh -p 2222, keep the SSH port visible.
+func maskCommandCredentials(text string) string {
+	if !strings.Contains(text, "-") || (!strings.Contains(text, "curl") && !strings.Contains(text, "redis-cli") && !strings.Contains(text, "sshpass")) {
+		return text
+	}
+	var out strings.Builder
+	copied := 0
+	for pos := 0; pos < len(text); {
+		m := credentialCommand.FindStringSubmatchIndex(text[pos:])
+		if m == nil {
+			break
+		}
+		outer := text[pos+m[0]]
+		tool := text[pos+m[2] : pos+m[3]]
+		pos += m[3]
+		for pos < len(text) && (text[pos] == ' ' || text[pos] == '\t') {
+			pos = len(text) - len(strings.TrimLeft(text[pos:], " \t"))
+			flag := credentialFlag[tool].FindString(text[pos:])
+			pos += len(flag)
+			size := commandWordLen(text[pos:], outer)
+			if size == 0 {
+				break
+			}
+			if flag == "" {
+				arg := text[pos : pos+size]
+				if arg == "--" || (tool == "sshpass" && !strings.HasPrefix(arg, "-")) {
+					break
+				}
+				pos += size
+				continue
+			}
+			out.WriteString(text[copied:pos])
+			out.WriteString("***")
+			pos += size
+			copied = pos
+			if tool == "sshpass" {
+				break
+			}
+		}
+	}
+	if copied == 0 {
+		return text
+	}
+	out.WriteString(text[copied:])
+	return out.String()
+}
+
 func (m masker) apply(text string) string {
 	const replacement = `$1$2$3***$2$3`
 	if m.credentials {
@@ -118,6 +195,8 @@ func (m masker) apply(text string) string {
 		text = cookieLine.ReplaceAllString(text, "***")
 		text = jwtValue.ReplaceAllString(text, "***")
 		text = awsID.ReplaceAllString(text, "***")
+		text = slackHook.ReplaceAllString(text, `$1***`)
+		text = maskCommandCredentials(text)
 		text = maskMySQL(text)
 		text = secretValues.ReplaceAllString(text, replacement)
 		text = authScheme.ReplaceAllString(text, `$1***`)

@@ -42,7 +42,14 @@
 | 25. Bildirim teslimi | Uygulandı | Müşteri hedefleri, Telegram, webhook ve dış sağlık kontrolü |
 | 26. Oturum ve sunucu güvenliği | Uygulandı | Sistem servisini hedef dağıtımda doğrula |
 | 27. Veri ömrü ve bakım | Uygulandı | Hedef sistemde yedekleme zamanlayıcısını ve SSH yetkilerini doğrula |
-| 28. Kalite denetimleri | Uygulandı | GitHub üzerinde ilk CI çalışmasını ve hedef ortam pilotlarını izle |
+| 28. Kalite denetimleri | Uygulandı | Hedef ortam pilotlarını izle |
+| 29. Giriş güvenliği, kurtarma ve maskeleme | Uygulandı | Giriş sınırlarını ve kurumun log biçimlerini pilotta izle |
+| 30. Merkez diski ve yedekler | Planlandı | Yedek rotasyonu, geri yükleme ve disk alarmı |
+| 31. Toplu ajan güncelleme | Planlandı | Sürüm karşılaştırması ve aşamalı dağıtım |
+| 32. Dosya takibi | Planlandı | Dosya rotasyonu ve kalıcı okuma konumu |
+| 33. Kubernetes ölçümleri | Planlandı | Pod ve konteyner bazında CPU, bellek ve GPU |
+| 34. Arşiv performansı | Planlandı | Büyük veriyle sorgu ve temizlik ölçümleri |
+| 35. İlişkili alarmlar ve analiz | Planlandı | Ortak nedenleri gösteren kanıtlar ve isteğe bağlı model analizi |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -330,5 +337,20 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - SSH kurulum önkoşullarını, kimlik kontrolünü, parola istemini ve aktarım sonucunu komut çalıştırmayan yerel bir eşle test et. Bildirimlerde kanal sınırları ve anahtarların geri yüklenmesini kontrol et.
 - Başarısız kanal yazma ve yavaş arama testlerini sürekli çalıştır. Bağlantı kesintisinde aynı uyarıyı tek kez göster. İstemcinin iptal ettiği sorguları veritabanı hatası olarak kaydetme.
 - Biçimi `web/.prettierrc` ile sabitle. Kurulum, işletim ve sorun giderme kılavuzlarını ayrı paketle. Dağıtım lisansı hakkında karar proje sahibine aittir.
+
+## Faz 29 — Giriş güvenliği, hesap kurtarma ve maskeleme
+
+- Farklı adreslerden aynı hesaba yapılan başarısız girişleri birlikte sınırla. Daha önce giriş yapmış adreslerin parola, ikinci adım ve IP denetimlerini koru.
+- Doğrulama cihazı ve kurtarma kodu kaybolursa merkez kapalıyken yalnızca seçilen hesabın ikinci adımını kaldır. İşlemi denetim günlüğüne yaz. Hata halinde tüm işlemi geri al.
+- Kimlik bilgisi maskelemesi açıkken uygulama anahtarlarını, Slack webhook adreslerini ve yaygın Redis, SSH ve curl komutlarındaki parolaları gizle. Eski kayıtlara ve kayıtlı tercihlere dokunma.
+
+## Sonraki fazların kabul ölçütleri
+
+- **30** — Paketle kurulan merkezde yedeklerin yaşı, boyutu ve son doğrulama sonucu görülebilir. Başarısız yedek eskileri silmez. Disk doluluğu ve yedekleme hatası ayrı izlenir.
+- **31** — Güncel olmayan ajanlar seçilebilir. İlk grupta envanter doğrulanmadan dağıtım ilerlemez. Ajan kimliği ve takipleri korunur.
+- **32** — İzin verilen dosyalarda yeniden başlatma, yeniden adlandırma ve kısaltma davranışı test edilir. Erişim kapsamı açıkça sınırlandırılır.
+- **33** — Ölçümler namespace ve pod ile eşleştirilir. Ölçüm kaynağı ya da izin eksikse nedeni gösterilir.
+- **34** — Aynı yükte sorgu gecikmesi, disk kullanımı ve yeni kayıt alımı temizlik öncesinde ve sırasında karşılaştırılır.
+- **35** — Birlikte görülen alarmlar dayanaklarıyla sunulur. Müşteri grupları birbirinden ayrı kalır. Model kapalıyken kural tabanlı alarmlar çalışır.
 
 Her faz testlerden sonra ayrı olarak commit edilip gönderilir.

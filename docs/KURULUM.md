@@ -109,6 +109,8 @@ Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etki
 
 Aynı kullanıcı adı ve aynı istemci IP adresi için altıncı başarısız denemeden itibaren bekleme süresi 15 saniyeden başlayıp 16 dakikaya kadar çıkar. IP başına dakikada sekiz başarısız giriş sınırı da geçerlidir. Aynı dış IP’yi paylaşan istemciler bu sınırı birlikte kullanır. Ters vekil arkasında gerçek istemci adresini yalnızca güvenilir vekiller üzerinden iletin.
 
+Farklı adreslerden aynı hesabı hedefleyen denemelere [ek bir sınır](API.md#panel-oturumu) uygulanır. Tanınmayan adreslerden beş dakika içinde toplam 12 başarısız denemeden sonra yeni bir adresten giriş gecikebilir. Başarılı giriş yaptığınız son sekiz IP en çok 30 gün bu ek sınırın dışında kalır. Merkez yeniden başladığında bu bilgiler silinir. Hem cihazı hem kurtarma kodunu kaybettiyseniz [hesap kurtarma adımlarını](SORUN-GIDERME.md#hesap-kurtarma) izleyin.
+
 ### Denetim günlüğü
 
 Yönetici hesabıyla **Erişim yönetimi → Denetim günlüğü** yolunu izleyin veya panelde `/#audit` adresini açın. Telefonda erişim sayfasındaki saat simgesine dokunun. Kullanıcı, hedef adı veya bağlantı IP’siyle arayın. İşlem türü, sonuç ve tarih aralığını birlikte seçebilirsiniz. Bir satırı açtığınızda kullanıcının işlem anındaki rolünü, ilgili kayıt numaralarını ve varsa değişiklik özetini görürsünüz.

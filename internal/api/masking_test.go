@@ -2,6 +2,7 @@ package api
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -196,6 +197,89 @@ func TestMySQLColonValuesMaskedBeforePersistence(t *testing.T) {
 			t.Fatal("expected two events in " + relation)
 		}
 		if n := f.n("SELECT count(*) FROM " + relation + " WHERE message LIKE '%123:example%' OR message LIKE '%123456%'"); n != 0 {
+			t.Errorf("unmasked values in %s (%d rows)", relation, n)
+		}
+	}
+}
+
+func TestApplicationAndCommandCredentials(t *testing.T) {
+	m := masker{credentials: true}
+	for _, tc := range [][2]string{
+		{"SECRET_KEY_BASE=fixture APP_KEY=base64:fixture==", "SECRET_KEY_BASE=*** APP_KEY=***"},
+		{`{"secret_key_base":"fixture","app-key":"fixture","app_key_id":"ok"}`, `{"secret_key_base":"***","app-key":"***","app_key_id":"ok"}`},
+		{"rails.secret_key_base='fixture x' normal_key=ok", "rails.secret_key_base='***' normal_key=ok"},
+		{"redis-cli -a 'fixture x\nnext", "redis-cli -a ***\nnext"},
+		{"redis-cli -h cache -a fixture PING", "redis-cli -h cache -a *** PING"},
+		{"redis-cli -afixture; redis-cli --pass='fixture x' get key", "redis-cli -a***; redis-cli --pass=*** get key"},
+		{`sshpass -p'fixture ; x' ssh -p 2222 node`, "sshpass -p*** ssh -p 2222 node"},
+		{`sshpass -p "fixture \" x" ssh node`, "sshpass -p *** ssh node"},
+		{"curl -sS -u user:fixture https://example.org", "curl -sS -u *** https://example.org"},
+		{`curl -u'user:fixture value' -uother:fixture https://example.org`, "curl -u*** -u*** https://example.org"},
+		{`curl --user user:"fixture value" https://example.org`, "curl --user *** https://example.org"},
+		{`curl --user=user:fixture\ value https://example.org`, "curl --user=*** https://example.org"},
+		{`{"cmd":"curl -u user:fixture","ms":17}`, `{"cmd":"curl -u ***","ms":17}`},
+		{`cmd="curl -u user:fixture" Failed to connect to 192.168.1.5`, `cmd="curl -u ***" Failed to connect to 192.168.1.5`},
+		{`cmd='redis-cli -a fixture' connection failed`, `cmd='redis-cli -a ***' connection failed`},
+		{`cmd='/usr/bin/redis-cli -afixture' connection failed`, `cmd='/usr/bin/redis-cli -a***' connection failed`},
+		{`cmd="curl -u user:\" fixture value\"" connection failed`, `cmd="curl -u ***" connection failed`},
+		{`{"cmd":"curl -u user:fixture" , "status":"Failed to connect"}`, `{"cmd":"curl -u ***" , "status":"Failed to connect"}`},
+		{`cmd="curl -u user:' fixture value'" connection failed`, `cmd="curl -u ***" connection failed`},
+		{`cmd='curl -u user:" fixture value"' connection failed`, `cmd='curl -u ***' connection failed`},
+		{`curl -u user:" fixture value`, `curl -u ***`},
+		{`{"cmd":"curl -u user:\" fixture value`, `{"cmd":"curl -u ***`},
+		{`{"cmd":"curl -u \"user:fixture value\" https://example.org"}`, `{"cmd":"curl -u *** https://example.org"}`},
+		{`curl -sSu user:fixture https://example.org`, `curl -sSu *** https://example.org`},
+		{`redis-cli --pass fixture ping && sshpass -pfixture ssh -p 2222 host`, `redis-cli --pass *** ping && sshpass -p*** ssh -p 2222 host`},
+		{`{"hook":"https:\/\/hooks.slack.com\/services\/TXX\/BYY\/fixture"}`, `{"hook":"https:\/\/hooks.slack.com\/services\/***"}`},
+		{`{"cmd":"curl -u user:fixture"}`, `{"cmd":"curl -u ***"}`},
+		{`curl -H "x: a && b" -u 'user:fixture x' | sort -u data`, `curl -H "x: a && b" -u *** | sort -u data`},
+		{`/usr/bin/redis-cli -a "fixture x`, "/usr/bin/redis-cli -a ***"},
+		{`https://hooks.slack.com/services/TXX/BYY/fixture?value=fixture`, `https://hooks.slack.com/services/***`},
+		{`{"url":"https://hooks.slack-gov.com/services/TXX/BYY/fixture"}`, `{"url":"https://hooks.slack-gov.com/services/***"}`},
+		{`https://hooks.slack.com/triggers/TXX/BYY/fixture`, `https://hooks.slack.com/triggers/***`},
+	} {
+		if got := m.apply(tc[0]); got != tc[1] {
+			t.Errorf("%q got %q want %q", tc[0], got, tc[1])
+		}
+		if got := (masker{}).apply(tc[0]); got != tc[0] {
+			t.Errorf("unexpected mask when disabled: %q", got)
+		}
+	}
+	for _, input := range []string{
+		"app_key_id=ok secret_key_base_version=1 normal_app_key_name=plain",
+		"mycurl -u normal redis-cli-helper -a 10 ssh -p 2222",
+		"curl -A agent --upload-file archive.zip",
+		"curl --url https://example.org && sort -u data",
+		"redis-cli PING; ls -a data",
+		"sshpass -e ssh -p 2222 node",
+		"https://hooks.slack.com/help https://hooks.slack.com.example.org/services/a/b/c",
+	} {
+		if got := m.apply(input); got != input {
+			t.Errorf("unexpected mask: %q became %q", input, got)
+		}
+	}
+}
+
+func TestApplicationCommandAndWebhookPersistence(t *testing.T) {
+	f := start(t, ":memory:")
+	at := now() - minute
+	key := watchForTest(t, f, at)
+	batch := model.Batch{SourceID: 1, From: at, To: at + 10}
+	for i, msg := range []string{
+		"ERROR SECRET_KEY_BASE=fixture1 APP_KEY=fixture2",
+		"ERROR redis-cli -a fixture3 get key",
+		"ERROR sshpass -p'fixture4 additional' ssh node",
+		"ERROR curl -u user:fixture5 https://example.org",
+		"ERROR hook https://hooks.slack.com/services/TXX/BYY/fixture6",
+	} {
+		batch.Events = append(batch.Events, model.Event{At: at + int64(i), UID: strconv.Itoa(i), Message: msg})
+	}
+	f.call("POST", "agent/batch", batch, key, 200, nil)
+	for _, relation := range []string{"logs", "alarms"} {
+		if f.n("SELECT count(*) FROM "+relation) != len(batch.Events) {
+			t.Fatal("missing records in " + relation)
+		}
+		if n := f.n("SELECT count(*) FROM " + relation + " WHERE message LIKE '%fixture%' OR message LIKE '%additional%' OR message NOT LIKE '%***%'"); n != 0 {
 			t.Errorf("unmasked values in %s (%d rows)", relation, n)
 		}
 	}

@@ -202,6 +202,7 @@ func (s *Server) mfa(w http.ResponseWriter, r *http.Request) {
 	}
 	success()
 	delete(s.enrollments, u.ID)
+	delete(s.knownSignIns, u.Username)
 	s.mu.Lock()
 	for k, v := range s.sessions {
 		if v.ID == u.ID && k != c.Value {

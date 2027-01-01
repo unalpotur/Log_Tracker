@@ -27,7 +27,19 @@ func main() {
 	publicURL := flag.String("public-url", os.Getenv("LOGSCOPE_PUBLIC_URL"), "Ajanların erişebildiği HTTPS adresi")
 	caFile := flag.String("agent-ca", os.Getenv("LOGSCOPE_AGENT_CA"), "Ajana iletilecek açık HTTPS CA sertifikası")
 	backup := flag.String("backup", "", "doğrulanmış SQLite yedeği için yeni dosya veya mevcut dizin")
+	resetMFA := flag.String("reset-mfa", "", "merkez kapalıyken iki adımlı doğrulaması sıfırlanacak kullanıcı")
+	confirmMFA := flag.String("confirm-reset-mfa", "", "sıfırlamayı onaylamak için aynı kullanıcı adını tekrarlayın")
 	flag.Parse()
+	if requested, err := mfaResetRequested(flag.CommandLine); err != nil {
+		log.Fatal(err)
+	} else if requested {
+		syscall.Umask(0077)
+		if err = api.ResetMFAOffline(*path, *resetMFA, *confirmMFA); err != nil {
+			log.Fatal(err)
+		}
+		log.Print("İki adımlı doğrulama sıfırlandı. Merkez açılınca mevcut parolayla giriş yapıp doğrulamayı yeniden kurun.")
+		return
+	}
 	if *backup != "" {
 		if *demo {
 			log.Fatal("demo yedeklenemez")
@@ -139,4 +151,29 @@ func main() {
 	}
 	<-done
 	workers.Wait()
+}
+
+// Even a reset with empty arguments must never start the server or act on
+// the default database. Only the three recovery flags may be supplied.
+func mfaResetRequested(fs *flag.FlagSet) (bool, error) {
+	var db, reset, confirm, other bool
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "db":
+			db = true
+		case "reset-mfa":
+			reset = true
+		case "confirm-reset-mfa":
+			confirm = true
+		default:
+			other = true
+		}
+	})
+	if !reset && !confirm {
+		return false, nil
+	}
+	if !db || !reset || !confirm || other || fs.NArg() != 0 {
+		return false, errors.New("Yalnızca -db DOSYA -reset-mfa KULLANICI -confirm-reset-mfa KULLANICI seçeneklerini kullanın.")
+	}
+	return true, nil
 }
