@@ -80,3 +80,39 @@ func TestNormalizeAlertBurst(t *testing.T) {
 		t.Fatal("burst not grouped")
 	}
 }
+
+func TestProseFailuresOpenFourAlarms(t *testing.T) {
+	f := start(t, ":memory:")
+	at := now() - minute
+	key := watchForTest(t, f, at)
+	f.call("PUT", "notifications/webhook", notify.Config{Enabled: true, URL: "https://example.org/test"}, "", 200, nil)
+	batch := model.Batch{SourceID: 1, From: at, To: at + 10}
+	for i, message := range []string{
+		"Failed to connect to 192.168.1.104:5432",
+		"[2026-12-31 18:22:14] ERROR failed to connect to 192.168.1.5",
+		"2026-12-31 18:22:14,123 - app - ERROR - failed to connect to 192.168.1.5",
+		"Failed to delete order 123",
+	} {
+		batch.Events = append(batch.Events, model.Event{UID: fmt.Sprint(i), At: at + int64(i), Message: message})
+	}
+	f.call("POST", "agent/batch", batch, key, 200, nil)
+	logs, alarms, jobs := f.n("SELECT count(*) FROM logs WHERE level='error'"), f.n("SELECT count(*) FROM alarms WHERE resolved IS NULL"), f.n("SELECT count(*) FROM deliveries WHERE state='pending'")
+	if logs != 4 || alarms != 4 || jobs != 4 {
+		t.Fatalf("error logs=%d open alarms=%d pending deliveries=%d", logs, alarms, jobs)
+	}
+}
+
+func TestHTTPAndLevelBoundaries(t *testing.T) {
+	for msg, want := range map[string]string{
+		"Failed to get job 321": "error", "Failed to connect /api 192.168.1.1": "error",
+		"Trace exporter failed to connect": "error", "Debug endpoint failed": "error",
+		"DEBUG query failed": "info", "[trace] failed": "info", "debug: failed": "info",
+		"GET /failed 200": "info", "GET https://example.org/failed 401": "warning",
+		"OPTIONS * HTTP/1.1 204": "info", "CONNECT proxy.example:443 HTTP/1.1 502": "error",
+		`proxy "GET /error HTTP/2" 200 876`: "info",
+	} {
+		if got := classify("", msg); got != want {
+			t.Errorf("%q: got %s want %s", msg, got, want)
+		}
+	}
+}

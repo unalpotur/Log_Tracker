@@ -15,7 +15,7 @@ var (
 	klogPrefix  = regexp.MustCompile(`^([IWEF])\d{4}[ \t]`)
 	logfmtLevel = regexp.MustCompile(`(?:^|\s)(?:[a-z0-9_.-]+="(?:[^"\\]|\\.)*"|(?:level|lvl|severity|levelname|log\.level)=([^ \t\r\n]+))`)
 	prefixLevel = regexp.MustCompile(`^(?:\d{4}-\d\d-\d\d[t ][0-9:.,+z-]+\s+)?\[?(info|information|debug|trace|notice|warn|warning|error|err|critical|crit|panic|fatal|emerg|severe|kritik|hata|uyari|bilgi)(?:[\s:\]]|$)`)
-	accessLine  = regexp.MustCompile(`(?:^|["\s])(?:get|post|put|delete|patch|head|options|connect|trace)\s+\S+\s+(?:http/[0-9.]+["']?\s+)?([1-5])\d\d\b`)
+	accessLine  = regexp.MustCompile(`(?:^|["\s])(?:get|post|put|delete|patch|head|options|connect|trace)\s+(?:(?:/\S*|\*|https?://\S+)\s+(?:http/\d+(?:\.\d+)?["']?\s+)?|\S+\s+http/\d+(?:\.\d+)?["']?\s+)([1-5])\d\d(?:\s|$)`)
 )
 
 func knownLevel(raw string) string {
@@ -70,8 +70,13 @@ func detectLevel(level, message string) (string, bool) {
 		return map[string]string{"I": "info", "W": "warning", "E": "error", "F": "critical"}[m[1]], true
 	}
 	lower := logtext.Fold(text)
-	if m := prefixLevel.FindStringSubmatch(lower); m != nil {
-		return knownLevel(m[1]), true
+	if m := prefixLevel.FindStringSubmatchIndex(lower); m != nil {
+		token := lower[m[2]:m[3]]
+		// A bare "Trace exporter" or "Debug endpoint" may be prose. These
+		// ASCII tokens follow only ASCII date punctuation and digits.
+		if token != "trace" && token != "debug" || strings.HasPrefix(lower[m[3]:], ":") || strings.HasPrefix(lower[m[3]:], "]") || text[m[2]:m[3]] == strings.ToUpper(token) {
+			return knownLevel(token), true
+		}
 	}
 	if strings.Contains(lower, "=") {
 		for _, match := range logfmtLevel.FindAllStringSubmatch(lower, 128) {
