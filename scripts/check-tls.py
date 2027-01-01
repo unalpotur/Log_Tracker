@@ -1,4 +1,5 @@
 """Smoke-test a built Linux package using a disposable local TLS identity."""
+import configparser
 import contextlib
 import hashlib
 import http.cookiejar
@@ -15,6 +16,27 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+
+def check_daily_backup(binary_dir, root, db):
+    # Simulate the directory alias created by systemd for DynamicUser.
+    unit = configparser.ConfigParser(interpolation=None)
+    unit.read(Path(__file__).resolve().parents[1] / "deploy/logscope-backup.service")
+    service = unit["Service"]
+    assert service["WorkingDirectory"] == "/var/lib/logscope-backups"
+    args = service["ExecStart"].split()
+    assert args[1:] == ["-db", "/var/lib/logscope/logscope.db", "-backup", ".", "-keep-backups", "7"]
+    private = root / "private-backups"
+    private.mkdir(mode=0o700)
+    alias = root / "logscope-backups"
+    alias.symlink_to(private, target_is_directory=True)
+    subprocess.run([binary_dir / "logscope-server", "-db", db, *args[3:]],
+                   cwd=alias, check=True, timeout=20)
+    assert (alias / ".logscope-status").read_text() == "verified"
+    snapshot, = alias.glob("daily-*.db")
+    with contextlib.closing(sqlite3.connect(snapshot)) as saved:
+        assert saved.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert saved.execute("SELECT count(*) FROM agents").fetchone() == (2,)
 
 
 def check(binary_dir, root):
@@ -202,6 +224,7 @@ def check(binary_dir, root):
                 raise AssertionError("Viewer opened " + path)
         metrics = request(f"/api/v1/agents/{agent['id']}/metrics?hours=24")
         assert metrics["samples"] == [sample]
+        check_daily_backup(binary_dir, root, db)
         with contextlib.closing(sqlite3.connect(db)) as original:
             with contextlib.closing(sqlite3.connect(root / "backup.db")) as copy:
                 original.backup(copy)

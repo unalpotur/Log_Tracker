@@ -11,7 +11,10 @@ StateDirectory=logscope logscope-backups
 StateDirectoryMode=0700
 ReadOnlyPaths=/var/lib/logscope
 UMask=0077
-ExecStart=/usr/local/bin/logscope-server -db /var/lib/logscope/logscope.db -backup /var/lib/logscope-backups -keep-backups 7
+# DynamicUser exposes the state directory through a systemd-managed symlink.
+# Enter it first so the backup tool can still reject symlink destinations.
+WorkingDirectory=/var/lib/logscope-backups
+ExecStart=/usr/local/bin/logscope-server -db /var/lib/logscope/logscope.db -backup . -keep-backups 7
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
