@@ -119,6 +119,8 @@ export type KubeResource = {
   recentRestarts: number
   issues?: string[]
   usage?: {
+    local?: boolean
+    processGPU?: boolean
     cpuMilli?: number
     memoryBytes?: number
     gpuPercent?: number

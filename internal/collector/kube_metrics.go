@@ -25,6 +25,7 @@ type kubeMetric struct {
 	Value           string
 }
 type kubeUsage struct {
+	local                  map[string]map[string]*model.Usage
 	rows                   map[string]kubeMetric
 	gpu                    map[string]float64
 	metricsIssue, gpuIssue string
@@ -80,7 +81,7 @@ func quantity(s string) (float64, bool) {
 }
 func fresh(t time.Time) bool { return time.Since(t) < 3*time.Minute && time.Until(t) < time.Minute }
 
-func (u kubeUsage) forNames(names []string, container string) *model.Usage {
+func (u kubeUsage) apiUsage(names []string, container string) *model.Usage {
 	result := &model.Usage{MetricsIssue: u.metricsIssue, GPUIssue: u.gpuIssue}
 	if len(names) == 0 {
 		result.MetricsIssue = "noPods"
@@ -112,7 +113,7 @@ func (u kubeUsage) forNames(names []string, container string) *model.Usage {
 			result.At = m.Timestamp.UnixMilli()
 		}
 		var samples []map[string]string
-		if m.Usage != nil {
+		if m.Usage != nil && container == "" {
 			samples = append(samples, m.Usage)
 		}
 		for _, c := range m.Containers {

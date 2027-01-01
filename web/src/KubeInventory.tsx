@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Layers, Network, ScrollText, Server } from 'lucide-react'
-import { num, type Agent, type Source } from './api'
+import { missing } from './Kubernetes'
+import { num, size, relative, type Agent, type Source } from './api'
 import { Filter } from './ui'
 
 const workloads = ['Deployment', 'DaemonSet', 'StatefulSet']
@@ -111,6 +112,7 @@ function NamespaceGroup({
       </h2>
       {expanded && (
         <>
+          <UsageRows entries={entries} />
           <div className="source-row labels" aria-hidden="true">
             <span>{title === 'kaynak' ? 'Kaynak' : title}</span>
             <span>Durum</span>
@@ -284,5 +286,82 @@ export function KubeInventory({
       ))}
       {!groups.size && <p className="empty">Eşleşen kaynak bulunamadı.</p>}
     </>
+  )
+}
+
+function UsageRows({ entries }: { entries: Entry[] }) {
+  const [open, toggle] = useState(false)
+  const [sort, order] = useState('cpuMilli')
+  const [limit, more] = useState(15)
+  const rows = entries.map((e) => e.source).filter((s) => s.present)
+  if (!rows.length) return null
+  const value = (s: Source) => s.kube?.usage?.[sort as 'cpuMilli' | 'memoryBytes' | 'gpuPercent'] ?? -1
+  return (
+    <div className="kube-usage">
+      <button className="link" aria-expanded={open} onClick={() => toggle(!open)}>
+        {open ? <ChevronDown /> : <ChevronRight />} CPU, RAM ve GPU ölçümleri
+      </button>
+      {open && (
+        <>
+          <Filter name="Ölçümleri sırala" value={sort} onChange={order}>
+            <option value="cpuMilli">En yüksek CPU</option>
+            <option value="memoryBytes">En yüksek RAM</option>
+            <option value="gpuPercent">En yüksek GPU</option>
+          </Filter>
+          <p className="muted">
+            Yerel değerler cgroup v2 sayaçlarından gelir. SM, bu kaynağa bağlı işlemlerden en yüksek GPU
+            işlemci kullanımını gösterir.
+          </p>
+          <ul>
+            {rows
+              .sort((a, b) => value(b) - value(a) || byName(a, b))
+              .slice(0, limit)
+              .map((s) => {
+                const r = s.kube!,
+                  u = r.usage
+                const none = missing[u?.metricsIssue || ''] || 'Ölçüm yok'
+                return (
+                  <li key={s.id}>
+                    <div>
+                      <b>
+                        {r.kind === 'Container' ? r.pod + ' / ' : ''}
+                        {r.name}
+                      </b>
+                      <small>
+                        {r.kind}
+                        {u?.at
+                          ? ' · ' +
+                            (u.local ? 'Yerel' : 'Metrics API') +
+                            ' · ' +
+                            relative(u.at, Date.now())
+                          : ''}
+                      </small>
+                    </div>
+                    <span>
+                      CPU <b>{u?.cpuMilli != null ? num(u.cpuMilli) + ' mCPU' : none}</b>
+                    </span>
+                    <span>
+                      RAM <b>{u?.memoryBytes != null ? size(u.memoryBytes) : none}</b>
+                    </span>
+                    <span>
+                      GPU {u?.processGPU ? 'SM ' : ''}
+                      <b>
+                        {u?.gpuPercent != null
+                          ? '%' + u.gpuPercent.toLocaleString('tr-TR')
+                          : missing[u?.gpuIssue || ''] || 'Ölçüm yok'}
+                      </b>
+                    </span>
+                  </li>
+                )
+              })}
+          </ul>
+          {rows.length > limit && (
+            <button className="secondary" onClick={() => more(limit + 30)}>
+              Daha fazla ölçüm göster
+            </button>
+          )}
+        </>
+      )}
+    </div>
   )
 }

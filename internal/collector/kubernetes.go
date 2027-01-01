@@ -34,6 +34,8 @@ type KubeConfig struct {
 }
 
 type KubeReader struct {
+	points   map[string]cpuPoint
+	local    *nodeSample
 	config   KubeConfig
 	client   *http.Client
 	host     SourceReader
@@ -139,6 +141,7 @@ type kubeContainerState struct {
 	Running *struct{}
 }
 type kubeStatus struct {
+	ContainerID      string
 	Name             string
 	Ready            bool
 	RestartCount     int
@@ -249,6 +252,7 @@ func (k *KubeReader) Discover(ctx context.Context) model.Inventory {
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	k.sampleNode(ctx)
 	defer cancel()
 	if k.config.Nodes {
 		nodes, err := listKube[kubeObject](ctx, k, "/api/v1/nodes")
@@ -370,6 +374,10 @@ func (k *KubeReader) namespace(ctx context.Context, ns string) ([]*kubeTarget, e
 		if m.Namespace != ns || !model.KubeName(m.Name) {
 			continue
 		}
+		if metric, ok := usage.rows[m.Name]; ok && ((metric.Metadata.UID != "" && metric.Metadata.UID != m.UID) || metric.Timestamp.Before(m.CreationTimestamp)) {
+			delete(usage.rows, m.Name)
+		}
+		usage.addLocal(k.local, p)
 		parent := owner(m)
 		pod := create("Pod", m.Name, m.UID)
 		pod.resource.Pod = m.Name

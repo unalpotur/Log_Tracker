@@ -311,3 +311,47 @@ button.kube-name {
     min-height: 44px;
   }
 }
+
+.kube-usage {
+  padding: 4px var(--gap);
+  overflow-wrap: anywhere;
+}
+.kube-usage > .link {
+  min-height: 42px;
+}
+.kube-usage p {
+  margin-block: 8px;
+}
+.kube-usage ul {
+  padding: 0;
+  list-style: none;
+}
+.kube-usage li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  align-items: center;
+}
+.kube-usage small {
+  display: block;
+  color: var(--secondary);
+  margin-top: 4px;
+}
+.kube-usage span {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 850px) {
+  .kube-usage li {
+    grid-template-columns: 1fr 1fr;
+  }
+  .kube-usage li div {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 560px) {
+  .kube-usage li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -4,7 +4,9 @@ import { Modal } from './ui'
 import type { KubeRowView } from './KubeInventory'
 import './kubernetes.css'
 
-const missing: Record<string, string> = {
+export const missing: Record<string, string> = {
+  warming: 'İkinci örnek bekleniyor',
+  noProcess: 'Ölçülebilen GPU işlemi yok',
   forbidden: 'Okuma izni yok',
   unavailable: 'Ölçüm API’sine ulaşılamıyor',
   disabled: 'GPU ölçümü yapılandırılmadı',
@@ -213,19 +215,23 @@ export function KubeDetails({
           <dd>{u?.memoryBytes != null ? size(u.memoryBytes) : noSample}</dd>
         </div>
         <div>
-          <dt>{workload ? 'En yüksek GPU' : 'GPU'}</dt>
+          <dt>
+            {u?.processGPU ? 'En yüksek GPU işlem kullanımı (SM)' : workload ? 'En yüksek GPU' : 'GPU'}
+          </dt>
           <dd>
             {u?.gpuPercent != null
               ? '%' + u.gpuPercent.toLocaleString('tr-TR')
-              : r.kind === 'Container'
-                ? 'Pod düzeyinde ölçülür'
+              : r.kind === 'Container' && u?.gpuIssue === 'disabled'
+                ? 'Konteyner GPU ölçümü yapılandırılmadı'
                 : missing[u?.gpuIssue || ''] || 'Ölçüm yok'}
           </dd>
         </div>
         {!!u?.at && (
           <div>
             <dt>CPU ve RAM örneği</dt>
-            <dd>{when(u.at)}</dd>
+            <dd>
+              {when(u.at)} · {u.local ? 'Yerel cgroup v2' : 'Kubernetes Metrics API'}
+            </dd>
           </div>
         )}
       </dl>

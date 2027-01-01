@@ -653,3 +653,7 @@ Yeni ajan Docker paketlerinde `dockerKey` alanına eşitlemede alınan tam `key`
 Kayıt kimliği aynı kaynak için benzersiz olmalıdır. Büyük aktarımlarda aynı aralığı `partial=true` ile parçalar halinde gönderin. Son pakette `partial=false` olunca okuma konumu `to` değerine taşınır. Boş son paket geçerlidir. Paket üst sınırı 8 MiB, 2.000 olay ve bir saatlik aralıktır. Ajan gönderirken daha küçük parçalara ayırır.
 
 `400` geçersiz veri, `401` eksik veya geçersiz kimlik, `404` bulunamayan nesne, `409` ad çakışması veya geçersiz takip konumu, `415` hatalı içerik türü, `429` çok sayıda başarısız giriş anlamına gelir. Ajan `409` döndüğünde envanteri eşitleyip yeni okuma konumunu kullanır.
+
+### Kubernetes ölçüm kaynağı
+
+`kube.usage.local=true` CPU ve belleğin yerel cgroup v2 sayaçlarından geldiğini belirtir. `processGPU=true` verisi, eşleşen işlemler arasındaki en yüksek SM kullanımını gösterir. `metricsIssue=warming` ikinci CPU örneğinin beklendiğini, `gpuIssue=noProcess` ölçülebilen bir GPU işlemi olmadığını belirtir. Eksik sayılar sıfır olarak yorumlanmamalıdır.

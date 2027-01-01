@@ -18,6 +18,8 @@ func KubeName(s string) bool {
 }
 
 type Usage struct {
+	Local        bool     `json:"local,omitempty"`
+	ProcessGPU   bool     `json:"processGPU,omitempty"`
 	CPU          *int64   `json:"cpuMilli,omitempty"`
 	Memory       *int64   `json:"memoryBytes,omitempty"`
 	GPU          *float64 `json:"gpuPercent,omitempty"`
@@ -85,7 +87,7 @@ func (r KubeResource) Valid() bool {
 			return false
 		}
 		for _, v := range []string{u.MetricsIssue, u.GPUIssue} {
-			if !slices.Contains([]string{"", "disabled", "unavailable", "forbidden", "incomplete", "noPods"}, v) {
+			if !slices.Contains([]string{"", "disabled", "unavailable", "forbidden", "incomplete", "noPods", "warming", "noProcess"}, v) {
 				return false
 			}
 		}
