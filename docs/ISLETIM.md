@@ -177,6 +177,8 @@ Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Lo
 
 **Alarmlar**, **Log arşivi** veya **Canlı loglar** ekranında bir satırı açın. **Hata analizi → Analiz et** seçin. Sonuçta olası neden ve önerilen adımlar görünür. Bağlam varsa **İncelenen diğer kayıtlar** bölümünden hangi satırların kullanıldığını kontrol edebilirsiniz. **İptal et** isteği durdurur. **Yeniden analiz et** o sırada arşivde bulunan kayıtlarla yeni bir değerlendirme yapar.
 
+Alarm analizinde **İlişkili alarmlar** görünürse eşleşme satırını açın. Aynı ajan veya müşteri grubunda beş dakika önce ya da sonra görülen en fazla beş alarmı, zaman farkını ve eşleşme nedenini görebilirsiniz. Örneğin bir sürücü uyumsuzluğu ile aynı makinedeki uygulama hatasını karşılaştırın. Birlikte görülmeleri tek başına neden-sonuç ilişkisi kurmaz. Bu karşılaştırma yerel model kapalıyken de çalışır.
+
 ![Örnek veritabanı alarmı, yerel model açıklaması ve maskelenmiş iki kayıt](analysis.png)
 
 - **Yerel yapay zekâ** olası nedeni açıklar. Belirgin bir hata kalıbı veya sağlık alarmı varsa ona ait kontrol listesi kullanılır. Diğer hatalarda model, yakın uyarı ve hataların desteklediği listeler arasından seçim yapabilir. Önce günlükleri ve ölçümleri karşılaştırın. Model yanılabilir.

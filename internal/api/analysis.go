@@ -95,7 +95,7 @@ func (s *Server) analyze(w http.ResponseWriter, r *http.Request, alarm bool) {
 	if failed(w, err) {
 		return
 	}
-	// The single SQLite connection is released before any model I/O.
+	// The SQLite read transaction is released before any model I/O.
 	result := s.analyzer.Explain(r.Context(), event)
 	if r.Context().Err() != nil {
 		return
@@ -126,23 +126,23 @@ func redactAnalysis(mask masker, text string, limit int) string {
 func (s *Server) analysisInput(ctx context.Context, id int64, alarm bool) (analysis.Input, masker, error) {
 	event := analysis.Input{Nearby: []analysis.Line{}}
 	var mask masker
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.readers.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return event, mask, err
 	}
 	defer tx.Rollback()
-	var source, skip int64
+	var agent, source, skip int64
 	// Read enough text to mask across the displayed boundary without copying
 	// multi-megabyte log lines into the analysis request.
-	q := `SELECT l.source_id,'record',s.kind,l.level,l.time,1,'',substr(l.message,1,8192)
+	q := `SELECT s.agent_id,l.source_id,'record',s.kind,l.level,l.time,1,'',substr(l.message,1,8192)
  FROM logs l JOIN sources s ON s.id=l.source_id WHERE l.id=?` + agentScope(ctx, "s.agent_id")
 	if alarm {
-		q = `SELECT coalesce(a.source_id,0),a.category,coalesce(s.kind,'agent'),a.severity,a.last_seen,a.occurrences,a.resolution,substr(a.message,1,8192)
+		q = `SELECT coalesce(a.agent_id,s.agent_id),coalesce(a.source_id,0),a.category,coalesce(s.kind,'agent'),a.severity,a.last_seen,a.occurrences,a.resolution,substr(a.message,1,8192)
  FROM alarms a LEFT JOIN sources s ON s.id=a.source_id WHERE a.id=?` + agentScope(ctx, "coalesce(a.agent_id,s.agent_id)")
 	} else {
 		skip = id
 	}
-	err = tx.QueryRowContext(ctx, q, id).Scan(&source, &event.Category, &event.Kind, &event.Level, &event.At, &event.Count, &event.Resolution, &event.Message)
+	err = tx.QueryRowContext(ctx, q, id).Scan(&agent, &source, &event.Category, &event.Kind, &event.Level, &event.At, &event.Count, &event.Resolution, &event.Message)
 	if err != nil {
 		return event, mask, err
 	}
@@ -156,6 +156,7 @@ func (s *Server) analysisInput(ctx context.Context, id int64, alarm bool) (analy
 	if err != nil {
 		return event, mask, err
 	}
+	alarmMessage := event.Message
 	if event.Kind == model.Kubernetes {
 		var data, state string
 		var r model.KubeResource
@@ -191,6 +192,21 @@ func (s *Server) analysisInput(ctx context.Context, id int64, alarm bool) (analy
 				return event, mask, err
 			}
 			event.Nearby = append(event.Nearby, lines[:min(len(lines), 4-len(event.Nearby))]...)
+		}
+	}
+	if alarm {
+		// The Kubernetes context prefixed for the model changes with each poll.
+		// Compare the original masked alarm text across machines.
+		base := event
+		if event.Kind == model.Kubernetes {
+			base.Message = redactAnalysis(mask, alarmMessage, 640)
+		}
+		event.Evidence, err = relatedAlarms(ctx, tx, id, agent, source, base, mask)
+		if err != nil {
+			return event, mask, err
+		}
+		for _, e := range event.Evidence {
+			event.Signals = append(event.Signals, e.Signal)
 		}
 	}
 	return event, mask, tx.Commit()

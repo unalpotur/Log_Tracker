@@ -93,3 +93,20 @@ dialog:has(.analysis) {
     gap: 4px;
   }
 }
+.analysis .correlations {
+  overflow-wrap: anywhere;
+}
+.analysis .correlations details {
+  margin-top: 8px;
+  border-bottom: 0;
+}
+.analysis .correlations p {
+  color: var(--secondary);
+  margin: 0 0 6px;
+}
+.analysis .correlations code {
+  display: block;
+  margin-block: 6px 12px;
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+}

@@ -49,7 +49,7 @@
 | 32. Dosya takibi | Uygulandı | Dosya rotasyonu ve kalıcı okuma konumu |
 | 33. Kubernetes ölçümleri | Uygulandı | Pod ve konteyner bazında CPU, bellek ve GPU |
 | 34. Arşiv performansı | Uygulandı | Büyük veriyle sorgu ve temizlik ölçümleri |
-| 35. İlişkili alarmlar ve analiz | Planlandı | Ortak nedenleri gösteren kanıtlar ve isteğe bağlı model analizi |
+| 35. İlişkili alarmlar ve analiz | Uygulandı | Müşteri kapsamlı eşleşme nedenleri ve isteğe bağlı model analizi |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -344,7 +344,7 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 - Doğrulama cihazı ve kurtarma kodu kaybolursa merkez kapalıyken yalnızca seçilen hesabın ikinci adımını kaldır. İşlemi denetim günlüğüne yaz. Hata halinde tüm işlemi geri al.
 - Kimlik bilgisi maskelemesi açıkken uygulama anahtarlarını, Slack webhook adreslerini ve yaygın Redis, SSH ve curl komutlarındaki parolaları gizle. Eski kayıtlara ve kayıtlı tercihlere dokunma.
 
-## Sonraki fazların kabul ölçütleri
+## Faz 30–35 kabul ölçütleri
 
 - **30** — Paketle kurulan merkezde yedeklerin yaşı, boyutu ve son doğrulama sonucu görülebilir. Başarısız yedek eskileri silmez. Disk doluluğu ve yedekleme hatası ayrı izlenir.
 - **31** — Güncel olmayan ajanlar seçilebilir. İlk grupta envanter doğrulanmadan dağıtım ilerlemez. Ajan kimliği ve takipleri korunur.

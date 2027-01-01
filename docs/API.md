@@ -165,7 +165,10 @@ Her iki uç da yönetici veya ilgili müşteri grubunda operatör oturumu ve `Co
 | `topic`, `title` | Seçilen kontrol listesinin kodu ve başlığı. Özel bir liste bulunmazsa `unknown`. |
 | `cause`, `steps` | Olası neden ve uygulamanın sunduğu sıralı adımlar. Yorum düz metindir, işlemler otomatik uygulanmaz. |
 | `nearby` | Aynı kaynaktan, eskiden yeniye sıralı, maskelenmiş ek satırlar. Bağlam yoksa `[]`. |
+| `related` | Yalnızca alarmda, eşleşme varsa en fazla beş kayıt. `id`, `agent`, varsa `source`, `message`, `time`, `deltaMs`, `count`, `level`, `topic`, `title`, `category`, `scope` ve `match` döner. |
 | `execution` | Model yöneticisiyle başarılı analizde `model`, gerçek `device` (`gpu` veya `cpu`), yükleme dahil `durationMs` ve varsa `fallback`. |
+
+Alarmın son görülme zamanının beş dakika öncesi ve sonrasındaki en yakın 80 diğer alarm incelenir. Adaylar aynı kaynaktan (`source`), aynı ajandan (`agent`) veya aynı müşteri grubundan (`group`) ve erişim kapsamında olmalıdır. Grupsuz ajanlar birbirleriyle eşleştirilmez. `match` benzer hata kalıbını (`pattern`), aynı bilinen hata türünü (`topic`), kaynak sağlığını (`source_health`) veya aynı makinedeki disk, GPU ya da ajan sorununu (`machine_health`) gösterir. `deltaMs` önceki alarmda negatif, sonrakinde pozitiftir. Model bu ek alarmlardan yalnızca zaman farkı, tür, kategori, seviye, tekrar sayısı, kapsam ve eşleşme nedenini alır.
 
 Merkez log zamanını veya alarmın son görülme zamanını esas alır. Önceki 120 saniyeden iki, sonraki 60 saniyeden iki satıra kadar seçer. Her yönde en yakın 12 kaydı tarar. Tekrarları, filtrelenmiş ve istisna olarak işaretlenmiş satırları ek bağlamdan çıkarır. Ajan düzeyindeki alarmlarda kaynak aranmaz.
 

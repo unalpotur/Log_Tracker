@@ -31,7 +31,60 @@ export const fallbackText = {
   memory: 'GPU belleği yeterli olmadığı için CPU kullanıldı.',
   cuda: 'CUDA ile analiz tamamlanamadığı için CPU kullanıldı.',
 }
+const relation = {
+  pattern: 'Benzer hata metni',
+  topic: 'Aynı hata türü',
+  source_health: 'Kaynak sağlığı',
+  machine_health: 'Makine sağlığı',
+}
+const scope = { source: 'Aynı kaynak', agent: 'Aynı ajan', group: 'Aynı müşteri grubu' }
+type Related = {
+  id: number
+  agent: string
+  source?: string
+  time: number
+  count: number
+  message: string
+  level: string
+  deltaMs: number
+  title: string
+  match: keyof typeof relation
+  scope: keyof typeof scope
+}
+function Correlations({ items }: { items: Related[] }) {
+  return (
+    <div className="correlations">
+      <h4>İlişkili alarmlar ({items.length})</h4>
+      <small>
+        Beş dakika önce ve sonra görülen eşleşmeler. Zaman yakınlığı tek başına ortak neden göstermez.
+      </small>
+      {items.map((e) => {
+        const seconds = Math.ceil(Math.abs(e.deltaMs) / 1000)
+        const gap =
+          seconds < 60 ? seconds + ' sn' : Math.floor(seconds / 60) + ' dk ' + (seconds % 60) + ' sn'
+        return (
+          <details key={e.id}>
+            <summary>
+              {relation[e.match]} · {scope[e.scope]} ·{' '}
+              {seconds ? gap + (e.deltaMs < 0 ? ' önce' : ' sonra') : 'Aynı an'}
+            </summary>
+            <p>
+              #{e.id} · {e.agent}
+              {e.source && ' / ' + e.source} · {when(e.time)}
+            </p>
+            <span className="inline">
+              <Level value={e.level} />
+              {e.title} · {e.count} kez
+            </span>
+            <code>{e.message}</code>
+          </details>
+        )
+      })}
+    </div>
+  )
+}
 export type Result = {
+  related?: Related[]
   engine: 'ai' | 'rules'
   execution?: Execution
   reason?: keyof typeof reasons
@@ -136,6 +189,7 @@ export function Analysis({ path }: { path: string }) {
                 ))}
               </ol>
             </div>
+            {!!result.related?.length && <Correlations items={result.related} />}
             {result.nearby.length > 0 && (
               <details>
                 <summary>İncelenen diğer kayıtlar ({result.nearby.length})</summary>

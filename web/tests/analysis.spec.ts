@@ -124,3 +124,49 @@ test('Canlı akıştaki kaydın analizi arşiv kimliğini kullanır', async ({ p
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('İlişkili alarmın dayanağı ve zamanı klavyeyle incelenebilir', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.route('**/api/v1/alarms/*/analyze', (route) =>
+    route.fulfill({
+      json: {
+        engine: 'rules',
+        reason: 'disabled',
+        title: 'Bağlantı kurulamadı',
+        topic: 'connection_refused',
+        cause: 'Bağlantı reddedilmiş olabilir.',
+        steps: ['Ayarları inceleyin.'],
+        nearby: [],
+        related: [
+          {
+            id: 73,
+            agent: 'node-' + 'x'.repeat(80),
+            source: 'worker.service',
+            level: 'error',
+            count: 2,
+            time: Date.now() - 75000,
+            deltaMs: -75000,
+            match: 'topic',
+            scope: 'group',
+            title: 'Bağlantı reddedildi',
+            message: '<img src=x> DB_PASS=*** ' + 'x'.repeat(150),
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/#alarms')
+  await page.locator('.history-row.data-row').first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Analiz et', exact: true }).click()
+  await expect(dialog.getByText('İlişkili alarmlar (1)')).toBeVisible()
+  const summary = dialog.getByText('Aynı hata türü · Aynı müşteri grubu · 1 dk 15 sn önce')
+  await summary.press('Enter')
+  const block = dialog.locator('.correlations')
+  await expect(block.getByText(/worker.service/)).toBeVisible()
+  await expect(block.locator('code')).toContainText('<img src=x> DB_PASS=***')
+  await expect(block.locator('img')).toHaveCount(0)
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+  await summary.press('Space')
+  await expect(block.locator('code')).not.toBeVisible()
+})
