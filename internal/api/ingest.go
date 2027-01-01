@@ -101,6 +101,12 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	if failed(w, err) {
 		return
 	}
+	if (kind == "file" && b.Since == 0) || len(b.FilePosition) > 512 ||
+		(b.FilePosition != "" && (kind != "file" || b.Partial || !json.Valid([]byte(b.FilePosition)) || b.FilePosition[0] != '{')) ||
+		(kind == "file" && !b.Partial && b.FilePosition == "") {
+		fail(w, 400, "Dosya okuma konumu geçersiz.")
+		return
+	}
 	p, err := loadPolicy(tx, b.SourceID)
 	if failed(w, err) {
 		return
@@ -145,6 +151,12 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !b.Partial {
+		if kind == "file" {
+			_, err = tx.Exec(`INSERT INTO file_positions(source_id,since,position) VALUES(?,?,?) ON CONFLICT(source_id) DO UPDATE SET since=excluded.since,position=excluded.position`, b.SourceID, since, b.FilePosition)
+			if failed(w, err) {
+				return
+			}
+		}
 		if failed(w, windowAlarm(tx, b.SourceID, b.From, b.To, since, p)) || failed(w, recoverAlarms(tx, b.SourceID, since, b.To, p)) {
 			return
 		}

@@ -253,7 +253,7 @@ func (q *diskQueue) reconcile(remote []model.Watch) error {
 		return err
 	}
 	for _, w := range remote {
-		if w.ID <= 0 || w.Since <= 0 || w.Since > w.From || w.Key == "" || (w.Kind != "docker" && w.Kind != "service" && w.Kind != model.Kubernetes) {
+		if w.ID <= 0 || w.Since <= 0 || w.Since > w.From || w.Key == "" || (w.Kind != "docker" && w.Kind != "service" && w.Kind != "file" && w.Kind != model.Kubernetes) {
 			return errors.New("merkez geçerli bir kuyruk takip bilgisi döndürmedi")
 		}
 		old, ok := prev[w.ID]
@@ -272,7 +272,7 @@ func (q *diskQueue) reconcile(remote []model.Watch) error {
 		if _, err = tx.Exec("DELETE FROM watches WHERE id=?", w.ID); err != nil {
 			return err
 		}
-		if _, err = tx.Exec("INSERT INTO watches(id,kind,key,since,ack,next) VALUES(?,?,?,?,?,?)", w.ID, w.Kind, w.Key, w.Since, w.From, w.From); err != nil {
+		if _, err = tx.Exec("INSERT INTO watches(id,kind,key,since,ack,next,journal) VALUES(?,?,?,?,?,?,?)", w.ID, w.Kind, w.Key, w.Since, w.From, w.From, w.FilePosition); err != nil {
 			return err
 		}
 	}
@@ -310,6 +310,10 @@ func (q *diskQueue) cached() ([]model.Watch, error) {
 		var w model.Watch
 		if err = rows.Scan(&w.ID, &w.Kind, &w.Key, &w.Since, &w.From, &w.JournalCursor, &w.Multiline); err != nil {
 			return nil, err
+		}
+		if w.Kind == "file" {
+			w.FilePosition = w.JournalCursor
+			w.JournalCursor = ""
 		}
 		watches = append(watches, w)
 	}

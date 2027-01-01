@@ -317,6 +317,19 @@ Bakım sırasında açılıp kapanan alarm için sonradan mesaj gönderilmez. Ye
 
 Planlar merkez yeniden başlasa da geçerlidir. **Test gönder** işlemi bakım sırasında da çalışır. Bakım başlamadan gönderimine başlanmış bir mesaj alıcıya ulaşabilir.
 
+### Dosya takibi
+
+Önce merkezi, ardından Linux ajanını güncelleyin. Makine yöneticisi `sudo systemctl edit logscope-agent.service` ile yalnızca okunması gereken dosyaları tanımlar.
+
+```ini
+[Service]
+Environment='LOGSCOPE_LOG_FILES=["/var/log/uygulama/worker.log","/var/log/uygulama/web.log"]'
+```
+
+`sudo systemctl restart logscope-agent.service` sonrasında **Ajanlar → makine → Dosyalar** bölümünde tam yolu doğrulayın ve **Takip et** seçin. Yolları panelden değiştirmek mümkün değildir. En fazla 64 benzersiz mutlak `.log` yolu, Linux `openat2` desteği ve ajan hesabına dosyada okuma, üst dizinlerde geçiş izni gerekir. Sembolik bağlantılar, özel dosyalar ve jokerler kabul edilmez. Döndürülen dosyada okuma izninin korunduğunu denetleyin. Ev dizinleri ile özel geçici dizinler servis kısıtlarına tabidir.
+
+İlk başarılı okuma dosyanın sonundan başlar. Zaman bilgisi satırın okunduğu aralıktır. Yarım satır tamamlanana kadar bekler. Bir turda en çok 500 satır okunur. 2 MiB sınırını aşan satır kısaltılır. Ajan dosya kimliğini, konumunu ve konumdan önceki en çok 64 baytın özetini izler. Dosya `.1` adına taşınmışsa eski kimlik ve özet eşleştiğinde kalan satırları okur, ardından yeni dosyayı başından izler. Kısaltma veya içerik değişikliğinde başa döner. Hızlı ardışık rotasyon, hemen sıkıştırma veya iki tur arasında silinen satırlar için eksiksiz okuma garantisi yoktur. Dosya erişim alarmları servis durumu yönlendirmesine dahildir.
+
 ### Sıralı ajan güncellemesi
 
 HTTPS yönetici panelinde **Ajanlar → Ajan sürümleri** seçin. Ortak SSH kullanıcı adı ve parola kullanan en fazla altı makineyi işaretleyin. Kayıtlı SSH kimliği olmayan veya özel anahtar gerektiren makineleri önce tekil **Ajanı yönet** ekranından güncelleyin. Paket ve çalışan dosya özetlerini, adresleri ve parmak izlerini kontrol edin.

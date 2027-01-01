@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS agent_metrics (
 CREATE INDEX IF NOT EXISTS metrics_age ON agent_metrics(bucket);
 CREATE TABLE IF NOT EXISTS sources (
  id INTEGER PRIMARY KEY, agent_id INTEGER NOT NULL REFERENCES agents(id),
- kind TEXT NOT NULL CHECK(kind IN ('service','docker','kubernetes')), key TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('service','docker','kubernetes','file')), key TEXT NOT NULL,
  name TEXT NOT NULL, detail TEXT NOT NULL, state TEXT NOT NULL,
  present INTEGER NOT NULL DEFAULT 1, tracked INTEGER NOT NULL DEFAULT 0,
  since INTEGER NOT NULL DEFAULT 0, cursor INTEGER NOT NULL DEFAULT 0,
@@ -275,4 +275,8 @@ CREATE TABLE IF NOT EXISTS kube_clusters (
 CREATE TABLE IF NOT EXISTS managed_kube_access (
  agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
  namespace TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS file_positions (
+ source_id INTEGER PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+ since INTEGER NOT NULL, position TEXT NOT NULL
 );

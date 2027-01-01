@@ -28,7 +28,7 @@ func initializeSchema(db *sql.DB) error {
 		return err
 	}
 	var previousSources bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='sources' AND instr(sql,'kubernetes')=0)").Scan(&previousSources); err != nil {
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='sources' AND instr(sql,'''file''')=0)").Scan(&previousSources); err != nil {
 		return err
 	}
 	var previousJobs bool

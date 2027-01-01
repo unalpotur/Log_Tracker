@@ -109,7 +109,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	for _, src := range req.Sources {
 		hasService = hasService || src.Kind == "service"
 		key := src.Kind + ":" + src.Key
-		if (src.Kind != "service" && src.Kind != "docker" && src.Kind != model.Kubernetes) || src.Key == "" || len(src.Key) > 512 || src.Name == "" || len(src.Name) > 512 || len(src.Detail) > 1024 || len(src.State) > 50 || len(req.Errors[key]) > 2048 || seen[key] {
+		if (src.Kind != "service" && src.Kind != "file" && src.Kind != "docker" && src.Kind != model.Kubernetes) || src.Key == "" || len(src.Key) > 512 || src.Name == "" || len(src.Name) > 512 || len(src.Detail) > 1024 || len(src.State) > 50 || len(req.Errors[key]) > 2048 || seen[key] {
 			fail(w, 400, "Geçersiz veya yinelenen kaynak bilgisi.")
 			return
 		}
@@ -202,7 +202,7 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	if failed(w, recordContact(tx, id, at)) || failed(w, checkSources(tx, id, at, req.Issue, deferred)) || failed(w, checkKubernetes(tx, id, at, req.Cluster)) {
 		return
 	}
-	rows, err := tx.Query("SELECT id,kind,key,cursor,since,coalesce((SELECT json_extract(config,'$.multiline') FROM source_rules WHERE source_id=sources.id),0) FROM sources WHERE agent_id=? AND tracked=1 AND (present=1 OR ?) ORDER BY id", id, req.Queue != nil)
+	rows, err := tx.Query("SELECT id,kind,key,cursor,since,coalesce((SELECT position FROM file_positions WHERE source_id=sources.id AND since=sources.since),''),coalesce((SELECT json_extract(config,'$.multiline') FROM source_rules WHERE source_id=sources.id),0) FROM sources WHERE agent_id=? AND tracked=1 AND (present=1 OR ?) ORDER BY id", id, req.Queue != nil)
 	if failed(w, err) {
 		return
 	}
@@ -210,10 +210,10 @@ func (s *Server) syncAgent(w http.ResponseWriter, r *http.Request) {
 	watches := []model.Watch{}
 	for rows.Next() {
 		var item model.Watch
-		if failed(w, rows.Scan(&item.ID, &item.Kind, &item.Key, &item.From, &item.Since, &item.Multiline)) {
+		if failed(w, rows.Scan(&item.ID, &item.Kind, &item.Key, &item.From, &item.Since, &item.FilePosition, &item.Multiline)) {
 			return
 		}
-		if req.Queue == nil {
+		if req.Queue == nil && item.Kind != "file" {
 			item.Since = 0
 		}
 		watches = append(watches, item)

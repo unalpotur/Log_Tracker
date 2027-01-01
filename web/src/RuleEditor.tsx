@@ -429,7 +429,9 @@ function General({ source, filter, problem }: { source: Source; filter: boolean;
             ? 'Kubernetes sağlık alarmlarını aç'
             : source.kind === 'docker'
               ? 'Konteyner durduğunda alarm aç'
-              : 'Servis durduğunda alarm aç'}
+              : source.kind === 'file'
+                ? 'Dosya okunamadığında alarm aç'
+                : 'Servis durduğunda alarm aç'}
         </label>
         <label className="notify-check">
           <input type="checkbox" name="muted" defaultChecked={source.policy.muted} />

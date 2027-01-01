@@ -162,9 +162,11 @@ function WindowForm({ agents, now, stop, close, saved }: FormProps) {
                     {s.name} ·{' '}
                     {s.kind === 'kubernetes'
                       ? 'Kubernetes'
-                      : s.kind === 'service'
-                        ? 'systemd'
-                        : 'Docker'}{' '}
+                      : s.kind === 'file'
+                        ? 'Dosya'
+                        : s.kind === 'service'
+                          ? 'systemd'
+                          : 'Docker'}{' '}
                     #{s.id}
                   </option>
                 ))}
@@ -283,9 +285,11 @@ export function MaintenanceWindows({ agents }: { agents: Agent[] }) {
                 ? 'Kubernetes'
                 : v.kind === 'docker'
                   ? 'Docker'
-                  : v.kind
-                    ? 'systemd'
-                    : '',
+                  : v.kind === 'file'
+                    ? 'Dosya'
+                    : v.kind
+                      ? 'systemd'
+                      : '',
               v.note,
             ]
               .filter(Boolean)

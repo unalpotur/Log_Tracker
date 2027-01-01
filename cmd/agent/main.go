@@ -55,6 +55,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if !clusterOnly && !*check {
+		if err = c.AllowFiles(os.Getenv("LOGSCOPE_LOG_FILES")); err != nil {
+			log.Fatal(err)
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	if *check {

@@ -52,6 +52,7 @@ type Inventory struct {
 	Errors  map[string]string `json:"errors,omitempty"`
 }
 type Watch struct {
+	FilePosition  string `json:"filePosition,omitempty"`
 	Multiline     bool   `json:"multiline,omitempty"`
 	Since         int64  `json:"since,omitempty"`
 	JournalCursor string `json:"-"`
@@ -68,11 +69,12 @@ type Event struct {
 	Message string      `json:"message"`
 }
 type Batch struct {
-	Since     int64   `json:"since,omitempty"`
-	Partial   bool    `json:"partial,omitempty"`
-	DockerKey string  `json:"dockerKey,omitempty"`
-	SourceID  int64   `json:"sourceId"`
-	From      int64   `json:"from"`
-	To        int64   `json:"to"`
-	Events    []Event `json:"events"`
+	FilePosition string  `json:"filePosition,omitempty"`
+	Since        int64   `json:"since,omitempty"`
+	Partial      bool    `json:"partial,omitempty"`
+	DockerKey    string  `json:"dockerKey,omitempty"`
+	SourceID     int64   `json:"sourceId"`
+	From         int64   `json:"from"`
+	To           int64   `json:"to"`
+	Events       []Event `json:"events"`
 }

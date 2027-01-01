@@ -46,7 +46,7 @@
 | 29. Giriş güvenliği, kurtarma ve maskeleme | Uygulandı | Giriş sınırlarını ve kurumun log biçimlerini pilotta izle |
 | 30. Merkez diski ve yedekler | Uygulandı | Yedek rotasyonu, geri yükleme ve disk alarmı |
 | 31. Toplu ajan güncelleme | Uygulandı | Sürüm karşılaştırması ve aşamalı dağıtım |
-| 32. Dosya takibi | Planlandı | Dosya rotasyonu ve kalıcı okuma konumu |
+| 32. Dosya takibi | Uygulandı | Dosya rotasyonu ve kalıcı okuma konumu |
 | 33. Kubernetes ölçümleri | Planlandı | Pod ve konteyner bazında CPU, bellek ve GPU |
 | 34. Arşiv performansı | Planlandı | Büyük veriyle sorgu ve temizlik ölçümleri |
 | 35. İlişkili alarmlar ve analiz | Planlandı | Ortak nedenleri gösteren kanıtlar ve isteğe bağlı model analizi |

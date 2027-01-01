@@ -95,8 +95,14 @@ function TargetFields({
             {sources.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} ·{' '}
-                {s.kind === 'kubernetes' ? 'Kubernetes' : s.kind === 'docker' ? 'Docker' : 'systemd'} #
-                {s.id}
+                {s.kind === 'kubernetes'
+                  ? 'Kubernetes'
+                  : s.kind === 'docker'
+                    ? 'Docker'
+                    : s.kind === 'file'
+                      ? 'Dosya'
+                      : 'systemd'}{' '}
+                #{s.id}
               </option>
             ))}
           </select>

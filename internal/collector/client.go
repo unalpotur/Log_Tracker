@@ -25,6 +25,7 @@ type SourceReader interface {
 }
 
 type Client struct {
+	files         map[string]bool
 	Build         string
 	Access        string
 	server, token string
@@ -182,7 +183,16 @@ func (c *Client) collect(ctx context.Context, w model.Watch, to int64, online bo
 		size = 0
 		return nil
 	}
-	err := readWindow(ctx, c.source, w, to, func(e model.Event) error {
+	reader := c.source
+	var file *fileWindow
+	if w.Kind == "file" {
+		if !c.files[w.Key] {
+			return errors.New("dosya yerel izin listesinde yok")
+		}
+		file = &fileWindow{SourceReader: reader}
+		reader = file
+	}
+	err := readWindow(ctx, reader, w, to, func(e model.Event) error {
 		data, err := json.Marshal(e)
 		if err != nil {
 			return err
@@ -208,6 +218,10 @@ func (c *Client) collect(ctx context.Context, w model.Watch, to int64, online bo
 	})
 	if err != nil {
 		return err
+	}
+	if file != nil {
+		b.FilePosition = file.next
+		journal = file.next
 	}
 	b.Partial = false
 	if err = send(); err != nil {
@@ -246,6 +260,7 @@ func (c *Client) process(ctx context.Context, w model.Watch, until int64, known,
 
 func (c *Client) Once(ctx context.Context) error {
 	inventory := c.source.Discover(ctx)
+	c.discoverFiles(&inventory)
 	inventory.Errors = c.issues
 	var watches []model.Watch
 	var err error

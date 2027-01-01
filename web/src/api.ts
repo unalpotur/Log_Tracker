@@ -130,7 +130,7 @@ export type KubeResource = {
 export type Source = {
   pauseUntil?: number
   id: number
-  kind: 'service' | 'docker' | 'kubernetes'
+  kind: 'service' | 'docker' | 'kubernetes' | 'file'
   kube?: KubeResource
   observed?: number
   lastLogAt?: number

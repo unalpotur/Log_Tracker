@@ -550,31 +550,37 @@ export function Sources({
           <Settings2 />
           <div className="cut">
             <b>{s.name}</b>
-            <small title={s.detail}>systemd · {s.detail || s.key}</small>
+            <small title={s.detail}>
+              {s.kind === 'file' ? 'Dosya' : 'systemd'} · {s.detail || s.key}
+            </small>
           </div>
         </div>
       )}
       <span className={'status ' + (s.present && s.state === 'running' ? 'online' : '')}>
         <i />
         {s.present
-          ? s.kind === 'service' && s.state === 'exited'
-            ? 'Tamamlandı'
-            : s.kube
-              ? (
-                  {
-                    running: 'Hazır',
-                    NotReady: 'Hazır değil',
-                    unknown: 'Bilinmiyor',
-                    completed: 'Tamamlandı',
-                    Pending: 'Bekliyor',
-                    ReplicaUnavailable: 'Replika eksik',
-                    NodeNotReady: 'Hazır değil',
-                    ImagePullBackOff: 'İmaj hatası',
-                    CrashLoopBackOff: 'Çökme döngüsü',
-                    Failed: 'Başarısız',
-                  } as Record<string, string>
-                )[s.state] || s.state
-              : states[s.state] || s.state
+          ? s.kind === 'file'
+            ? s.state === 'running'
+              ? 'Okunabilir'
+              : 'Okunamıyor'
+            : s.kind === 'service' && s.state === 'exited'
+              ? 'Tamamlandı'
+              : s.kube
+                ? (
+                    {
+                      running: 'Hazır',
+                      NotReady: 'Hazır değil',
+                      unknown: 'Bilinmiyor',
+                      completed: 'Tamamlandı',
+                      Pending: 'Bekliyor',
+                      ReplicaUnavailable: 'Replika eksik',
+                      NodeNotReady: 'Hazır değil',
+                      ImagePullBackOff: 'İmaj hatası',
+                      CrashLoopBackOff: 'Çökme döngüsü',
+                      Failed: 'Başarısız',
+                    } as Record<string, string>
+                  )[s.state] || s.state
+                : states[s.state] || s.state
           : s.kind === 'docker' && agent.dockerEnabled === false
             ? 'Erişim kapalı'
             : 'Bulunamadı'}
@@ -722,6 +728,7 @@ export function Sources({
                     ['service', 'Servisler'],
                     ['docker', 'Docker'],
                   ]),
+              ...(sources?.some((s) => s.kind === 'file') ? [['file', 'Dosyalar']] : []),
               ['kubernetes', 'Kubernetes'],
               ['tracking', 'Takipte'],
             ].map(([key, label]) => (

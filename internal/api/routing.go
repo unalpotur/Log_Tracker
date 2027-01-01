@@ -85,7 +85,7 @@ func validRouteType(t, kind string) bool {
 	case "agent_offline", "gpu_driver", "disk_full":
 		return kind == "" || kind == "agent"
 	case "service_down":
-		return kind == "" || kind == "service"
+		return kind == "" || kind == "service" || kind == "file"
 	case "kubernetes":
 		return kind == "" || kind == "kubernetes"
 	case "container_down":

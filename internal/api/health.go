@@ -105,6 +105,15 @@ func (o observation) status(issue string) (healthy bool, problem string) {
 	// Missing entries and inactive unit files are unreliable when systemctl
 	// fails. A Docker-only error does not invalidate the service inventory.
 	incomplete := issue != "" && !(o.kind == "service" && strings.HasPrefix(issue, model.DockerInventoryIssue))
+	if o.kind == "file" {
+		if !o.present {
+			return false, "Dosya izin listesinde bulunamadı"
+		}
+		if o.state == "running" {
+			return true, ""
+		}
+		return false, "Log dosyası okunamıyor"
+	}
 	if !o.present {
 		if incomplete {
 			return false, ""

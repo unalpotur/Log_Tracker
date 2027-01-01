@@ -526,6 +526,10 @@ Aşamalar `connecting`, `preparing`, `installing` ve `inventory` sırasıyla ile
 
 Kurulum kayıtları bellekte tutulur. Merkez yeniden başladığında sonuçları ajan listesinden kontrol edin. Aynı anda bir kurulum yürür. `403` kurulumun devre dışı olduğunu, `409` başka bir işin devam ettiğini, `429` dakikada toplam 12 kimlik veya kurulum isteği sınırının dolduğunu, `502` hedefin SSH anahtarının alınamadığını belirtir.
 
+## Dosya kaynakları
+
+Envanterde `kind=file` ve `key` olarak ajanda izinli tam yol kullanılır. Dosya takiplerinde `since` zorunludur. `filePosition` son başarılı paketteki JSON nesnesinin metin gösterimidir. Ara paketlerde gönderilmez. Merkez konumu ve zaman imlecini birlikte kaydeder. Kaynak tekrar takibe alındığında eski konum kullanılmaz. Okuma yetkisi yalnızca ajanın [yerel izin listesiyle](ISLETIM.md#dosya-takibi) verilir.
+
 ## Ajan yönetimi
 
 `GET /agent-releases` yalnızca yöneticiye açık etkin ajanların `agents` listesini döndürür. Her satır `id`, `name`, `arch`, `build`, `bundle` ve onaylanmış `ip`, `port`, `fingerprint` bilgilerini taşır. Sıralı `update` isteği `expectedBuild` ve `expectedBundle` değerlerini birlikte gönderir. Sürüm veya SSH hedefi önizlemeden sonra değiştiyse `409` döner.
