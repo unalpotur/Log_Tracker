@@ -218,3 +218,50 @@ test('İlk sorguda merkez yanıt vermezse panel zaman aşımından sonra kendili
     await page.unrouteAll({ behavior: 'wait' })
   }
 })
+
+test('Sekmeye dönünce veya güncelleme sürdürülünce eski veri uyarısı yalnızca yanıt gecikirse çıkar', async ({
+  page,
+}) => {
+  await page.clock.install()
+  let requests = 0
+  let gate = Promise.resolve()
+  let release = () => {}
+  await page.route(/\/api\/v1\/(logs|overview)\?/, async (route) => {
+    requests++
+    await gate
+    await route.continue()
+  })
+  const hide = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  const updates = (action: string) => page.getByLabel('Otomatik güncellemeyi ' + action).click()
+  const stale = page.getByRole('status').filter({ hasText: 'güncel olmayabilir' })
+  try {
+    await page.goto('/#logs')
+    await expect(page.locator('.history-row.data-row').first()).toBeVisible()
+    for (const [leave, back] of [
+      [() => hide(true), () => hide(false)],
+      [() => updates('duraklat'), () => updates('başlat')],
+    ]) {
+      await leave()
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 31000)
+      gate = new Promise((resolve) => {
+        release = resolve
+      })
+      requests = 0
+      await back()
+      await expect.poll(() => requests).toBe(2)
+      await page.clock.runFor(1900)
+      await expect(stale).toHaveCount(0)
+      await page.clock.runFor(200)
+      await expect(stale).toBeVisible()
+      release()
+      await expect(stale).toHaveCount(0)
+    }
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+})

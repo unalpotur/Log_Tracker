@@ -198,3 +198,56 @@ test('Çevrimdışı ajan yalnızca merkezden çıkarılırken SSH kullanılmaz'
   await expect(page.locator('.agent-title .status')).toHaveText('Kaldırıldı')
   expect(calls).toEqual(['/api/v1/agents/1/maintenance'])
 })
+
+test('Yavaş yanıtta bakım penceresi kendi isteğini kesmez ve sonucu gösterir', async ({ page }) => {
+  await page.clock.install()
+  const started = Date.now()
+  let requests = 0
+  let cancelled = 0
+  let answer!: () => void
+  const slow = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  page.on('requestfailed', (request) => {
+    if (request.url().endsWith('/maintenance')) cancelled++
+  })
+  await page.route('**/api/v1/agents/1/maintenance', async (route) => {
+    const done = ++requests > 1
+    if (done) await slow
+    const job = {
+      id: 'job',
+      action: 'update',
+      stage: done ? 'ready' : 'applying',
+      started,
+      finished: done ? started + 5000 : 0,
+    }
+    await route.fulfill({
+      json: {
+        ip: '',
+        port: 22,
+        arch: 'amd64',
+        build: '',
+        bundle: '',
+        synced: 0,
+        removedAt: 0,
+        jobs: [job],
+      },
+    })
+  })
+  try {
+    await page.goto('/#agents/1')
+    // The dialog follows its job even while panel updates are paused.
+    await page.getByLabel('Otomatik güncellemeyi duraklat').click()
+    await page.getByRole('button', { name: 'Ajanı yönet' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('Makinede uygulanıyor')
+    await page.clock.runFor(1300)
+    await expect.poll(() => requests).toBe(2)
+    await page.clock.runFor(4000)
+    answer()
+    await expect(dialog).toContainText('Tamamlandı')
+    expect(cancelled).toBe(0)
+  } finally {
+    answer()
+  }
+})

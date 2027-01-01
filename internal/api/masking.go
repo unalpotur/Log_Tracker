@@ -27,7 +27,11 @@ var (
 	secretValues = valuePattern(`(?:[\p{L}\p{N}_.-]+[_.-]pass|(?:[\p{L}\p{N}_.-]+[_.-])?(?:password|passwd|passphrase|pwd|parola|ş[iİ]fre|(?:secret|encryption|signing)[-_]?key|pgpassword|(?:x[-_]?)?api[-_]?key|(?:(?:access|refresh|id|auth|api)[-_]?)?token|(?:client[-_]?)?secret|(?:proxy-)?authorization|private[-_]?key|access[-_]?key(?:[-_]?id)?))|(?-i:[a-zA-Z0-9_.-]+(?:Password|Passwd|Token|Secret|PrivateKey|AccessKey|ApiKey))`)
 	jwtValue     = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[a-zA-Z0-9_-]+`)
 	awsID        = regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)
-	mysqlShort   = regexp.MustCompile(`(\b(?i:mysql|mariadb)[a-zA-Z-]*\b[^\r\n;|]*?[ \t]-p[ \t]*)(?:"(?:[^"\\\r\n]|\\.)*(?:"|$)|'(?:[^'\\\r\n]|\\.)*(?:'|$)|[^\s;|]+)`)
+	// MySQL tools take a password only right after -p and read the next word as
+	// a database name. People still type passwords there, so hide that word too.
+	// Keep options, redirects, absolute paths and port mappings of other
+	// commands readable, as in "docker run --name mysql -p 3306:3306".
+	mysqlShort   = regexp.MustCompile(`(\b(?i:mysql|mariadb)[a-zA-Z-]*\b[^\r\n;|]*?[ \t]-p)(?:([ \t]*)(?:"(?:[^"\\\r\n]|\\.)*(?:"|$)|'(?:[^'\\\r\n]|\\.)*(?:'|$))|[^\s;|]+|([ \t]+)(?:[^\s;|&<>/\d.-][^\s;|]*|[\d.]+(?:[^\s;|:\d.][^\s;|]*|([\s;|]|$))))`)
 	authScheme   = regexp.MustCompile(`(?i)(\b(?:bearer|basic)[ \t]+)[a-z0-9._~+/=-]+`)
 	userinfo     = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s?#]+@`)
 	emailAddress = regexp.MustCompile(`(?i)[a-z0-9.!#$%'*+/^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
@@ -70,7 +74,7 @@ func (m masker) apply(text string) string {
 		text = cookieLine.ReplaceAllString(text, "***")
 		text = jwtValue.ReplaceAllString(text, "***")
 		text = awsID.ReplaceAllString(text, "***")
-		text = mysqlShort.ReplaceAllString(text, `$1***`)
+		text = mysqlShort.ReplaceAllString(text, `$1$2$3***$4`)
 		text = secretValues.ReplaceAllString(text, replacement)
 		text = authScheme.ReplaceAllString(text, `$1***`)
 		text = userinfo.ReplaceAllString(text, `$1***@`)

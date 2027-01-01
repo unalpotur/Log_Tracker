@@ -255,6 +255,7 @@ export const Clock = createContext({
   tick: 0,
   manual: 0,
   reload: () => {},
+  poll: () => {},
   countStale: (_change: (count: number) => number) => {},
 })
 export function useQuery<T>(path: string, live = true, key = path) {
@@ -294,7 +295,9 @@ export function useQuery<T>(path: string, live = true, key = path) {
       }))
     }
     const elapsed = live && last.current ? Date.now() - last.current : 0
-    const warning = window.setTimeout(() => setStale(true), Math.max(0, 30000 - elapsed))
+    // Data is already old after a hidden tab or a pause. Give the first reply
+    // two seconds so that the warning does not flash on every return.
+    const warning = window.setTimeout(() => setStale(true), Math.max(2000, 30000 - elapsed))
     const deadline = window.setTimeout(() => {
       control.abort()
       fail('Merkez 45 saniye içinde yanıt vermedi. Yeniden deneyin.')

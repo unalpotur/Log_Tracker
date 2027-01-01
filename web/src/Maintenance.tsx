@@ -148,7 +148,7 @@ function JobStatus({ job }: { job: Job }) {
 }
 
 export function Maintenance({ agent, url, demo, close }: Props) {
-  const { reload } = useContext(Clock)
+  const { reload, poll } = useContext(Clock)
   const path = 'agents/' + agent.id + '/maintenance'
   const { data, error } = useQuery<Target>(path)
   const [action, choose] = useState<Action>()
@@ -175,9 +175,9 @@ export function Maintenance({ agent, url, demo, close }: Props) {
   const secure = !demo && location.protocol === 'https:'
   useEffect(() => {
     if (!busy || error) return
-    const timer = setTimeout(reload, 1200)
+    const timer = setTimeout(poll, 1200)
     return () => clearTimeout(timer)
-  }, [busy, error, reload, data])
+  }, [busy, error, poll, data])
   function started(id: string) {
     track(id)
     choose(undefined)

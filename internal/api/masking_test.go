@@ -138,3 +138,35 @@ func TestCredentialNamesAndDatabaseTools(t *testing.T) {
 		}
 	}
 }
+
+func TestMySQLPasswordTypedAfterSpace(t *testing.T) {
+	m := masker{credentials: true}
+	for input, want := range map[string]string{
+		"mysql -u root -p 123456; mysql -p 'hidden value' db":    "mysql -u root -p ***; mysql -p *** db",
+		"mysql -u root -p 2027-hidden db":                        "mysql -u root -p *** db",
+		"mysqldump --where='a && b' -p hidden db":                "mysqldump --where='a && b' -p *** db",
+		"docker run --name mysql -p 3306:3306 mysqld -p hidden":  "docker run --name mysql -p 3306:3306 mysqld -p ***",
+		"docker run --name mysql -p 3306:3306 x -phidden":        "docker run --name mysql -p 3306:3306 x -p***",
+		"docker exec db mysql -p hidden && mkdir -p /run/mysqld": "docker exec db mysql -p *** && mkdir -p /run/mysqld",
+	} {
+		if got := m.apply(input); got != want {
+			t.Errorf("%q got %q expected %q", input, got, want)
+		}
+	}
+	// Other commands and options on a MySQL line stay readable.
+	for _, input := range []string{
+		"apt-get install -y mysql-server && mkdir -p /run/mysqld",
+		"sudo -u mysql mkdir -p /run/mysqld",
+		"docker run -d --name mysql -p 3306:3306 mysql:8",
+		"docker run --name mysql -p 127.0.0.1:3306:3306/tcp mysql:8",
+		`{"cmd":"docker run --name mysql -p 3306:3306"}`,
+		"mysql -u root -p -h db01 shop",
+		"mysql -u root -p < dump.sql",
+		"mysqldump -u root -p > dump.sql && echo ok",
+		"mysql -u root -p",
+	} {
+		if got := m.apply(input); got != input {
+			t.Errorf("%q changed to %q", input, got)
+		}
+	}
+}

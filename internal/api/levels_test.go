@@ -116,3 +116,43 @@ func TestHTTPAndLevelBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPStatusEndsAndDatedLevels(t *testing.T) {
+	for msg, want := range map[string]string{
+		"GET /api/orders 500, 12ms": "error", `msg="GET /api/orders 500"`: "error", `{"msg":"GET /api/orders 500","ms":12}`: "error",
+		"GET /api/orders 503: unavailable": "error", "GET /api/orders 502; retry": "error", "GET /api/orders 500. Retrying": "error",
+		"GET /error 200, 12ms": "info", `"GET /failed HTTP/2.0" 304, 1ms`: "info", "GET /failed 401: unauthorized": "warning",
+		// These numbers follow a path but are not status codes.
+		"Failed to get /items 200-300": "error", "Failed to get /items 100/500": "error", "GET /model.bin 100% failed": "error",
+		"Failed to get /items 250,000 rows": "error", "GET /items 500,000 rows": "info", "Failed to delete /orders 123": "error",
+		"Failed to connect /run/app.sock 111: connection refused": "error",
+		// A bare level follows a timestamp. Other words and components do not.
+		"2027-01-01 03:00:00 debug cache lookup failed": "info", "2027-01-01T03:00:00.123Z trace query failed": "info",
+		"2027-01-01 03:00:00,123 Debug lookup failed": "info", "2027-01-01 03:00:00 error debug on": "error",
+		"2027-01-01 03:00:00 [debug endpoint] failed": "error", "2027-01-01 03:00:00 debugger failed": "error",
+	} {
+		if got := classify("", msg); got != want {
+			t.Errorf("%q: got %s want %s", msg, got, want)
+		}
+	}
+}
+
+func TestOnlyFailedRequestsOpenAlarms(t *testing.T) {
+	f := start(t, ":memory:")
+	at := now() - minute
+	key := watchForTest(t, f, at)
+	batch := model.Batch{SourceID: 1, From: at, To: at + 10}
+	for i, message := range []string{
+		"GET /api/orders 500, 12ms",
+		`msg="GET /api/orders 502"`,
+		"GET /error 200, 12ms",
+		"2027-01-01 03:00:00 debug cache lookup failed",
+	} {
+		batch.Events = append(batch.Events, model.Event{UID: fmt.Sprint(i), At: at + int64(i), Message: message})
+	}
+	f.call("POST", "agent/batch", batch, key, 200, nil)
+	logs, alarms := f.n("SELECT count(*) FROM logs"), f.n("SELECT count(*) FROM alarms WHERE message LIKE '%/api/orders 50%'")
+	if logs != 4 || alarms != 2 || f.n("SELECT count(*) FROM alarms") != 2 {
+		t.Fatalf("logs=%d failed request alarms=%d all alarms=%d", logs, alarms, f.n("SELECT count(*) FROM alarms"))
+	}
+}

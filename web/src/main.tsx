@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   PanelsTopLeft,
@@ -581,6 +581,8 @@ function App() {
   const [manual, refresh] = useState(0)
   const [stale, countStale] = useState(0)
   const reload = () => refresh((n) => n + 1)
+  // Unlike reload, a poll leaves requests that are still running alone.
+  const poll = useCallback(() => increment((n) => n + 1), [])
   useEffect(() => {
     const signedOut = () => {
       document.title = 'Oturum açın · Logscope'
@@ -607,7 +609,7 @@ function App() {
       }}
     />
   ) : (
-    <Clock.Provider value={{ tick, manual, reload, countStale }}>
+    <Clock.Provider value={{ tick, manual, reload, poll, countStale }}>
       <Workspace
         stale={stale > 0}
         paused={paused}
