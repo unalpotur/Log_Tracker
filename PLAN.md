@@ -50,6 +50,7 @@
 | 33. Kubernetes ölçümleri | Uygulandı | Pod ve konteyner bazında CPU, bellek ve GPU |
 | 34. Arşiv performansı | Uygulandı | Büyük veriyle sorgu ve temizlik ölçümleri |
 | 35. İlişkili alarmlar ve analiz | Uygulandı | Müşteri kapsamlı eşleşme nedenleri ve isteğe bağlı model analizi |
+| 36. Hata izleri, bildirimler ve kurtarma | Uygulandı | Hata cümleleri, Python ve Go izleri, dış izleyici, Telegram özeti ve kayıp merkez anahtarı |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 

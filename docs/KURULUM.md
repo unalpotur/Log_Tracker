@@ -50,7 +50,7 @@ Kurulum sertifikayı ve özel anahtarı `/etc/logscope-tls` dizinine koyar. `log
 
 Eski `LoadCredential` kurulumunda önce merkez paketini güncelleyin. `sudo ./renew-tls.sh /etc/logscope/chain.pem /etc/logscope/key.pem` ile ilk kopyayı oluşturun. `sudoedit /etc/systemd/system/logscope-server.service.d/tls.conf` ile yalnızca sertifika ve anahtarın iki `LoadCredential` satırını kaldırın. `[Service]` içine `SupplementaryGroups=logscope-tls` ekleyin. `ExecStart` içindeki iki yolu `-tls-cert /etc/logscope-tls/chain.pem -tls-key /etc/logscope-tls/key.pem` yapın. Özel ajan CA ayarlarını koruyun. Bu ilk geçişte `sudo systemctl daemon-reload && sudo systemctl restart logscope-server` çalıştırın. Sonraki sertifika yenilemelerinde yeniden başlatma gerekmez.
 
-Tam alan adlarında HTTPS yanıtı bir yıllık HSTS içerir. Vekil arkasında yalnızca denetlediğiniz vekilleri `LOGSCOPE_TRUSTED_PROXIES` ile virgülle ayrılmış IP veya CIDR olarak belirtin. Vekilde istemci adresini doğru yazdırın. Varsayılan ayarda `X-Forwarded-For` kullanılmaz.
+Tam alan adlarında HTTPS yanıtı bir yıllık HSTS içerir. [HSTS kuralı](https://www.rfc-editor.org/rfc/rfc6797.html#section-8.3) aynı DNS adının bütün portlarına uygulanır. Başka bir portta yalnız HTTP sunan uygulama tarayıcıdan açılamayabilir. Merkez için ayrı bir DNS adı kullanın. Vekil arkasında yalnızca denetlediğiniz vekilleri `LOGSCOPE_TRUSTED_PROXIES` ile virgülle ayrılmış IP veya CIDR olarak belirtin. Vekilde istemci adresini doğru yazdırın. Varsayılan ayarda `X-Forwarded-For` kullanılmaz.
 
  Özel bir sertifika otoritesi kullanıyorsanız yönetici tarayıcısında bu otoriteye güven tanımlayın. İlk merkez kurulumunda şu biçimi kullanabilirsiniz.
 
@@ -81,6 +81,24 @@ curl --fail http://127.0.0.1:8080/healthz
 
 Bu modda sadece aynı makinedeki tarayıcı ve ajanlar bağlanır. İki kurulum yolundan birini seçin. Betikler mevcut kurulum dosyalarının üzerine yazmaz.
 
+### Mevcut systemd paketini güncelleme
+
+Önce [veritabanı yedeği ve ayrı bildirim anahtarını](ISLETIM.md#yedek-ve-anahtar-yenileme) doğrulayın. Önceki ikiliyi ve birimleri saklayın. Aşağıdaki adımlar `install-server.sh` ile kurulan sunucu içindir. Özel birim ve TLS ayarlarını `systemctl cat logscope-server.service` ile karşılaştırın. Yerel özelleştirmeleri `systemctl edit logscope-server.service` ile ek yapılandırmaya taşıyın. Doğrulanmış Linux paketini açtığınız dizinde bakım sırasında çalıştırın.
+
+```bash
+set -eu
+sudo systemctl stop logscope-server.service
+sudo install -m 0755 logscope-server /usr/local/bin/logscope-server
+sudo install -m 0644 logscope-server.service /etc/systemd/system/
+sudo install -m 0644 logscope-backup.service logscope-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start logscope-server.service
+sudo systemctl is-active logscope-server.service
+sudo systemctl list-timers --all logscope-backup.timer
+```
+
+`/etc/logscope/server.env`, sertifikalar ve ek yapılandırmalar korunur. Zamanlayıcının etkinlik tercihi değişmez. `/healthz` yanıtını, ajanları ve izlenen kaynakları doğrulayın. Günlük yedekleme açıksa `sudo systemctl start logscope-backup.service` ile deneyip **Veri koruma** ekranında son doğrulama zamanına bakın.
+
 ### Kullanıcılar ve müşteri grupları
 
 Kurulum yöneticisinin kullanıcı adı `admin`. Mevcut merkez parolanız geçerlidir. **Genel bakış** veya **Ajanlar** sayfasında **Erişim yönetimi** seçin. Küçük ekranda iki kişi simgesini kullanın. Doğrudan bağlantı için panel adresinin sonuna `/#access` ekleyin. Paylaşılan demoda hesap işlemleri kapalıdır.
@@ -99,7 +117,7 @@ Kurulum yöneticisinin kullanıcı adı `admin`. Mevcut merkez parolanız geçer
 
 Kalem simgesinden rol, grup üyeliği ve parola değiştirilebilir. **Hesap etkin** işaretini kaldırmak girişi kapatır. Kullanıcı düzenlendiğinde o kullanıcının, ajan atamaları değiştiğinde ilgili grup üyelerinin oturumları ve canlı akışları kapanır. Yalnızca devre dışı kullanıcılar ve üyesi ya da ajanı olmayan gruplar silinebilir. Kendi yetkinizi panelden değiştiremezsiniz.
 
-**Yükseltme** için merkez veritabanını ve bildirim anahtarını yedekleyin. Yalnızca merkez sunucuyu güncellemeniz yeterlidir. İlk açılışta erişim ve denetim tabloları eklenir. Kurulum yöneticisi `LOGSCOPE_PASSWORD` ile çalışır ve panelden silinemez. Diğer hesaplar, [Argon2id ile türetilen parola özetleri](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) ve üyelikleriyle birlikte SQLite yedeğine dahildir. Eski bir yedeğe döndüğünüzde erişim izinlerini ve devre dışı hesapları tekrar kontrol edin.
+**Erişim yönetimine geçiş** için merkez veritabanını ve bildirim anahtarını yedekleyin. Yalnızca merkez sunucuyu güncellemeniz yeterlidir. İlk açılışta erişim ve denetim tabloları eklenir. Kurulum yöneticisi `LOGSCOPE_PASSWORD` ile çalışır ve panelden silinemez. Diğer hesaplar, [Argon2id ile türetilen parola özetleri](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) ve üyelikleriyle birlikte SQLite yedeğine dahildir. Eski bir yedeğe döndüğünüzde erişim izinlerini ve devre dışı hesapları tekrar kontrol edin.
 
 ![Örnek hesaplarla müşteri grupları, grupsuz ajanlar ve kullanıcı yetkileri](access.png)
 

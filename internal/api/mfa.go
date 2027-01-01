@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/subtle"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 )
+
+var errFactorKey = errors.New("doğrulama anahtarı okunamadı")
 
 type enrollment struct {
 	session, secret string
@@ -66,7 +69,7 @@ func (s *Server) verifyFactor(r *http.Request, u identity, code string) (bool, e
 	}
 	seed, err := s.vault.OpenSecret(mfaKey(u.ID), sealed)
 	if err != nil {
-		return false, err
+		return false, errFactorKey
 	}
 	step, ok := otpStep(seed, code, time.Now())
 	if !ok || step <= last {

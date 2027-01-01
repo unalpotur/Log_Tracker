@@ -122,7 +122,7 @@ Kritik kayıtlar eşiği beklemez. Hata eşiğinin varsayılanı 1, süre 5 daki
 
 **Benzer hataları grupla** seçeneği sayı, UUID, uzun onaltılık kimlik ve zaman farklarını alarm anahtarında yok sayar. `HTTP 404` ve `HTTP 500` ile `status=` biçimindeki kodlar ayrı tutulur. Arşiv her kaydı saklar. Alarm son örneği gösterir. Ayar değişince açık alarmlar korunur, ilk yeni kayıt ayrı bir grup açabilir. Sayı farkının anlamlı olduğu kaynaklarda kapalı bırakın.
 
-**Devam satırlarını birleştir** seçeneği yeni ajanda, aynı okuma aralığında en fazla iki saniye arayla gelen girintili satırları ve hata izlerini birleştirir. Bir grup en fazla 128 satır ve 512 KiB olur. Kubernetes olayları, farklı konteynerler ve yeniden başlayan konteynerin önceki akışı ayrı kalır. İki seçenek de başlangıçta kapalıdır.
+**Devam satırlarını birleştir** seçeneği yeni ajanda, aynı okuma aralığında en fazla iki saniye arayla gelen girintili satırları ve hata izlerini birleştirir. Python `Traceback` sonundaki `KeyboardInterrupt` gibi istisnalar ve Go `panic` sonrasındaki goroutine çağrıları da tanınır. Bir grup en fazla 128 satır ve 512 KiB olur. Kubernetes olayları, farklı konteynerler ve yeniden başlayan konteynerin önceki akışı ayrı kalır. İki seçenek de başlangıçta kapalıdır.
 
 Kaynağın bildirdiği seviye önceliklidir. Merkez JSON (`levelname`, `log.level` ve sayısal Pino seviyeleri dahil), logfmt, klog ve satır başındaki seviye etiketlerini tanır. Açık seviye yoksa HTTP erişim kayıtları ve Türkçe dahil hata ifadeleri değerlendirilir. Örneğin `Failed to connect to 192.168.1.5` satırındaki IP adresi HTTP durum kodu sayılmaz. Satır **Hata** olarak kaydedilir. Arama, metin kuralları ve yerel analiz `I İ ı i` harflerini eşdeğer kabul eder.
 
@@ -155,12 +155,13 @@ Liste en son tekrarlanan alarmı üstte gösterir. Seviye, durum, tür, ajan, ka
 
 ![Örnek servis ve konteyner kesintileri](health.png)
 
-**Alarmlar** ekranında **Sistem sağlığı** filtresini seçin. **Ajan bağlantısı**, **GPU sürücüsü**, **Servis durumu**, **Docker durumu** ve **Kubernetes sağlığı** filtreleriyle listeyi daraltabilirsiniz. **Kapananlar** önceki kesintileri gösterir. Ajan ayrıntısındaki açık sağlık alarmı bağlantısı listeyi o makineye göre süzer.
+**Alarmlar** ekranında **Sistem sağlığı** filtresini seçin. **Ajan bağlantısı**, **GPU sürücüsü**, **Disk doluluğu**, **Servis durumu**, **Docker durumu** ve **Kubernetes sağlığı** filtreleriyle listeyi daraltabilirsiniz. **Kapananlar** önceki kesintileri gösterir. Ajan ayrıntısındaki açık sağlık alarmı bağlantısı listeyi o makineye göre süzer.
 
 | Denetim | Alarm açılır | Alarm kapanır |
 |---|---|---|
 | Ajan bağlantısı | Daha önce bağlanan ajandan 60 saniye boyunca geçerli envanter veya log paketi alınmazsa | İlk geçerli envanter ya da log paketi geldiğinde |
 | GPU sürücüsü | NVML sürüm uyuşmazlığı bildirirse veya çalışan sürüm diskteki modül ya da sistem NVML sürümünden farklıysa | Sürüm farkı görülmeden geçerli GPU ölçümü geldiğinde |
+| Disk doluluğu | İzlenen bölüm belirlenen süre boyunca açılış eşiğinde veya üzerinde kalırsa | Bölümün doluluğu kapanış eşiğinin altına düştüğünde. Her bölüm bağımsız değerlendirilir. |
 | systemd servisi | İzlenen servis iki ardışık kontrolde durmuş, başarısız veya envanterden kaybolmuşsa | Aynı birim yeniden etkin olduğunda |
 | Docker konteyneri | İzlenen konteyner iki ardışık kontrolde çalışmıyorsa veya envanterde yoksa | Mevcut veya otomatik eşleşen yeni konteyner çalıştığında |
 | Kubernetes sağlığı | İzlenen kaynakta hata nedeni, süre veya yeniden başlatma eşiği saptandığında | Aynı koşulun düzeldiği doğrulandığında |
@@ -170,6 +171,8 @@ Merkez ilk açılışta ajanlara 60 saniye tanır ve ardından bağlantıları b
 Kaynak sağlığı takiple birlikte varsayılan olarak açılır. Zamanlanmış işler gibi sürekli çalışması gerekmeyen kaynaklar için **Alarm kuralı** içindeki **Servis durduğunda alarm aç** veya **Konteyner durduğunda alarm aç** seçeneğini kapatın. Bu ayar log aktarımını etkilemez. Takibi veya sağlık denetimini kapatmak mevcut kesintiyi **İzleme durduruldu** olarak arşivler ve bekleyen kesinti bildirimlerini iptal eder.
 
 Her kesinti tek alarm açar. Sağlık alarmlarını merkez otomatik kapatır. Log eşiği, hatırlatma veya sessizlik süresi bu alarmlara uygulanmaz. Eşleşen etkin kanallar açılışı ve ardından doğrulanmış iyileşmeyi alır. Kaynağı sessize almak o kaynağın dış bildirimlerini de durdurur. Ajan bağlantısı ve GPU sürücüsü alarmları makineye aittir ve birbirinden bağımsız kapanır. NVIDIA erişimi kapatılırsa açık GPU alarmı **İzleme durduruldu** olarak arşivlenir ve bekleyen bildirimleri iptal edilir.
+
+**Geri dönüş** için eski ikiliyi yükseltilmiş veritabanıyla başlatmayın. Örneğin aynı makinede birden fazla disk alarmı açıksa tek alarm destekleyen eski sürüm veritabanını açamayabilir. Önce merkezi durdurun ve güncel veriyi koruyun. Önceki sürümün veritabanı yedeğini ve o yedeğin ayrı bildirim anahtarını birlikte geri yükleyin. Yedekten sonra gelen kayıtlar o kopyada bulunmaz.
 
 **Sürüm yükseltme** öncesinde [veritabanını ve bildirim anahtarını yedekleyin](#yedek-ve-anahtar-yenileme). Merkez ilk açılışta alarm tablosunu tek işlemde günceller. Eski ajanlar aynı protokolle devam eder.
 
@@ -256,7 +259,7 @@ Açılış, hatırlatma, elle kapanış ve otomatik kapanış olayları gönderi
 
 **Yeni hedef türü → Hedef ekle** bölümünden örneğin **Ankara** ve **İzmir** için iki ayrı Telegram hedefi tanımlayın. Her hedefte **0 kural → Müşteri grubu** ile ilgili grubu ve alarm türlerini seçin. Önizleme ile kapsamı doğrulayın. **Düzenle** bölümünden otomatik gönderimi açın. Yeni hedef başlangıçta hiçbir gruba gönderim yapmaz. Önceden tanımlı üç kanalın bağlantıları ve kuralları korunur. Aynı müşteriye iki hedef eşleşirse ikisine de gönderilir.
 
-- Telegram’da aynı hedef için 30 saniye içinde sırada biriken en az üç açılış, en çok 20 alarm içeren bir özete dönüşür. Kapanışlar, testler ve hatırlatmalar ayrı gönderilir. HTTP 429 alındığında `retry_after` kadar beklenir. Belirtilmemişse 30 saniye, en çok bir gün beklenir. Bu bekleme hata denemesi sayılmaz.
+- Telegram’da aynı hedef için 30 saniye içinde sırada biriken en az üç açılış, en çok 20 alarm içeren bir özete dönüşür. Özet ilk üç farklı ajan ve kaynak adını ve yapılandırılmışsa tüm alarmlara giden panel bağlantısını gösterir. Disk bildirimleri, kapanışlar, testler ve hatırlatmalar ayrı gönderilir. HTTP 429 alındığında `retry_after` kadar beklenir. Belirtilmemişse 30 saniye, en çok bir gün beklenir. Bu bekleme hata denemesi sayılmaz.
 - Webhook ayarında en az 32 baytlık rastgele bir **İmza anahtarı** tanımlayabilirsiniz. Aynı anahtarı alıcıya güvenli şekilde aktarın. Panel anahtarı tekrar göstermez. [İmza doğrulama sözleşmesi](API.md#webhook-imzası).
 
 ### Merkezi başka makineden izleme
@@ -285,7 +288,7 @@ sudo systemctl enable --now logscope-watch.timer
 sudo systemctl list-timers logscope-watch.timer
 ```
 
-İzleyici dakikada bir `/healthz` yanıtını denetler. Üç ardışık başarısızlıkta `{"service":"logscope","event":"down"}` ve düzelince `recovered` olayını gönderir. Gönderim başarısız olursa bir sonraki kontrolde güncel durumu yeniden değerlendirir. Merkezdeki Telegram ayarlarını ve anahtarları kullanmaz.
+İzleyici dakikada bir `/healthz` yanıtını denetler. Eksik veya bozuk HTTP yanıtı da başarısız sayılır. Üç ardışık başarısızlıkta `down` ve düzelince `recovered` olayı gönderilir. JSON gövdesinde `service`, `event` ve aynı açıklamayı taşıyan Slack `text` ile Discord `content` alanları bulunur. Gönderim başarısız olursa bir sonraki kontrolde güncel durumu yeniden değerlendirir. Merkezdeki Telegram ayarlarını ve anahtarları kullanmaz.
 
 ### Bildirim yönlendirme
 
@@ -301,7 +304,7 @@ Yönetici olarak **Bildirimler** ekranında ilgili kanalın **Yönlendirme** dü
 
 **Her kanal bağımsızdır.** Webhook için kural tanımlamak Telegram veya e-posta kapsamını değiştirmez. Bir kanala 32 kurala kadar ekleyebilirsiniz. Herhangi bir kural eşleşirse o kanala tek bildirim hazırlanır. Bir kaynağa ait kural ajanın bağlantı veya GPU alarmlarını kapsamaz. Filtreleri kaldırmak için **Tüm alarmlar** seçeneğine dönün ve kapsam genişlemesini onaylayın.
 
-- Filtreleri kanal bağlantısını kurmadan önce kaydedebilirsiniz. Kanalı silip tekrar bağladığınızda filtreler korunur. Her kanal türü tek hedefe gider.
+- Filtreleri kanal bağlantısını kurmadan önce kaydedebilirsiniz. Kanalı silip tekrar bağladığınızda filtreler korunur. Bir kanal türüne birden fazla hedef eklenebilir. Merkez, kuralları her hedef için ayrı uygular.
 - Müşteriye özel bir alıcı için **Müşteri grubu** seçin. Aynı kanaldaki diğer kurallar da bağımsız olarak gönderime izin verir. Gruptan ajan çıkarıldığında veya filtre değiştiğinde kapsam dışı kalan bekleyen gönderimler iptal edilir. Gönderimine başlanmış bir mesaj alıcıya ulaşabilir.
 - Yeni bir kural geçmiş alarmları yeniden göndermez. Kaynak sessize alma ve [planlı bakım](#planlı-bakım) geçerliliğini korur. Kurallar log toplamayı veya alarm oluşumunu değiştirmez.
 

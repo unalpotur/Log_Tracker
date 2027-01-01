@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/smtp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ type DiskStatus struct {
 }
 type Event struct {
 	Disk     *DiskStatus `json:"disk,omitempty"`
+	Sources  []string    `json:"-"`
 	Summary  int         `json:"-"`
 	Critical int         `json:"-"`
 	ID       int64       `json:"deliveryId"`
@@ -46,9 +48,33 @@ type Event struct {
 	Link     string      `json:"link,omitempty"`
 }
 
+// Add only the names already allowed for this notification target.
+func (e *Event) AddSource(agent, source string) {
+	if len(e.Sources) >= 3 {
+		return
+	}
+	name := strings.Join(strings.Fields(agent), " ")
+	if source != "" {
+		name += " / " + strings.Join(strings.Fields(source), " ")
+	}
+	if runes := []rune(name); len(runes) > 96 {
+		name = string(runes[:95]) + "…"
+	}
+	if name != "" && !slices.Contains(e.Sources, name) {
+		e.Sources = append(e.Sources, name)
+	}
+}
+
 func (e Event) text() (string, string) {
 	if e.Summary > 1 {
-		return "Logscope · Alarm özeti", fmt.Sprintf("%d yeni alarm, %d kritik. Ayrıntıları Logscope panelinde inceleyin.", e.Summary, e.Critical)
+		body := fmt.Sprintf("%d yeni alarm, %d kritik.", e.Summary, e.Critical)
+		for _, name := range e.Sources {
+			body += "\n• " + name
+		}
+		if e.Link != "" {
+			body += "\n" + e.Link
+		}
+		return "Logscope · Alarm özeti", body
 	}
 	title := "Logscope · " + map[string]string{"test": "Deneme bildirimi", "opened": "Alarm açıldı", "reminder": "Alarm tekrarladı", "resolved": "Alarm kapatıldı", "recovered": "Hata tekrarlanmadı"}[e.Event]
 	if e.Event == "test" {

@@ -55,3 +55,24 @@ func TestJoinFramesWithinSource(t *testing.T) {
 		}
 	}
 }
+
+func TestTraceBoundaries(t *testing.T) {
+	for _, trace := range [][]string{
+		{"Traceback (most recent call last):", "  File \"run.py\", line 10", "KeyboardInterrupt"},
+		{"Traceback (most recent call last):", "  File \"run.py\", line 10", "custom.CannotConnect: unreachable"},
+		{"panic: queue blocked", "goroutine 15 [running]:", "main.(*worker).Run(0xc000)", "\t/src/main.go:20 +0x34", "created by main.main in goroutine 1", "\t/src/main.go:21 +0x20"},
+		{"fatal error: deadlock", "goroutine 1 [chan receive]:", "main.main()", "\t/src/main.go:1"},
+	} {
+		var input linesFixture
+		for i, msg := range append(trace, "INFO: next", "main.run()") {
+			input = append(input, model.Event{At: int64(i + 1), UID: "u", Message: msg})
+		}
+		var result []string
+		if err := readWindow(t.Context(), input, model.Watch{Kind: "service", Multiline: true}, 100, func(e model.Event) error { result = append(result, e.Message); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if len(result) != 3 || result[0] != strings.Join(trace, "\n") {
+			t.Fatalf("%q", result)
+		}
+	}
+}

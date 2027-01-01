@@ -231,3 +231,14 @@ func TestDiskDetailsInNotification(t *testing.T) {
 		}
 	}
 }
+
+func TestTelegramSummaryLabels(t *testing.T) {
+	e := Event{Summary: 5, Critical: 1, Link: "https://logs.example.org/#alarms?state=all"}
+	for _, name := range []string{"worker\nunit", "worker unit", "db.service", strings.Repeat("ğ", 200), "extra"} {
+		e.AddSource("node", name)
+	}
+	_, body := e.text()
+	if len(e.Sources) != 3 || len([]rune(e.Sources[2])) != 96 || !strings.Contains(body, "5 yeni alarm, 1 kritik.") || strings.Count(body, "node / worker unit") != 1 || strings.Contains(body, "extra") || !strings.HasSuffix(body, e.Link) {
+		t.Fatal(body)
+	}
+}

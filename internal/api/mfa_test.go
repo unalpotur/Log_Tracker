@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,4 +121,30 @@ func TestLoginDelayIsIsolatedByResolvedAddress(t *testing.T) {
 	login("192.0.2.5", "192.0.2.12", pass, 200)
 	login("192.0.2.11", "192.0.2.12", pass, 429)
 	login("192.0.2.13", "", pass, 200)
+}
+
+func TestMissingVaultStillRequiresRecovery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	f := start(t, path)
+	f.exec("INSERT INTO panel_mfa(user_id,secret,recovery,last_step) VALUES(0,?,?,0)", []byte("sealed"), digest("single-use-recovery"))
+	f.h.Close()
+	f.s.Close()
+	if err := os.Rename(path+".notifications.key", path+".saved-key"); err != nil {
+		t.Fatal(err)
+	}
+	f = start(t, path)
+	var message struct{ Error string }
+	f.call("POST", "login", object{"password": "incorrect"}, "", 401, &message)
+	if strings.Contains(message.Error, "kurtarma") {
+		t.Fatal("factor information leaked")
+	}
+	f.call("POST", "login", object{"password": pass, "code": "123456"}, "", 401, &message)
+	if !strings.Contains(message.Error, "kurtarma kodu") || f.n("SELECT count(*) FROM panel_mfa") != 1 {
+		t.Fatal(message)
+	}
+	f.call("GET", "session", nil, "", 401, nil)
+	f.call("POST", "login", object{"password": pass, "code": "single-use-recovery"}, "", 200, nil)
+	if f.n("SELECT count(*) FROM panel_mfa") != 0 || f.n("SELECT count(*) FROM audit_events WHERE action='session.mfa'") != 1 {
+		t.Fatal("recovery was not committed")
+	}
 }

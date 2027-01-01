@@ -10,13 +10,13 @@ import (
 
 var (
 	critical    = regexp.MustCompile(`\b(fatal|critical|kritik|crit|panic|emerg|alert|out[ _-]?of[ _-]?memory(error)?|oom[_-]?killed)\b`)
-	errorText   = regexp.MustCompile(`\b(error|err|failed|failure|exception|[\w.]+exception|hata|hatası|hatasi|segfault|segmentation fault|traceback|severe|başarisiz|basarisiz)\b|\b[\w.]+error:`)
+	errorText   = regexp.MustCompile(`\b(error|err|failed|failure|crashed|exception|[\w.]+exception|hata|hatası|hatasi|segfault|segmentation fault|traceback|severe|başarisiz|basarisiz)\b|\b[\w.]+error:`)
 	warning     = regexp.MustCompile(`\b(warn|warning|uyari)\b`)
 	klogPrefix  = regexp.MustCompile(`^([IWEF])\d{4}[ \t]`)
 	logfmtLevel = regexp.MustCompile(`(?:^|\s)(?:[a-z0-9_.-]+="(?:[^"\\]|\\.)*"|(?:level|lvl|severity|levelname|log\.level)=([^ \t\r\n]+))`)
 	prefixLevel = regexp.MustCompile(`^(?:\d{4}-\d\d-\d\d[t ][0-9:.,+z-]+\s+)?\[?(info|information|debug|trace|notice|warn|warning|error|err|critical|crit|panic|fatal|emerg|severe|kritik|hata|uyari|bilgi)(?:[\s:\]]|$)`)
 	// In prose, these tokens name a component rather than a log level.
-	verboseComponent = regexp.MustCompile(`^(?:trace\s+(?:exporter|collector|processor|provider|agent)|debug\s+(?:endpoint|server|adapter|port))\b`)
+	verboseComponent = regexp.MustCompile(`^(?:trace\s+(?:exporter|collector|processor|provider|agent)|debug\s+(?:endpoint|server|adapter|port)|bilgi\s+(?:servisi|sunucusu|merkezi)|information\s+(?:service|server|provider))\b`)
 	accessLine       = regexp.MustCompile(`(?:^|["\s])(?:get|post|put|delete|patch|head|options|connect|trace)\s+(?:(?:/\S*|\*|https?://\S+)\s+(?:http/\d+(?:\.\d+)?["']?\s+)?|\S+\s+http/\d+(?:\.\d+)?["']?\s+)(?:10[0-3]|20\d|226|30\d|([45])\d\d)[.,]?(?:[^\w.,%/-]|$)`)
 )
 
@@ -77,10 +77,11 @@ func detectLevel(level, message string) (string, bool) {
 		token := lower[m[2]:m[3]]
 		// A timestamp alone cannot distinguish "Trace exporter failed" from
 		// a level. Keep delimited and uppercase tags authoritative. Defer a
-		// bare dated debug/trace until explicit logfmt fields have been read.
+		// bare dated level until explicit logfmt fields have been read.
 		suffix := lower[m[3]:]
-		if token != "trace" && token != "debug" || strings.HasPrefix(suffix, ":") ||
-			strings.HasPrefix(suffix, "]") || text[m[2]:m[3]] == strings.ToUpper(token) {
+		ambiguous := token == "trace" || token == "debug" || token == "information" || token == "bilgi"
+		if !ambiguous || strings.HasPrefix(suffix, ":") ||
+			strings.HasPrefix(suffix, "]") || text[m[2]:m[3]] == strings.ToUpper(token) || strings.HasPrefix(text[m[2]:], "BİLGİ") {
 			return knownLevel(token), true
 		}
 		datedVerbose = m[2] > 0 && lower[m[2]-1] != '[' && !verboseComponent.MatchString(lower[m[2]:])

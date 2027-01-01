@@ -224,10 +224,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if valid {
 		var err error
 		valid, err = s.verifyFactor(r, u, strings.TrimSpace(req.Code))
-		if failed(w, err) {
+		switch {
+		case errors.Is(err, errFactorKey):
+			reason = "Doğrulama anahtarı okunamadı. Tek kullanımlık kurtarma kodunuzu girin veya merkez yöneticisine başvurun."
+		case err != nil:
+			failed(w, err)
 			return
+		default:
+			reason = "Yeni bir doğrulama kodu veya kurtarma kodu girin."
 		}
-		reason = "Yeni bir doğrulama kodu veya kurtarma kodu girin."
 	}
 	if !valid {
 		reject()

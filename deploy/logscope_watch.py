@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run once per minute outside the Logscope host. Uses the standard library."""
+import http.client
 import json
 import os
 from pathlib import Path
@@ -34,7 +35,7 @@ def check(state, probe, notify):
     old = json.loads(state.read_text()) if state.exists() else {"failures": 0, "down": False}
     try:
         healthy = probe()
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
         healthy = False
     old["failures"] = 0 if healthy else min(old["failures"] + 1, 3)
     down = old["failures"] >= 3
@@ -48,13 +49,21 @@ def check(state, probe, notify):
     return healthy
 
 
+def payload(event):
+    text = {
+        "down": "Logscope merkezi üç denemede de yanıt vermedi.",
+        "recovered": "Logscope merkezi yeniden erişilebilir.",
+    }[event]
+    return {"service": "logscope", "event": event, "text": text, "content": text}
+
+
 def main():
     os.umask(0o077)
     endpoint = os.environ["LOGSCOPE_WATCH_URL"].rstrip("/") + "/healthz"
     hook = os.environ["LOGSCOPE_WATCH_WEBHOOK"]
     state = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/logscope-watch")) / "state.json"
     ok = check(state, lambda: request(endpoint, ca=os.getenv("LOGSCOPE_WATCH_CA")),
-               lambda event: request(hook, {"service": "logscope", "event": event}))
+               lambda event: request(hook, payload(event)))
     print("Merkez sağlıklı." if ok else "Merkez yanıt vermedi.")
 
 

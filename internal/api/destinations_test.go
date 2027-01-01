@@ -65,6 +65,7 @@ func TestNamedDestinationIsolation(t *testing.T) {
 }
 func TestTelegramBurstAndRateLimit(t *testing.T) {
 	f := start(t, ":memory:")
+	f.s.publicURL = "https://logs.example.org"
 	at := now() - minute
 	key := watchForTest(t, f, at)
 	f.call("PUT", "notifications/telegram", notify.Config{Enabled: true, Token: "123456:" + strings.Repeat("z", 30), Chat: "1234"}, "", 200, nil)
@@ -81,6 +82,9 @@ func TestTelegramBurstAndRateLimit(t *testing.T) {
 	}
 	if len(sender.events) != 1 || sender.events[0].Summary != 3 || sender.events[0].Critical != 1 {
 		t.Fatal(sender.events)
+	}
+	if e := sender.events[0]; e.Link != "https://logs.example.org/#alarms?state=all" || len(e.Sources) != 1 || e.Sources[0] != "pilot / application" {
+		t.Fatal(e)
 	}
 	if f.n("SELECT min(next_at) FROM deliveries") < int(start+47000) || f.n("SELECT count(*) FROM deliveries WHERE state='pending' AND attempts=0") != 3 {
 		t.Fatal("retry not durable")

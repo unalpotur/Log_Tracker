@@ -378,13 +378,16 @@ func (s *Server) dispatchTarget(ctx context.Context, kind, target string) (bool,
 	e, source, agent, attempts := lead.event, lead.source, lead.agent, lead.attempts
 	if len(jobs) > 1 {
 		e.Summary = len(jobs)
+		if s.publicURL != "" {
+			e.Link = s.publicURL + "/#alarms?state=all"
+		}
 		for _, j := range jobs {
+			e.AddSource(j.event.Agent, j.event.Source)
 			if j.event.Level == "critical" {
 				e.Critical++
 			}
 		}
-	}
-	if e.Alarm > 0 && s.publicURL != "" {
+	} else if e.Alarm > 0 && s.publicURL != "" {
 		e.Link = fmt.Sprintf("%s/#alarms?agent=%d", s.publicURL, agent)
 		if source != 0 {
 			e.Link += fmt.Sprintf("&source=%d", source)
