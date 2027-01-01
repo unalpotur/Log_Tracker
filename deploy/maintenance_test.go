@@ -47,12 +47,17 @@ func TestMaintenanceBundle(t *testing.T) {
 					t.Skip("scripts/build.sh required for embedded agents")
 				}
 				want["logscope-agent"] = true
+				want["verify-agent.sh"] = true
 			}
 			if action == "repair" {
 				want["agent-ca.pem"] = true
 				want["logscope-agent.service"] = true
 			}
 			for _, arch := range []string{"amd64", "arm64"} {
+				delete(want, "logscope-agent.sig")
+				if _, err := files.ReadFile("assets/agent-" + arch + ".sig"); err == nil && want["logscope-agent"] {
+					want["logscope-agent.sig"] = true
+				}
 				b, err := Maintenance(arch, action, "https://center", hash[:], []byte("test ca"), key)
 				if err != nil {
 					t.Fatal(err)

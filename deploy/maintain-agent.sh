@@ -72,6 +72,7 @@ if [[ $action == remove ]]; then
     [[ -z $(find "$drop" -mindepth 1 -maxdepth 1 ! -name ca.conf ! -name docker.conf ! -name nvidia.conf ! -name queue.conf -print -quit) ]] || exit 46
   fi
 elif [[ $action == update || $action == repair ]]; then
+  /bin/bash ./verify-agent.sh || exit 58
   if [[ $action == repair && -s ./agent-ca.pem ]]; then
     export SSL_CERT_FILE="$PWD/agent-ca.pem"
   elif [[ -s $ca ]]; then

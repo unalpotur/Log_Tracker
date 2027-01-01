@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
+key=${LOGSCOPE_AGENT_SIGNING_KEY:-}
+unset LOGSCOPE_AGENT_SIGNING_KEY
 mkdir -p release
 temp=$(mktemp -d -t logscope-build.XXXXXXXX)
 cleanup_build() {
@@ -14,7 +16,7 @@ export UI_BUILT=1
 for arch in amd64 arm64; do
   name=logscope-linux-$arch
   folder=$temp/$name
-  OUTPUT_DIR=$folder ./scripts/build.sh "$arch"
+  LOGSCOPE_AGENT_SIGNING_KEY="$key" OUTPUT_DIR=$folder ./scripts/build.sh "$arch"
   # The first build embeds both agents, including on a clean checkout.
   if [[ $arch == amd64 ]]; then
     test -s deploy/assets/agent-amd64 && test -s deploy/assets/agent-arm64 || exit 1

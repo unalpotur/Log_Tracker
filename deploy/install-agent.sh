@@ -24,6 +24,7 @@ nvidia_config() {
 if [[ $# == 1 && $1 == --print-nvidia-config ]]; then nvidia_config; exit 0; fi
 if (( EUID != 0 )); then echo "Yönetici yetkisi gerekli." >&2; exit 1; fi
 if [[ ! -x ./logscope-agent || ! -f ./logscope-agent.service ]]; then echo "Açılmış Linux paketinin içinden çalıştırın." >&2; exit 1; fi
+/bin/bash ./verify-agent.sh || exit 58
 exec 9>/run/logscope-agent-install.lock
 flock -n 9 || { echo "Kurulum devam ediyor." >&2; exit 43; }
 if [[ -e /var/lib/logscope-agent || -L /var/lib/logscope-agent || -e /etc/logscope/agent.env || -e /etc/systemd/system/logscope-agent.service || -e /usr/local/bin/logscope-agent || -e /etc/systemd/system/logscope-agent.service.d || -e /etc/logscope/agent-ca.pem ]]; then

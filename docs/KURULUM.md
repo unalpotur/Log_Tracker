@@ -193,6 +193,37 @@ Kaldırılan kayıtları **Ajanlar → Bağlantı durumu → Kaldırılanlar** f
 
 [GPU, Docker ve ajan anahtarı sorunlarını inceleyin](SORUN-GIDERME.md#ajan-izinleri-ve-bağlantı).
 
+### İmzalı ajan güncellemesi
+
+Varsayılan paketler imzasızdır. İmza zorunluluğunu önce tek bir deneme makinesinde açın. Derleme ve hedef makinede [OpenSSL 3 ve Ed25519](https://docs.openssl.org/3.0/man1/openssl-pkeyutl/) desteği gerekir. Ajan anahtarı merkeze kayıt içindir. İmzalama anahtarı ayrı tutulur.
+
+Güvenilen derleme makinesinde anahtar çiftini **bir kez**, projenin dışında oluşturun. Aşağıdaki örnek mevcut dizinin üzerine yazmaz. Özel anahtarı korumalı ve yedeklenmiş bir konumda saklayın. Üretim merkezine veya ajanlara kopyalamayın.
+
+```bash
+(
+  set -eu
+  umask 077
+  keys="$HOME/logscope-signing"
+  mkdir -m 700 "$keys"
+  openssl genpkey -algorithm ED25519 -out "$keys/agent.pem"
+  openssl pkey -in "$keys/agent.pem" -pubout -out "$keys/agent-signing.pub"
+  sha256sum "$keys/agent-signing.pub"
+)
+```
+
+Her sürümde proje kökünden `LOGSCOPE_AGENT_SIGNING_KEY="$HOME/logscope-signing/agent.pem" ./scripts/package.sh` çalıştırın. Her iki mimarinin paketi `logscope-agent.sig` içerir. Bu sürümün merkezini kurun. Önce imzalı yükseltme ve geri dönüş paketlerini sınayın. Açılmış paket dizininde `./verify-agent.sh "$HOME/logscope-signing/agent-signing.pub"` komutu doğru dosyada sıfırla çıkmalıdır.
+
+Hedefte yalnızca açık anahtarı ayrı, güvenilen bir kanaldan alın. `sha256sum agent-signing.pub` çıktısını derleme makinesindeki değerle karşılaştırın. Eşleşiyorsa şu komutlarla yerleştirin.
+
+```bash
+sudo install -d -m 0700 -o root -g root /etc/logscope &&
+  sudo install -m 0600 -o root -g root agent-signing.pub /etc/logscope/agent-signing.pub
+```
+
+Bu dosya bulunduğu sürece kurulum, güncelleme ve onarım yeni ajanı çalıştırmadan önce imzayı doğrular. Eksik imza, farklı anahtar, bozuk paket veya doğrulama hatasında çalışan servise dokunulmaz. Hata halinde güvenilen anahtarla imzalanmış paketi yeniden sağlayın. Anahtar değişiminde yeni açık anahtarı aynı şekilde ayrıca doğrulayın. Dosya bulunmayan makineler imzasız güncelleme kabul eder.
+
+İmza yalnızca ajan ikili dosyasını kapsar. Sürüm düşürmeyi engellemez. SSH parmak izini, merkezin güvenilirliğini ve kurulum betiklerinin geldiği arşivi ayrıca kontrol edin. Eski merkezler imza kontrolü içermediğinden bu kuralı uygulayamaz.
+
 ### Elle kurulum
 
 1. Yönetici parolasıyla panele girin. **Ajan kur → Elle kurulum** yolunu izleyip makineye benzersiz bir ad verin. Yalnızca yerel HTTP kullanımında veya merkez adresi tanımsızsa anahtar ekranı doğrudan açılır.
@@ -244,10 +275,11 @@ Ajan son başarılı eşitlemede seçilen ve hâlâ yerel envanterde bulunan kay
 **Elle yükseltme** için paketle gelen yeni `logscope-agent` ikili dosyasını ve `logscope-agent.service` birimini birlikte kurun. Özel birimlerinizi önce yedekleyin. Mevcut CA, Docker ve NVIDIA ek ayarlarını koruyun.
 
 ```bash
-sudo install -m 0755 ./logscope-agent /usr/local/bin/logscope-agent
-sudo install -m 0644 ./logscope-agent.service /etc/systemd/system/logscope-agent.service
-sudo systemctl daemon-reload
-sudo systemctl restart logscope-agent
+sudo ./verify-agent.sh &&
+  sudo install -m 0755 ./logscope-agent /usr/local/bin/logscope-agent &&
+  sudo install -m 0644 ./logscope-agent.service /etc/systemd/system/logscope-agent.service &&
+  sudo systemctl daemon-reload &&
+  sudo systemctl restart logscope-agent
 ```
 
 systemd dışında başlatırken ajana özel mutlak yolu `-queue-dir` veya `LOGSCOPE_QUEUE_DIR` ile verin. Dizin belirtilmezse doğrudan aktarım çalışır. Boyut için `-queue-mib` seçeneği 8–4096 arasında tam sayı kabul eder. Örneğin `./logscope-agent -queue-dir "$HOME/.local/state/logscope" -queue-mib 256` komutu mevcut `LOGSCOPE_SERVER` ve `LOGSCOPE_TOKEN` ile çalışır.

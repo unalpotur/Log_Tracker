@@ -14,7 +14,7 @@
 | 3. Takip ve arşiv | Uygulandı | Ağ kesintisi ve log rotasyonu |
 | 4. Alarm ve panel | Uygulandı, tarayıcı testleri geçti | Gerçek servis verisiyle yanlış alarm oranı |
 | 5. Pilot | Yerel kontroller geçti, saha testi bekliyor | Ayrı makinelerde kabul ve kapasite ölçümü |
-| 6. Genişletme | Planlandı | Pilot ölçümlerine göre önceliklendirme |
+| 6. Genişletme | Entegrasyonlar uygulandı | Depo değişikliği ölçülen hacme bağlı |
 | 7. Akıllı alarm ve bildirim | Uygulandı | Kurumun seçtiği gerçek alıcılarla teslim kontrolü |
 | 8. Ajan ve servis sağlığı | Uygulandı | Gerçek ağda kesinti ve iyileşme bildirimleri |
 | 9. Gelişmiş kurallar | Uygulandı | Gerçek log örnekleriyle istisnaları ve yanlış alarm oranını değerlendirme |
@@ -52,6 +52,7 @@
 | 35. İlişkili alarmlar ve analiz | Uygulandı | Müşteri kapsamlı eşleşme nedenleri ve isteğe bağlı model analizi |
 | 36. Hata izleri, bildirimler ve kurtarma | Uygulandı | Hata cümleleri, Python ve Go izleri, dış izleyici, Telegram özeti ve kayıp merkez anahtarı |
 | 37. Büyük arşivlerin silinmesi | Uygulandı | Kesintiden devam, bağımsız yazımlar ve açık alarm dizini |
+| 38. İmzalı Linux ajanları | Uygulandı | [Anahtar dağıtımı](docs/KURULUM.md#imzalı-ajan-güncellemesi), geçerli ve hatalı imza, imzasız yükseltme uyumluluğu |
 
 ## Faz 1 — Merkezi API ve veri katmanı
 
@@ -105,13 +106,13 @@
 
 ## Faz 6 — Ölçek ve entegrasyonlar
 
-Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log toplamadır.
+Kubernetes ve dosya kaynakları aynı ajanla izlenebilir.
 
 - Yerel kalıcı kuyruk ve journald imleçleri Faz 19 kapsamında uygulandı. Saha pilotunda rotasyon ve uzun kesinti sınırları ölçülecek.
 - Birden fazla Kubernetes kümesinde iş yükü, Pod ve konteyner takibi Faz 20 kapsamında uygulandı.
-- Dosyaya yazan uygulamalar ve özel günlük dizinleri. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
+- İzin verilen günlük dizinlerinde dosya takibi Faz 32 kapsamında uygulandı. Yeniden oluşturulan konteynerlerin kimlik politikası Faz 10.1 kapsamında uygulandı.
 - Bildirim kanalları ve kaynak sessize alma Faz 7, planlı bakım Faz 17, kanal bazında yönlendirme Faz 18 kapsamında uygulandı.
-- İmzalı ajan güncellemeleri. Rol tabanlı yetki Faz 15, denetim izi Faz 16 kapsamında uygulandı.
+- İsteğe bağlı imzalı ajan güncellemeleri Faz 38 kapsamında uygulandı. Rol tabanlı yetki Faz 15, denetim izi Faz 16 kapsamında uygulandı.
 - Hacim gerektirirse PostgreSQL veya Loki için karşılaştırmalı yük testi, veri aktarımı ve geri dönüş provası.
 
 **Kabul ölçütü** — Her entegrasyon ayrı bir pilotta denenir. Depo değişirse geçmiş arama sonuçları ve alarm ilişkileri örnekleme ve sayımla doğrulanır. Diğer işletim sistemleri ayrı bir kapsam kararı gerektirir.
@@ -331,7 +332,7 @@ Kubernetes pilotundan sonra değerlendirilecek ilk genişletme dosyalardan log t
 
 - Geçmiş türlerine ayrı saklama süreleri ver. Çıkarılan ajanı açık onayla sil. Eski bağlantılar için numaraları yeniden kullanma.
 - Çalışan veritabanından doğrulanmış SQLite yedeği al. Günlük zamanlayıcıyı paketle. Ayrı anahtarla geri yüklemeyi test et.
-- SSH parmak izi kontrolünü koruyarak kurulum ve bakımda özel anahtarı destekle. Ayrı imzalı dağıtım altyapısı Faz 6 yol haritasında kalır.
+- SSH parmak izi kontrolünü koruyarak kurulum ve bakımda özel anahtarı destekle. İmzalı ajan paketleri için Faz 38 yönergelerini izle.
 
 ## Faz 28 — Kalite denetimleri ve kılavuzlar
 

@@ -17,6 +17,7 @@ func TestBundleDeviceAccess(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := tar.NewReader(bundle)
+			_, sigErr := files.ReadFile("assets/agent-amd64.sig")
 			files := map[string]bool{}
 			for {
 				header, err := r.Next()
@@ -28,7 +29,7 @@ func TestBundleDeviceAccess(t *testing.T) {
 				}
 				files[header.Name] = true
 			}
-			if files["docker"] != docker || files["nvidia"] != nvidia || !files["install-agent.sh"] {
+			if files["docker"] != docker || files["nvidia"] != nvidia || !files["install-agent.sh"] || !files["verify-agent.sh"] || files["logscope-agent.sig"] != (sigErr == nil) {
 				t.Fatal("unexpected permissions", files)
 			}
 		}

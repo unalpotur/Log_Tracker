@@ -7,11 +7,12 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"sync"
 )
 
-//go:embed all:assets logscope-agent.service install-agent.sh maintain-agent.sh kubernetes-access.py
+//go:embed all:assets logscope-agent.service install-agent.sh maintain-agent.sh verify-agent.sh kubernetes-access.py
 var files embed.FS
 
 var builds = sync.OnceValue(func() map[string]string {
@@ -113,7 +114,18 @@ func bundle(arch, input string, ca []byte, docker, nvidia bool, action string) (
 		paths = append(paths, "install-agent.sh")
 	}
 	if action == "" || action == "update" || action == "repair" {
-		paths = append(paths, "assets/agent-"+arch)
+		paths = append(paths, "assets/agent-"+arch, "verify-agent.sh")
+		sig, err := files.ReadFile("assets/agent-" + arch + ".sig")
+		if err == nil {
+			if len(sig) != 64 {
+				return nil, errors.New("geçersiz ajan imzası")
+			}
+			if err := add("logscope-agent.sig", sig, 0600); err != nil {
+				return nil, err
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
 	}
 	if action == "" || action == "repair" {
 		paths = append(paths, "logscope-agent.service")
