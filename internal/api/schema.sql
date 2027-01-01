@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS logs (
  UNIQUE(source_id,uid)
 );
 CREATE INDEX IF NOT EXISTS logs_time ON logs(time,level);
+CREATE INDEX IF NOT EXISTS logs_severity ON logs(level) WHERE level IN ('critical','error','warning');
 CREATE INDEX IF NOT EXISTS logs_source ON logs(source_id,id);
 CREATE INDEX IF NOT EXISTS logs_source_time ON logs(source_id,time,id);
 -- Keep the high-water mark even if the last archived log is deleted.

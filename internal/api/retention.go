@@ -47,7 +47,7 @@ func loadRetention(tx *sql.Tx) (retentionPolicy, error) {
 }
 
 func (s *Server) protection(w http.ResponseWriter, r *http.Request) {
-	tx, err := s.db.BeginTx(r.Context(), nil)
+	tx, err := s.readers.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if failed(w, err) {
 		return
 	}
@@ -102,7 +102,7 @@ const canRemove = `(s.tracked=0 OR l.time<s.cursor-CASE WHEN p.threshold>1 THEN 
 // Cap both the number of rows and the message volume per write transaction.
 // The time index provides deterministic order even at identical timestamps.
 func cleanupBatch(tx *sql.Tx, cutoff int64) ([]int64, int64, error) {
-	rows, err := tx.Query(`SELECT l.id,length(cast(l.message AS blob))`+oldLogs+` AND `+canRemove+
+	rows, err := tx.Query(`SELECT l.id,octet_length(l.message)`+oldLogs+` AND `+canRemove+
 		` ORDER BY l.time,l.level,l.id LIMIT ?`, cutoff, cleanupLimit)
 	if err != nil {
 		return nil, 0, err
@@ -136,7 +136,7 @@ func (s *Server) previewCleanup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Saklama süresi 1 ile 3650 gün arasında olmalı.")
 		return
 	}
-	tx, err := s.db.BeginTx(r.Context(), nil)
+	tx, err := s.readers.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if failed(w, err) {
 		return
 	}
@@ -301,8 +301,11 @@ func (s *Server) cleanupExpired(ctx context.Context, at int64) error {
 	return nil
 }
 
+// Select the bounded candidate set on a reader, then recheck the policy
+// and protected time window under the writer lock for each short commit.
+// This lets ingest run between chunks even when a backlog spans many days.
 func (s *Server) expiredBatch(ctx context.Context, at int64) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.readers.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return false, err
 	}
@@ -311,20 +314,48 @@ func (s *Server) expiredBatch(ctx context.Context, at int64) (bool, error) {
 	if err != nil || !p.Automatic {
 		return false, err
 	}
-	ids, _, err := cleanupBatch(tx, at-int64(p.Days)*day)
+	cutoff := at - int64(p.Days)*day
+	ids, _, err := cleanupBatch(tx, cutoff)
 	if err != nil || len(ids) == 0 {
+		return false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	for chunk := range slices.Chunk(ids, 500) {
+		changed, err := s.expireChunk(ctx, p, cutoff, at, chunk)
+		if !changed || err != nil {
+			return false, err
+		}
+		s.wakeStreams()
+	}
+	return true, nil
+}
+
+func (s *Server) expireChunk(ctx context.Context, policy retentionPolicy, cutoff, at int64, ids []int64) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	current, err := loadRetention(tx)
+	if err != nil || !current.Automatic || current != policy {
+		return false, err
+	}
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return false, err
+	}
+	var eligible int
+	err = tx.QueryRowContext(ctx, "SELECT count(*)"+oldLogs+" AND l.id IN (SELECT value FROM json_each(?)) AND "+canRemove, cutoff, string(encoded)).Scan(&eligible)
+	if err != nil || eligible != len(ids) {
 		return false, err
 	}
 	if err = deleteBatch(tx, ids, true, at); err != nil {
 		return false, err
 	}
-	if err = tx.Commit(); err == nil {
-		s.wakeStreams()
-		return true, nil
-	}
-	return false, err
+	return true, tx.Commit()
 }
-
 func (s *Server) RunRetention(ctx context.Context) {
 	if s.demo {
 		return

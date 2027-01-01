@@ -176,6 +176,9 @@ func logFilter(r *http.Request) (string, []any) {
 	}
 	if level := r.URL.Query().Get("level"); level != "" {
 		where += " AND x.level=?"
+		if level == "critical" || level == "error" || level == "warning" {
+			where += " AND x.level IN ('critical','error','warning')"
+		}
 		args = append(args, level)
 	}
 	return where, args
@@ -203,14 +206,54 @@ const previewBytes = 4096
 
 // Filter on the full message, but bound the cost of each live frame.
 // The detail view can retrieve the complete record by its immutable ID.
+type logQuery interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// A time range may cover millions of rows. Probe a bounded tail by row ID
+// before sorting the older range. Use a single WAL snapshot across both
+// queries. Event time need not be monotonic (late arrivals are common).
 func (s *Server) readLogs(ctx context.Context, clause string, args []any, preview bool) ([]logRow, error) {
+	const limit = pageSize + 1
+	if preview || !strings.Contains(clause, "x.time") || strings.Contains(clause, "x.id=?") || !strings.HasSuffix(clause, " ORDER BY x.id DESC") {
+		return queryLogs(ctx, s.readers, clause, args, preview, false, limit)
+	}
+	tx, err := s.readers.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var head int64
+	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM logs").Scan(&head); err != nil {
+		return nil, err
+	}
+	floor := max(int64(0), head-4096)
+	recent, err := queryLogs(ctx, tx, " AND x.id>? "+clause, append([]any{floor}, args...), false, true, limit)
+	if err != nil {
+		return nil, err
+	}
+	if floor > 0 && len(recent) < limit {
+		rest, err := queryLogs(ctx, tx, " AND x.id<=? "+clause, append([]any{floor}, args...), false, false, limit-len(recent))
+		if err != nil {
+			return nil, err
+		}
+		recent = append(recent, rest...)
+	}
+	return recent, tx.Commit()
+}
+
+func queryLogs(ctx context.Context, db logQuery, clause string, args []any, preview, tail bool, limit int) ([]logRow, error) {
+	indexHint := ""
+	if tail {
+		indexHint = " NOT INDEXED"
+	}
 	message := "x.message"
 	if preview {
 		message = "coalesce(substr(cast(x.message AS blob),1," + strconv.Itoa(previewBytes+1) + "),'')"
 	}
-	rows, err := s.readers.QueryContext(ctx, `SELECT x.id,x.time,x.level,`+message+`,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,''),coalesce((SELECT origin FROM kube_records WHERE log_id=x.id),'')
- FROM logs x JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id
- LEFT JOIN log_exclusions e ON e.log_id=x.id WHERE 1=1 `+clause+" LIMIT "+strconv.Itoa(pageSize+1), args...)
+	rows, err := db.QueryContext(ctx, `SELECT x.id,x.time,x.level,`+message+`,s.id,s.name,s.kind,a.id,a.name,coalesce(e.reason,''),coalesce((SELECT origin FROM kube_records WHERE log_id=x.id),'')
+ FROM logs x`+indexHint+` JOIN sources s ON x.source_id=s.id JOIN agents a ON s.agent_id=a.id
+ LEFT JOIN log_exclusions e ON e.log_id=x.id WHERE 1=1 `+clause+" LIMIT "+strconv.Itoa(limit), args...)
 	if err != nil {
 		return nil, err
 	}

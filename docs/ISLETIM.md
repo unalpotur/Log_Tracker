@@ -342,6 +342,24 @@ Panel, listedeki ilk makineyi günceller. Her adımda SSH kimliği yeniden sorgu
 
 ![Geçici örnek arşivde temizleme ve maskeleme önizlemeleri](protection.png)
 
+### Büyük arşiv ölçümü
+
+`LOGSCOPE_ARCHIVE_ROWS=250000 go test ./internal/api -run '^TestArchiveLoad$' -count=1 -v` komutu geçici SQLite dosyasında aynı yükü temizlik kapalıyken ve çalışırken dokuzar kez ölçer. Son 24 saatin ilk sayfası, 100 satırlık yazma, veritabanı ve WAL boyutu, temizlik süresi ve kalan satır sayıları denetlenir. Her iki turda toplam 1.800 yeni satır korunmalıdır.
+
+250 bin sentetik kayıtta bir yerel çalıştırmanın ortanca sonuçları aşağıdadır. Süreler makineye ve kayıt dağılımına bağlıdır. Nadir metin aramaları ve eski sayfalar daha geniş tarama gerektirebilir.
+
+| Ölçüm | Önce | Faz 34 |
+|---|---:|---:|
+| İlk sayfa | 198,29 ms | 0,25 ms |
+| Temizlik turunda ilk sayfa | 200,67 ms | 0,37 ms |
+| 100 kayıt yazma | 0,46 ms | 0,32 ms |
+| Temizlik turunda 100 kayıt yazma | 7,79 ms | 2,38 ms |
+| 2.000 satır temizleme | 8,50 ms | 12,38 ms |
+| Yükleme sonrası veritabanı | 75.038.720 bayt | 75.059.200 bayt |
+| Son turdan sonra veritabanı ve WAL | 81.139.800 bayt | 80.608.152 bayt |
+
+Otomatik temizlikte bir aday grubu en fazla 500 satırlık yazma işlemlerine ayrılır. Her işlemden önce politika sürümü ve korunan kayıt aralığı yeniden kontrol edilir. İşlem sayısı arttığı için temizliğin toplam süresi uzayabilir. Elle onaylanan küme tek işlemde silinir.
+
 ### Saklama ve temizlik
 
 **Otomatik temizlik başlangıçta kapalıdır.** Ekrandaki 30 gün ilk önizleme önerisidir. Kurumunuzun politikası belirlenene kadar loglar süresiz kalır.

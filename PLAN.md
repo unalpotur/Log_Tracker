@@ -48,7 +48,7 @@
 | 31. Toplu ajan güncelleme | Uygulandı | Sürüm karşılaştırması ve aşamalı dağıtım |
 | 32. Dosya takibi | Uygulandı | Dosya rotasyonu ve kalıcı okuma konumu |
 | 33. Kubernetes ölçümleri | Uygulandı | Pod ve konteyner bazında CPU, bellek ve GPU |
-| 34. Arşiv performansı | Planlandı | Büyük veriyle sorgu ve temizlik ölçümleri |
+| 34. Arşiv performansı | Uygulandı | Büyük veriyle sorgu ve temizlik ölçümleri |
 | 35. İlişkili alarmlar ve analiz | Planlandı | Ortak nedenleri gösteren kanıtlar ve isteğe bağlı model analizi |
 
 ## Faz 1 — Merkezi API ve veri katmanı
