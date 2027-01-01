@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"logscope/internal/snapshot"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"logscope/internal/logtext"
@@ -104,14 +107,26 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	top, err := readAlarms(tx, scope+" AND x.resolved IS NULL ORDER BY x.last_seen DESC, x.id DESC LIMIT 4")
+	var center object
+	if err == nil && u.Role == "admin" {
+		center = object{}
+		if disk := storage(tx); disk != nil && disk.Total > 0 && float64(disk.Available) <= float64(disk.Total)*0.1 {
+			center["diskLow"] = true
+		}
+	}
 	if failed(w, err) || failed(w, tx.Commit()) {
 		return
+	}
+	if center != nil {
+		if report := snapshot.Inspect(os.Getenv("LOGSCOPE_BACKUP_DIR"), time.Now()); report != nil {
+			center["backup"] = report.State
+		}
 	}
 	installURL := ""
 	if u.Role == "admin" {
 		installURL = s.publicURL
 	}
-	respond(w, object{"user": u, "agents": agents, "buckets": bins, "start": start, "end": end, "alarms": top, "open": open, "healthOpen": healthOpen, "demo": s.demo, "installURL": installURL})
+	respond(w, object{"center": center, "user": u, "agents": agents, "buckets": bins, "start": start, "end": end, "alarms": top, "open": open, "healthOpen": healthOpen, "demo": s.demo, "installURL": installURL})
 }
 
 func filter(r *http.Request) (string, []any) {

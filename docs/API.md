@@ -217,6 +217,8 @@ Yönetici oturumu gerekir. Tüm ajanlar aynı arşiv ayarlarını kullanır. Dem
 
 `oldest` boş arşivde, `lastCleanup` hiç silme yapılmadığında sıfırdır. `lastCount` ve `lastAuto` en son silinen grubun sayısını ve otomatik işlenip işlenmediğini belirtir. Her ayar grubunun bağımsız `version` değeri vardır. Ayar kaydı güncel nesneyi döndürür. Eski sürümle yapılan değişiklik `409` döndürür.
 
+Yönetici için `GET /overview` yanıtında `center.diskLow` ve `center.backup` bağımsız merkez uyarılarıdır. `GET /protection` içindeki isteğe bağlı `backups` son denemenin `attempt` zamanını, `state` sonucunu ve `copies` listesini (dosya adı, Unix milisaniyesi ve bayt) içerir. Sonuç `inactive`, `running`, `verified`, `stale`, `missing`, `failed`, `rotation_failed` veya `unavailable` olabilir.
+
 ### Mesaj maskeleme
 
 `POST /protection/mask-preview` için aşağıdaki gibi bir örnek gönderin. Mesaj en fazla 16 KiB olmalıdır. Bu istek log veya alarm oluşturmaz.

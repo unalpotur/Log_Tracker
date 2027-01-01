@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"errors"
 	"logscope/internal/api"
+	"logscope/internal/snapshot"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestBackupOnlineRestore(t *testing.T) {
@@ -79,5 +81,49 @@ func TestBackupOnlineRestore(t *testing.T) {
 	}
 	if _, err = os.Stat(missing); !os.IsNotExist(err) {
 		t.Fatal("missing source created")
+	}
+}
+
+func TestDailySnapshotRotation(t *testing.T) {
+	live := filepath.Join(t.TempDir(), "live.db")
+	server, err := api.Open(live, "demo-password", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	dir := t.TempDir()
+	if err = os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	manual, err := backupDatabase(live, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last string
+	for range 3 {
+		last, err = dailyBackup(live, dir, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := snapshot.Inspect(dir, time.Now())
+	if report.State != "verified" || len(report.Copies) != 2 || report.Copies[0].Size == 0 || report.Copies[0].Name != filepath.Base(last) {
+		t.Fatal(report)
+	}
+	if snapshot.Inspect(dir, time.Now().Add(37*time.Hour)).State != "stale" {
+		t.Fatal("stale")
+	}
+	if _, err = dailyBackup(filepath.Join(dir, "missing"), dir, 1); err == nil {
+		t.Fatal("missing source")
+	}
+	report = snapshot.Inspect(dir, time.Now())
+	if report.State != "failed" || len(report.Copies) != 2 {
+		t.Fatal(report)
+	}
+	if _, err = os.Stat(manual); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = dailyBackup(live, filepath.Dir(live), 1); err == nil {
+		t.Fatal("live directory accepted")
 	}
 }

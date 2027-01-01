@@ -26,6 +26,7 @@ func main() {
 	demo := flag.Bool("demo", false, "parolasız, geçici örnek veriler")
 	publicURL := flag.String("public-url", os.Getenv("LOGSCOPE_PUBLIC_URL"), "Ajanların erişebildiği HTTPS adresi")
 	caFile := flag.String("agent-ca", os.Getenv("LOGSCOPE_AGENT_CA"), "Ajana iletilecek açık HTTPS CA sertifikası")
+	keep := flag.Int("keep-backups", 0, "yalnız otomatik yedek dizininde saklanacak doğrulanmış kopya sayısı")
 	backup := flag.String("backup", "", "doğrulanmış SQLite yedeği için yeni dosya veya mevcut dizin")
 	resetMFA := flag.String("reset-mfa", "", "merkez kapalıyken iki adımlı doğrulaması sıfırlanacak kullanıcı")
 	confirmMFA := flag.String("confirm-reset-mfa", "", "sıfırlamayı onaylamak için aynı kullanıcı adını tekrarlayın")
@@ -40,12 +41,21 @@ func main() {
 		log.Print("İki adımlı doğrulama sıfırlandı. Merkez açılınca mevcut parolayla giriş yapıp doğrulamayı yeniden kurun.")
 		return
 	}
+	if *keep != 0 && *backup == "" {
+		log.Fatal("-keep-backups için -backup DİZİN gerekli.")
+	}
 	if *backup != "" {
 		if *demo {
 			log.Fatal("demo yedeklenemez")
 		}
 		syscall.Umask(0077)
-		name, err := backupDatabase(*path, *backup)
+		var name string
+		var err error
+		if *keep != 0 {
+			name, err = dailyBackup(*path, *backup, *keep)
+		} else {
+			name, err = backupDatabase(*path, *backup)
+		}
 		if err != nil {
 			log.Fatal(err)
 		}

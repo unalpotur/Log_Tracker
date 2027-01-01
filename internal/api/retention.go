@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"logscope/internal/snapshot"
 	"net/http"
+	"os"
 	"slices"
 	"time"
 )
@@ -25,16 +27,17 @@ type retentionPolicy struct {
 }
 
 type archiveInfo struct {
-	History     historyPolicy   `json:"history"`
-	Retired     []retiredAgent  `json:"retired"`
-	Storage     *storageInfo    `json:"storage,omitempty"`
-	Masking     masking         `json:"masking"`
-	Retention   retentionPolicy `json:"retention"`
-	Total       int64           `json:"total"`
-	Oldest      int64           `json:"oldest"`
-	LastCleanup int64           `json:"lastCleanup"`
-	LastCount   int64           `json:"lastCount"`
-	LastAuto    bool            `json:"lastAuto"`
+	Backups     *snapshot.Report `json:"backups,omitempty"`
+	History     historyPolicy    `json:"history"`
+	Retired     []retiredAgent   `json:"retired"`
+	Storage     *storageInfo     `json:"storage,omitempty"`
+	Masking     masking          `json:"masking"`
+	Retention   retentionPolicy  `json:"retention"`
+	Total       int64            `json:"total"`
+	Oldest      int64            `json:"oldest"`
+	LastCleanup int64            `json:"lastCleanup"`
+	LastCount   int64            `json:"lastCount"`
+	LastAuto    bool             `json:"lastAuto"`
 }
 
 func loadRetention(tx *sql.Tx) (retentionPolicy, error) {
@@ -71,6 +74,7 @@ func (s *Server) protection(w http.ResponseWriter, r *http.Request) {
  last_cleanup,last_count,last_auto FROM archive_settings WHERE id=1`).
 		Scan(&info.Total, &info.Oldest, &info.LastCleanup, &info.LastCount, &info.LastAuto)
 	if !failed(w, err) && !failed(w, tx.Commit()) {
+		info.Backups = snapshot.Inspect(os.Getenv("LOGSCOPE_BACKUP_DIR"), time.Now())
 		respond(w, info)
 	}
 }

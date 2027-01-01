@@ -203,6 +203,7 @@ export type Role = keyof typeof roles
 export type User = { id: number; username: string; role: Role }
 export const RoleContext = createContext<Role>('viewer')
 export type Overview = {
+  center?: { diskLow?: boolean; backup?: string } | null
   user: User
   agents: Agent[]
   open: number

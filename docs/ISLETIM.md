@@ -375,7 +375,9 @@ sudo systemctl enable --now logscope-backup.timer
 sudo systemctl list-timers logscope-backup.timer
 ```
 
-Çıktı `/var/lib/logscope-backups` altındadır. Zamanlayıcı merkezin açık olmasını gerektirir. Yedekleri başka bir depoya taşıyıp kurumunuzun saklama politikasını uygulayın. Eski yedekler otomatik silinmez. Disk alanını izleyin. Ayda bir kez ağ bağlantısı kapalı ayrı bir deneme ortamına veritabanını, ayrı saklanan anahtarı ve aynı sürüm paketi geri yükleyin. Merkezde oturum açıp bir ajanı, bir takip seçimini ve bilinen bir arşiv kaydını kontrol edin. Deneme kopyasını canlı ajanlara ve bildirim hedeflerine bağlamayın.
+Çıktı `/var/lib/logscope-backups` altındadır. Zamanlayıcı merkezin açık olmasını gerektirir. Yedekleri başka bir depoya taşıyıp kurumunuzun saklama politikasını uygulayın. Paketin zamanlayıcısı `-keep-backups 7` ile yalnızca bu işin `daily-*.db` kopyalarını döndürür. Özel dizin 0700 izinli olmalı ve canlı veritabanını içermemelidir. Yeni kopya doğrulanamazsa eskiler korunur. Elle alınan yedekler rotasyona girmez.
+
+**Veri koruma** sayfası `LOGSCOPE_BACKUP_DIR` dizinindeki kopyaların yaşını, boyutunu ve son denemeyi gösterir. Paket yükseltirken hem merkez hem yedek birimini güncelleyin. İlk denemeden sonra 36 saati aşan, kayıp veya başarısız yedeklerle merkezde %10 ve altındaki boş alan için **Genel bakış** ve **Alarmlar** sayfalarında birbirinden bağımsız yönetici uyarıları görünür. Bu yerel uyarılar dış kanallara gönderilmez. Disk tamamen dolduğunda da haber almak için merkez dışındaki denetleyiciyi kullanın. Ayda bir kez ağ bağlantısı kapalı ayrı bir deneme ortamına veritabanını, ayrı saklanan anahtarı ve aynı sürüm paketi geri yükleyin. Merkezde oturum açıp bir ajanı, bir takip seçimini ve bilinen bir arşiv kaydını kontrol edin. Deneme kopyasını canlı ajanlara ve bildirim hedeflerine bağlamayın.
 
 
 Etkin veritabanının tutarlı bir kopyasını almak için merkezde SQLite CLI ile çalıştırın. Yedek konumunda boş alan olduğundan emin olun.

@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react'
 import { Archive, Check, EyeOff, ScanSearch, Trash2 } from 'lucide-react'
-import { api, Clock, message, num, size, useQuery, when } from './api'
+import { api, Clock, message, num, size, relative, useQuery, when } from './api'
 import { ErrorNote, Modal } from './ui'
 import './protection.css'
 
@@ -8,7 +8,18 @@ type Retention = { version: number; days: number; automatic: boolean }
 type Masking = { version: number; credentials: boolean; email: boolean; fields: string[] }
 type HistoryPolicy = { version: number; alarmDays: number; deliveryDays: number; auditDays: number }
 type Retired = { id: number; name: string; removed: number }
+export const backupLabels: Record<string, string> = {
+  verified: 'Yedek doğrulandı',
+  running: 'Yedekleme sürüyor',
+  inactive: 'Zamanlanmış yedek henüz yok',
+  missing: 'Doğrulanmış yedek bulunamadı',
+  stale: 'Son yedek 36 saati geçti',
+  failed: 'Yedekleme başarısız',
+  rotation_failed: 'Eski yedekler ayıklanamadı',
+  unavailable: 'Yedek durumu okunamadı',
+}
 type Info = {
+  backups?: { state: string; attempt: number; copies: { name: string; at: number; size: number }[] }
   history: HistoryPolicy
   retired: Retired[]
   storage?: { database: number; available: number; total: number }
@@ -456,6 +467,35 @@ export function Protection({ demo }: { demo: boolean }) {
           <br />
           Diskte boş alan · {size(data.storage.available)} / {size(data.storage.total)}
         </p>
+      )}
+      {data.backups && (
+        <section className="panel protect-panel">
+          <h2>Otomatik yedekler</h2>
+          <p
+            role="status"
+            className={
+              ['verified', 'running', 'inactive'].includes(data.backups.state) ? 'muted' : 'notice'
+            }
+          >
+            {backupLabels[data.backups.state] || 'Durum bilinmiyor'}
+            {data.backups.attempt > 0 && ' · ' + when(data.backups.attempt)}
+          </p>
+          {data.backups.copies.length > 0 && (
+            <details>
+              <summary>
+                {data.backups.copies.length} kopya · Son yedek{' '}
+                {relative(data.backups.copies[0].at, Date.now())} · {size(data.backups.copies[0].size)}
+              </summary>
+              <ul>
+                {data.backups.copies.map((c) => (
+                  <li key={c.name}>
+                    {when(c.at)} · {size(c.size)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
       )}
       {!masking.credentials && (
         <p className="notice" role="status">

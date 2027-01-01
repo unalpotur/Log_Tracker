@@ -8,7 +8,9 @@ Type=simple
 DynamicUser=yes
 User=logscope-server
 EnvironmentFile=/etc/logscope/server.env
-StateDirectory=logscope
+StateDirectory=logscope logscope-backups
+ReadOnlyPaths=/var/lib/logscope-backups
+Environment=LOGSCOPE_BACKUP_DIR=/var/lib/logscope-backups
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/logscope
 ExecStart=/usr/local/bin/logscope-server -db /var/lib/logscope/logscope.db

@@ -142,3 +142,34 @@ test('Çıkarılan ajan için tam ad yazılmadan kalıcı silme etkinleşmez', a
   await expect(page.getByText('Ajan arşivi kalıcı olarak silindi.')).toBeVisible()
   await expect(page.getByRole('button', { name: /arşivini sil/ })).toHaveCount(0)
 })
+
+test('Merkez diski ve yedek hatası ayrı görünür, kopya boyutu ve yaşı okunur', async ({ page }) => {
+  await page.route('**/api/v1/overview*', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), center: { diskLow: true, backup: 'failed' } },
+    })
+  })
+  await page.route('**/api/v1/protection', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        backups: {
+          state: 'failed',
+          attempt: Date.now(),
+          copies: [{ at: Date.now() - 7200000, size: 1048576, name: 'copy.db' }],
+        },
+      },
+    })
+  })
+  await page.setViewportSize({ width: 320, height: 780 })
+  await page.goto('/#overview')
+  await expect(page.getByText(/Merkez diskinde/)).toBeVisible()
+  await page.getByRole('link', { name: 'Yedekleri incele' }).click()
+  await expect(page.getByText(/Son yedek 2 sa önce/)).toContainText('MiB')
+  await expect(page.getByText(/Yedekleme başarısız/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+})

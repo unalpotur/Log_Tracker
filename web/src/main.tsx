@@ -42,7 +42,7 @@ import { Install } from './Install'
 import { Maintenance } from './Maintenance'
 import { History } from './history'
 import { Notifications } from './notifications'
-import { Protection } from './Protection'
+import { backupLabels, Protection } from './Protection'
 import { Access, Account } from './Access'
 import { Audit } from './Audit'
 import { AnalysisSettings } from './AnalysisSettings'
@@ -425,6 +425,27 @@ function Workspace({ paused, toggle, stale }: { paused: boolean; toggle: () => v
                         </a>
                       </div>
                     ) : null)}
+                </div>
+              )}
+              {['overview', 'alarms'].includes(current.url) && data.center && (
+                <div role="status">
+                  {data.center.diskLow && (
+                    <p className="notice">
+                      Merkez diskinde %10 veya daha az boş alan kaldı.{' '}
+                      <a className="accent" href="#protection">
+                        Disk durumunu incele
+                      </a>
+                    </p>
+                  )}
+                  {data.center.backup &&
+                    !['running', 'inactive', 'verified'].includes(data.center.backup) && (
+                      <p className="notice">
+                        {backupLabels[data.center.backup]}.{' '}
+                        <a className="accent" href="#protection">
+                          Yedekleri incele
+                        </a>
+                      </p>
+                    )}
                 </div>
               )}
               {restricted && (

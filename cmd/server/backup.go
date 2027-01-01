@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"logscope/internal/snapshot"
 	"net/url"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"modernc.org/sqlite"
@@ -119,4 +121,41 @@ func verifySnapshot(path string) error {
 		return fmt.Errorf("Logscope tablosu eksik (%d/5)", count)
 	}
 	return nil
+}
+
+func dailyBackup(src, dir string, keep int) (string, error) {
+	if keep < 1 || keep > 365 {
+		return "", errors.New("Günlük yedek sayısı 1 ile 365 arasında olmalı.")
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("Otomatik yedekler için özel bir dizin seçin (0700).")
+	}
+	srcReal, err := filepath.EvalSymlinks(src)
+	if err == nil {
+		parent, e := os.Stat(filepath.Dir(srcReal))
+		if e != nil || os.SameFile(info, parent) {
+			return "", errors.New("Otomatik yedek dizini canlı veritabanından ayrı olmalı.")
+		}
+	}
+	lock, err := os.Open(dir)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return "", err
+	}
+	if err = snapshot.Mark(dir, "running"); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, time.Now().UTC().Format("daily-20060102T150405.000000000Z.db"))
+	name, err := backupDatabase(src, dst)
+	if err != nil {
+		return "", errors.Join(err, snapshot.Mark(dir, "failed"))
+	}
+	if err = snapshot.Rotate(dir, name, keep); err != nil {
+		return "", errors.Join(err, snapshot.Mark(dir, "rotation_failed"))
+	}
+	return name, snapshot.Mark(dir, "verified")
 }
